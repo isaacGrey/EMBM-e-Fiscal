@@ -165,6 +165,14 @@ public sealed partial class IdentityTenantTests
         Assert.Equal("100", Total(zero, "zeroRatedSales"));
         Assert.Equal("100", Total(zero, "taxableAmount"));
         Assert.Equal("0", Total(zero, "vatableSales"));
+        var mixed = await PreviewFor(owner, path, date, [
+            Line(item, tax), Line(book, publication, proof: publicationProof), Line(book, export, proof: direct),
+        ]);
+        Assert.Equal("100", Total(mixed, "vatableSales"));
+        Assert.Equal("100", Total(mixed, "vatExemptSales"));
+        Assert.Equal("100", Total(mixed, "zeroRatedSales"));
+        Assert.Equal("12", Total(mixed, "vat"));
+        Assert.Equal("312", Total(mixed, "netAmountDue"));
         await Expect(Mutate(owner, path + "/calculate", new { date, purpose = "SalesInvoice", lines = new[] { Line(book, publication) } }), HttpStatusCode.BadRequest);
     }
 
@@ -193,6 +201,25 @@ public sealed partial class IdentityTenantTests
 
 public sealed class FinancialMathTests
 {
+    [Fact]
+    public void ReferenceArithmeticDistinguishesFinalRoundingFromRoundedSubtraction()
+    {
+        const decimal vatInclusive = 5500m;
+        const decimal vatRate = 0.12m;
+        const decimal discountRate = 0.05m;
+        var unroundedBase = vatInclusive / (1m + vatRate);
+        var displayBase = FinancialMath.Round(unroundedBase, 2);
+        var displayDiscount = FinancialMath.Discount(unroundedBase, 5m, "Percentage", null, 2, MidpointRounding.AwayFromZero);
+        var settlementAtFullPrecision = FinancialMath.Round(unroundedBase * (1m - discountRate), 2);
+
+        Assert.Equal(589.29m, vatInclusive - displayBase);
+        Assert.Equal(4910.71m, displayBase);
+        Assert.Equal(245.54m, displayDiscount);
+        Assert.Equal(4665.17m, displayBase - displayDiscount);
+        Assert.Equal(4665.18m, settlementAtFullPrecision);
+        Assert.Equal(0.01m, settlementAtFullPrecision - (displayBase - displayDiscount));
+    }
+
     [Fact]
     public void RoundingAndWithholdingAreSeparateFromGrossTotals()
     {

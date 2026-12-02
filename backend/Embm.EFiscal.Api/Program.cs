@@ -117,7 +117,7 @@ builder.Services.AddDbContext<EfiscalDbContext>(options =>
 });
 
 var app = builder.Build();
-if (args.Length > 0 && args[0] is ("--provision-dev" or "--bootstrap-local-vendor" or "--import-rdos"))
+if (args.Length > 0 && args[0] is ("--provision-dev" or "--bootstrap-local-vendor" or "--grant-local-access-admin" or "--import-rdos"))
 {
     await LocalCommands.RunAsync(app, args);
     return;
@@ -138,6 +138,7 @@ app.UseAuthorization();
 if (development) app.MapOpenApi().AllowAnonymous();
 app.MapPlatform();
 app.MapIdentity();
+app.MapVendorAccess();
 app.MapTenants();
 app.MapCompanyConfiguration();
 app.MapTeam();

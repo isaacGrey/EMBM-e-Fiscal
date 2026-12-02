@@ -10,7 +10,7 @@ import {
 } from '@/lib/document-api'
 import { Reference } from './master-fields'
 import { blankLine, DiscountSelections, DocumentCustomFields, DocumentLineFields, type LineDraft } from './document-line-fields'
-import { DocumentTotals, LineTable } from './document-viewer'
+import { CalculationDetails, DocumentTotals, LineTable } from './document-viewer'
 
 const optional = (value: string) => value.trim() || null
 const leaveWarning = 'Leave this form? Uncommitted document inputs will be lost.'
@@ -113,8 +113,15 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
   function changeHeader(key: keyof typeof header, value: string) {
     modify(); setHeader(previous => ({ ...previous, [key]: value }))
   }
-  function append(line: Partial<LineDraft> = {}) {
-    modify(); setLines(previous => [...previous, { ...blankLine(nextLine.current++), ...line }])
+  function append(line: Partial<LineDraft> = {}, after?: number) {
+    modify()
+    const row = { ...blankLine(nextLine.current++), ...line }
+    setLines(previous => {
+      if (previous.length >= 100) return previous
+      if (after === undefined) return [...previous, row]
+      const position = previous.findIndex(item => item.key === after) + 1
+      return [...previous.slice(0, position), row, ...previous.slice(position)]
+    })
   }
   function input() {
     return {
@@ -190,9 +197,9 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
           <option value={x.id} key={x.id}>{x.name} · v{x.currentVersion}{x.isDefault ? ' · Default' : ''}</option>)}</Select>
     </Field>
 
-  return <div className="doc-stack">
-    <Card className="workspace-card doc-panel">
-      <div className="doc-toolbar"><h2>New {documentLabels[type]}</h2>
+  return <div className="doc-stack doc-workstation">
+    <Card className="workspace-card doc-panel doc-editor">
+      <div className="doc-toolbar"><div><Link className="text-link" to={documentsRoot + '/' + type}>Back to register</Link><h2>New {documentLabels[type]}</h2></div>
         {!order && <Badge tone="warning">{review?.availableCredits ?? options.availableCredits ?? 0} Save &amp; Send Credits available</Badge>}</div>
       {!options.canCommit && <p className="doc-warning">Production issuance requires verified authorizations. Preview is available.</p>}
       {options.development && !order && <p className="doc-note">Development documents use approved .test recipients and a local mailbox.</p>}
@@ -238,7 +245,7 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
             </div>
             {(pick.isError || linked.isError) && <ErrorState>{errorMessage(pick.error ?? linked.error)}</ErrorState>}
             {linked.data && <>
-              <p>{linked.data.document.number} · {linked.data.document.customerName} · {linked.data.document.currency}</p>
+              <p>{linked.data.document.number} · {linked.data.document.date} · {linked.data.document.customerName} · {linked.data.document.currency}</p>
               <div className="doc-actions">{linked.data.lines.map(line => <Button type="button" variant="light" key={line.id}
                 disabled={lines.some(row => row.sourceLineId === line.id) || (credit && amountOnly ? Number(line.remainingAmount) <= 0 : Number(line.remainingQuantity) <= 0)}
                 onClick={() => append({ itemId: line.itemId, unitId: line.unitId, sourceLineId: line.id, quantity: line.remainingQuantity })}>
@@ -271,24 +278,52 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
           {order && <label className="doc-check"><input type="checkbox" checked={allowPartial} onChange={e => { modify(); setAllowPartial(e.target.checked) }} />
             Allow partial invoicing</label>}
           <DocumentCustomFields id="doc-custom" type={type} line={false} values={custom} change={value => { modify(); setCustom(value) }} master={master} menu={menu.data} />
-          <h3>Document lines</h3>
-          {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} type={type} master={master} menu={menu.data}
-            linked={sourcing === 'internal'} source={linked.data?.lines.find(x => x.id === line.sourceLineId)} amountOnly={amountOnly}
-            change={value => { modify(); setLines(current => current.map(item => item.key === line.key ? { ...item, ...value } : item)) }}
-            remove={lines.length > 1 || sourcing !== 'direct' ? () => { modify(); setLines(previous => previous.filter(x => x.key !== line.key)) } : undefined} />)}
-          {sourcing === 'direct' && <div><Button type="button" variant="light" disabled={lines.length >= 100} onClick={() => append()}>Add line</Button></div>}
+          <section className="doc-entry" aria-labelledby="doc-entry-title">
+            <div className="doc-entry-header">
+              <h3 id="doc-entry-title">Document lines</h3>
+              {sourcing === 'direct' && <Button type="button" variant="light" disabled={lines.length >= 100} onClick={() => append()}>Add line</Button>}
+            </div>
+            {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} type={type} master={master} menu={menu.data}
+              linked={sourcing === 'internal'} insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined} source={linked.data?.lines.find(x => x.id === line.sourceLineId)} amountOnly={amountOnly}
+              change={value => { modify(); setLines(current => current.map(item => item.key === line.key ? { ...item, ...value } : item)) }}
+              remove={lines.length > 1 || sourcing !== 'direct' ? () => { modify(); setLines(previous => previous.filter(x => x.key !== line.key)) } : undefined} />)}
+          </section>
           {!credit && <DiscountSelections id="doc-document-discounts" label="Document discount" base={master} values={discounts}
             change={values => { modify(); setDiscounts(values) }} />}
           {!order && <div className="doc-grid">{lookup('pdf', pdfTemplate, setPdfTemplate)}{lookup('email', emailTemplate, setEmailTemplate)}
             <Field id="doc-recipient" label="Authorized recipient"><Select id="doc-recipient" value={recipient}
               onChange={e => { modify(); setRecipient(e.target.value) }}><option value="">Use customer default</option>
               {authorizedRecipients.map(address => <option key={address} value={address}>{address}</option>)}</Select></Field></div>}
-          <div className="doc-actions">
-            <Button type="submit" disabled={!canReview}>{busy === 'totals' ? 'Calculating…' : 'Calculate totals'}</Button>
+          {review && <section className="doc-panel doc-review" aria-labelledby="doc-review-title">
+              <h3 id="doc-review-title">Calculated document totals</h3><p>{review.customerName} · {review.currency} · Due {review.dueDate} · Rate {review.exchangeRate}</p>
+              <details><summary>Customer and document details</summary>
+                <dl className="workspace-definitions">{[
+                  ['Customer code', review.customerCode], ['TIN', review.parties.customer.tin], ['RDO', review.parties.customer.rdo],
+                  ['Taxpayer classification', review.parties.customer.classification], ['VAT status', review.parties.customer.vatStatus],
+                  ['Billing address', review.parties.customer.billingAddress ?? review.parties.customer.registeredAddress],
+                  ['Email', review.parties.customer.email], ['Contact', review.parties.customer.contact],
+                  ['Document number', 'Assigned at commitment'],
+                ].filter(([, value]) => value).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+              </details>
+              <LineTable lines={review.lines} /><DocumentTotals totals={review.totals} currency={review.currency} />
+              <CalculationDetails lines={review.lines} currency={review.currency} />
+              {!review.seriesConfigured && <p className="doc-warning">This type needs an effective numbering series. <Link className="text-link" to={documentsRoot + '/numbering'} target="_blank">
+                Open numbering in a new tab</Link></p>}
+              {!order && !review.senderConfigured && <p className="doc-warning">Save a local platform sender before committing.</p>}
+              {!order && (review.availableCredits ?? 0) < 1 && <p className="doc-warning">Available credits are insufficient. The form stays open while you buy credits in another tab.</p>}
+
+          </section>}
+          <div className="doc-actions doc-command-bar">
+            <div className="doc-command-total" aria-live="polite">
+              {review ? <><span>Net amount due</span> <strong>{review.currency} {review.totals.amountDue}</strong></>
+                : <span>Calculate to review totals</span>}
+            </div>
+            <Button type="submit" variant={review ? 'light' : 'primary'} disabled={!canReview}>{busy === 'totals' ? 'Calculating…' : 'Calculate totals'}</Button>
             {!order && <>
               <Button type="button" variant="light" disabled={!canReview} onClick={() => void preview('pdf')}>Preview PDF</Button>
               <Button type="button" variant="light" disabled={!canReview} onClick={() => void preview('email')}>Preview email</Button>
             </>}
+            {review && <Button type="button" disabled={!ready} onClick={() => order ? void commit() : setConfirm(true)}>{label}</Button>}
             {pdf && <a className="text-link" href={pdf} download={type + '-preview.pdf'}>Download preview PDF</a>}
           </div>
         </fieldset>
@@ -299,20 +334,14 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
         <Button disabled={!!busy} onClick={() => void commit()}>Retry same operation</Button>
       </div>}
     </Card>
+    {pdf && <Card className="workspace-card doc-panel">
+      <h3>Uncommitted PDF preview</h3>
+      <iframe className="doc-inline-preview" title="Uncommitted PDF preview" src={pdf} />
+      <a className="text-link" href={pdf} target="_blank" rel="noreferrer">Open preview in a new tab</a>
+    </Card>}
     {email && <Card className="workspace-card doc-panel">
       <h3>Email preview</h3><p>Recipient {email.recipient ?? 'Select an authorized address'}</p><strong>{email.subject}</strong>
       <p className="doc-preview-mails">{[email.brand, email.body, email.signature, email.footer].filter(Boolean).join('\n\n')}</p>
-    </Card>}
-    {review && <Card className="workspace-card doc-panel">
-      <h3>Calculated document totals</h3><p>{review.customerName} · {review.currency} · Due {review.dueDate} · Rate {review.exchangeRate}</p>
-      {review.parties.customer.tin && <p>TIN {review.parties.customer.tin}{review.parties.customer.rdo ? ' · RDO ' + review.parties.customer.rdo : ''}</p>}
-      {review.parties.customer.billingAddress && <p>Billing address {review.parties.customer.billingAddress}</p>}
-      <LineTable lines={review.lines} /><DocumentTotals totals={review.totals} currency={review.currency} />
-      {!review.seriesConfigured && <p className="doc-warning">This type needs an effective numbering series. <Link className="text-link" to={documentsRoot + '/numbering'} target="_blank">
-        Open numbering in a new tab</Link></p>}
-      {!order && !review.senderConfigured && <p className="doc-warning">Save a local platform sender before committing.</p>}
-      {!order && (review.availableCredits ?? 0) < 1 && <p className="doc-warning">Available credits are insufficient. The form stays open while you buy credits in another tab.</p>}
-      <div><Button disabled={!ready || !!busy || uncertain} onClick={() => order ? void commit() : setConfirm(true)}>{label}</Button></div>
     </Card>}
     {review && !order && <Dialog open={confirm} onOpenChange={setConfirm}>
       <DialogContent title={'Review ' + label} description="This document will be permanently committed and cannot be edited or deleted.">

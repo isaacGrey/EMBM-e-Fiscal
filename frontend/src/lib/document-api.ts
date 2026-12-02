@@ -16,10 +16,14 @@ export type DocumentReceipt = {
 }
 export type DocumentRegisterRow = { document: DocumentReceipt; sourceNumber?: string; rendering: string; electronicDelivery: string; accounting: string; regulator: string }
 export type DocumentRegisterData = { items: DocumentRegisterRow[]; total: number; page: number; pageSize: number }
-export type DocumentParty = { name: string; code: string; tin?: string; rdo?: string; registeredAddress?: string; billingAddress?: string; email?: string }
+export type DocumentParty = { name: string; code: string; tin?: string; rdo?: string; registeredAddress?: string; billingAddress?: string; email?: string; contact?: string; vatStatus?: string; classification?: string }
 export type DocumentLine = {
   id: string; position: number; itemId: string; itemCode: string; description: string; unitId: string; unitCode: string; quantity: string
-  unitPrice: string; gross: string; commercialDiscount: string; statutoryDiscount: string; vat: string; total: string; terms: unknown
+  unitPrice: string; gross: string; commercialDiscount: string; statutoryDiscount: string; vatableSales: string
+  vatExemptSales: string; zeroRatedSales: string; nonVatSales: string; vat: string; total: string
+  incomeWithholding: string; vatWithholding: string
+  terms: { originalTerms?: DocumentLine['terms']; classification?: string; inclusive?: boolean
+    rule?: { code: string; version: number; terms?: { rounding?: string } } } | null
 }
 export type DocumentPreview = {
   confirmation: string; type: DocumentType; date: string; dueDate: string; currency: string; exchangeRate: string; precision: number

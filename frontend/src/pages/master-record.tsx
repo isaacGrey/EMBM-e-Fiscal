@@ -40,7 +40,7 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     } finally { setBusy(false) }
   }
 
-  return <section className="master-panel" aria-labelledby="master-record-heading">
+  return <section className="master-panel master-record" aria-labelledby="master-record-heading">
     <div className="master-toolbar">
       <div><h2 id="master-record-heading" tabIndex={-1} ref={heading}>{initial ? initial.name : 'New ' + singular(definition.label)}</h2>
         {initial && <p>{initial.code} · Revision {initial.revision}{initial.verificationStatus ? ' · ' + optionLabel(initial.verificationStatus) : ''}</p>}</div>
@@ -51,12 +51,16 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     </div>
     <form onSubmit={event => void submit(event)}>
       <fieldset className={editing ? 'master-form-grid' : 'master-form-grid master-readonly'} disabled={disabled}>
+        <div className="master-wide master-record-section"><h3>Record identity</h3>
+          <label className="master-check"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} /> Active record</label>
+        </div>
         <Field id="master-record-code" label="Code" error={errors.code?.[0]}>
           <Input id="master-record-code" value={code} onChange={e => setCode(e.target.value)} required readOnly={!!initial} maxLength={40} />
         </Field>
         <Field id="master-record-name" label="Name" error={errors.name?.[0]}>
           <Input id="master-record-name" value={name} onChange={e => setName(e.target.value)} required maxLength={160} />
         </Field>
+        {definition.fields.length > 0 && <div className="master-wide master-record-section"><h3>{configurationHeading(definition.key)}</h3></div>}
         {definition.fields.map(field => <EditorField key={field.key} field={field} id={'master-record-' + field.key}
           value={values[field.key]} change={value => change(field.key, value)} base={base} menu={menu} kind={definition.key} disabled={disabled}
           error={errors[field.key]?.[0]} />)}
@@ -72,9 +76,6 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
               change={next => change('custom', { ...asObject(values.custom), [row.code]: next })} />
           })}</div>
         </fieldset>}
-        <label className="master-check master-wide">
-          <input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} /> Active record
-        </label>
       </fieldset>
       {error && <ErrorState>{error}</ErrorState>}
       {editing && <Button type="submit" disabled={busy}>{busy ? 'Saving…' : initial ? 'Save changes' : 'Create record'}</Button>}
@@ -93,6 +94,16 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
       </details>)}</div>
     </details>}
   </section>
+}
+
+function configurationHeading(kind: string) {
+  switch (kind) {
+    case 'customers': return 'Customer, tax and payment details'
+    case 'items': return 'Units, pricing and tax defaults'
+    case 'tax-groups': return 'Tax treatment and effective rules'
+    case 'discount-groups': return 'Discount amount, sequence and eligibility'
+    default: return 'Configuration'
+  }
 }
 
 export function singular(label: string) {

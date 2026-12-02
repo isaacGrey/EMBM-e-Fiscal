@@ -162,10 +162,19 @@ public static class TeamEndpoints
     {
         if (await TenantAccess.ResolveAsync(db, http, subscriberId, Permissions.UsersManage, ct) is null) return TenantAccess.Missing();
         if (!ValidCompanies(input.CompanyIds)) return ApiSupport.Invalid("companyIds", "Select one or more company files.");
-        var companies = input.CompanyIds.Distinct().ToArray();
         await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
         var access = await TenantAccess.ResolveAsync(db, http, subscriberId, Permissions.UsersManage, ct);
-        if (access is not { IsOwner: true } || !Permissions.CanAssign(access.Role, input.RoleId)) return ApiSupport.Problem(403, "This role cannot be assigned");
+        if (access is not { IsOwner: true }) return ApiSupport.Problem(403, "This role cannot be assigned");
+        return await AssignLocked(subscriberId, userId, input, http.UserId(), "MembershipAssigned", db, ct);
+    }
+
+    // Authorization and the subscriber lock must be acquired before calling this method.
+    internal static async Task<IResult> AssignLocked(Guid subscriberId, Guid userId, RoleRequest input, Guid actor,
+        string auditAction, EfiscalDbContext db, CancellationToken ct)
+    {
+        if (!Permissions.CanAssign(Permissions.Owner, input.RoleId)) return ApiSupport.Problem(403, "This role cannot be assigned");
+        if (!ValidCompanies(input.CompanyIds)) return ApiSupport.Invalid("companyIds", "Select one or more company files.");
+        var companies = input.CompanyIds.Distinct().ToArray();
         var membership = await db.SubscriberMemberships.FindAsync([subscriberId, userId], ct);
         if (membership is null) return TenantAccess.Missing();
         if (membership.RoleId == Permissions.Owner) return ApiSupport.Problem(409, "Owner changes require a secure transfer");
@@ -174,9 +183,9 @@ public static class TeamEndpoints
         await db.CompanyMemberships.Where(x => x.SubscriberId == subscriberId && x.UserId == userId).ExecuteDeleteAsync(ct);
         membership.RoleId = input.RoleId;
         db.CompanyMemberships.AddRange(companies.Select(company => new CompanyMembership { SubscriberId = subscriberId, CompanyId = company, UserId = userId }));
-        db.Audit("MembershipAssigned", http.UserId(), subscriberId, userId);
+        db.Audit(auditAction, actor, subscriberId, userId);
         await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        await db.Database.CurrentTransaction!.CommitAsync(ct);
         return Results.NoContent();
     }
 

@@ -37,3 +37,9 @@
 .master-panel textarea { display: block; width: 100%; padding: .55rem .65rem; font: inherit; border: 1px solid #c8d5eb; border-radius: 8px; color: inherit; resize: vertical; }
 .master-panel input[type="file"] { width: 100%; }
 
+
+.master-record > .master-toolbar { padding-bottom: .7rem; border-bottom: 2px solid var(--desk-accent, var(--action)); }
+.master-record-section { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem;
+  border-bottom: 1px solid var(--desk-line, var(--color-line)); padding: .45rem 0; }
+.master-record-section h3 { margin: 0; font-size: .95rem; }
+.master-record input[inputmode="decimal"] { text-align: right; font-variant-numeric: tabular-nums; }

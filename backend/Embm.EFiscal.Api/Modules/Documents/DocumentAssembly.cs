@@ -160,7 +160,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             Text(input.ExternalReference, 120, "externalReference"), Text(input.WarehouseReference, 100, "warehouseReference"),
             source?.Number ?? historical?.Number ?? external?.Number, term, exchange, headerCustom,
             external is null ? historical?.Evidence : new { external.Connector, external.Account, external.ExternalCompany, external.RecordId, external.SourceAt, external.Number, marketplace = external.Marketplace,
-                lines = external.Lines.Select(x => new { x.Key, x.Quantity, x.PreviouslyInvoiced }) });
+                lines = external.Lines.Select(x => new { x.Key, x.Quantity, x.PreviouslyInvoiced }) }, ExactPdfUnitPrice: true);
         document.Snapshot = new FiscalDocumentSnapshot { SubscriberId = subscriber, CompanyId = companyId, DocumentId = document.Id,
             Parties = Freeze(new DocumentParties(seller, customer, branch.Code, branch.Name, branch.Address)), Header = Freeze(headerSnap),
             Templates = Freeze(templates), Delivery = Freeze(delivery), Numbering = Freeze(series is null ? null : new

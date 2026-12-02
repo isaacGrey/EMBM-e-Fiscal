@@ -1,5 +1,6 @@
 import { VendorBirConnector } from './vendor-bir-connector'
 import { VendorTaxpayerReview } from './vendor-taxpayer-review'
+import { VendorAccess } from './vendor-access'
 import { VendorBilling } from './vendor-billing'
 import { VendorConnect } from './vendor-connect'
 import { VendorAccreditationWorkspace } from './vendor-accreditation'
@@ -176,6 +177,7 @@ export function Invitation() {
 
 export function VendorWorkspace() {
   const path = useLocation().pathname
+  const access = path === '/portal/vendor/access'
   const builder = path.startsWith('/portal/vendor/connectors')
   const birConnector = path === '/portal/vendor/bir-connector'
   const taxpayerReview = path === '/portal/vendor/taxpayer-review'
@@ -198,6 +200,7 @@ export function VendorWorkspace() {
         })}>Sign Out</Button>
         <nav aria-label="Vendor workspaces" className="connect-actions">
           <Link className="text-link" to="/portal/vendor">Commercial administration</Link>
+          <Link className="text-link" to="/portal/vendor/access">Access management</Link>
           <Link className="text-link" to="/portal/vendor/connectors">Universal API Connector Builder</Link>
           <Link className="text-link" to="/portal/vendor/accreditation">Regulatory Compliance</Link>
           <Link className="text-link" to="/portal/vendor/bir-connector">BIR API Configuration</Link>
@@ -209,7 +212,7 @@ export function VendorWorkspace() {
             <Link className="text-link" to="/portal/vendor/connectors/monitor">Connector monitoring</Link>
           </>}
         </nav>
-        {builder ? <VendorConnect /> : birConnector ? <VendorBirConnector /> : taxpayerReview ? <VendorTaxpayerReview /> : accreditation ? <VendorAccreditationWorkspace /> : schemas ? <VendorRegulatorySchemas /> : <VendorBilling />}
+        {access ? <VendorAccess /> : builder ? <VendorConnect /> : birConnector ? <VendorBirConnector /> : taxpayerReview ? <VendorTaxpayerReview /> : accreditation ? <VendorAccreditationWorkspace /> : schemas ? <VendorRegulatorySchemas /> : <VendorBilling />}
       </div>}
   </AccountShell>
 }

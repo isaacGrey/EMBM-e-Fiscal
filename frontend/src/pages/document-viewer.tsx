@@ -7,23 +7,58 @@ import { SyncJobPanel } from './accounting-sync'
 import { DocumentReconciliationPanel } from './reconciliation'
 import { documentLabels, documentsRoot, statusName, type DocumentDetail, type DocumentLine, type DocumentOptions, type DocumentType } from '@/lib/document-api'
 
-const totalsLabels: Record<string, string> = {
+const totalsLabels = {
   grossSales: 'Gross sales', commercialDiscount: 'Commercial discounts', statutoryDiscount: 'Statutory discounts',
   vatableSales: 'VATable sales', vatExemptSales: 'VAT-exempt sales', zeroRatedSales: 'Zero-rated sales', nonVatSales: 'Non-VAT sales',
   vat: 'Output VAT', total: 'Document total', incomeWithholding: 'Creditable withholding tax', vatWithholding: 'Withholding VAT',
-  amountDue: 'Net amount due', rounding: 'Rounding adjustment',
+  amountDue: 'Net amount due', rounding: 'Rounding already included',
 }
 
+const isNonzero = (value: string | undefined) => value !== undefined && /[1-9]/.test(value)
+
 export function DocumentTotals({ totals, currency }: { totals: Record<string, string>; currency: string }) {
-  return <dl className="workspace-definitions" aria-label="Financial totals">{Object.entries(totalsLabels).map(([key, title]) =>
-    <div key={key}><dt>{title}</dt><dd className="doc-amount">{currency} {totals[key]}</dd></div>)}</dl>
+  const row = ([key, title]: [string, string]) => <div key={key} className={key === 'amountDue' ? 'doc-due' : undefined}>
+    <dt>{title}</dt><dd className="doc-amount">{totals[key] === undefined ? 'Unavailable' : currency + ' ' + totals[key]}</dd></div>
+  const primary = ['grossSales', 'total', 'amountDue']
+  return <div className="doc-summary">
+    <dl className="workspace-definitions" aria-label="Financial totals">{Object.entries(totalsLabels)
+      .filter(([key]) => primary.includes(key) || key !== 'rounding' && isNonzero(totals[key])).map(row)}</dl>
+    <details><summary>Full tax and rounding breakdown</summary>
+      <dl className="workspace-definitions">{Object.entries(totalsLabels).map(row)}</dl>
+      <p>Rounding records the difference from unrounded calculations. The document total already includes it.</p>
+    </details>
+  </div>
+}
+
+export function CalculationDetails({ lines, currency }: { lines: DocumentLine[]; currency: string }) {
+  const fields = ['commercialDiscount', 'statutoryDiscount', 'vatableSales', 'vatExemptSales', 'zeroRatedSales',
+    'nonVatSales', 'vat', 'incomeWithholding', 'vatWithholding', 'total'] as const
+  return <details className="doc-calculation">
+    <summary>Line calculation details</summary>
+    {lines.map(line => {
+      const terms = line.terms?.originalTerms ?? line.terms
+      return <details key={line.id}>
+        <summary>{line.position} · {line.itemCode} · {line.description}</summary>
+        <dl className="workspace-definitions">
+          <div><dt>Quantity and UOM</dt><dd>{line.quantity} {line.unitCode}</dd></div>
+          <div><dt>Unit price</dt><dd>{currency} {line.unitPrice}</dd></div>
+          <div><dt>Gross line sales</dt><dd>{currency} {line.gross}</dd></div>
+          {terms?.classification && <div><dt>Tax classification</dt><dd>{statusName(terms.classification)}</dd></div>}
+          {terms?.inclusive != null && <div><dt>Pricing treatment</dt><dd>{terms.inclusive ? 'VAT inclusive' : 'VAT exclusive'}</dd></div>}
+          {terms?.rule && <div><dt>Tax rule</dt><dd>{terms.rule.code} · v{terms.rule.version}</dd></div>}
+          {terms?.rule?.terms?.rounding && <div><dt>Rounding policy</dt><dd>{statusName(terms.rule.terms.rounding)}</dd></div>}
+          {fields.filter(key => line[key] !== undefined).map(key => <div key={key}><dt>{totalsLabels[key]}</dt><dd>{currency} {line[key]}</dd></div>)}
+        </dl>
+      </details>
+    })}
+  </details>
 }
 
 export function LineTable({ lines }: { lines: DocumentLine[] }) {
-  return <div className="doc-table" role="region" aria-label="Document line breakdown" tabIndex={0}>
-    <Table><thead><tr>{['Item', 'Description', 'Quantity', 'Unit price', 'Discount', 'VAT', 'Amount'].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
+  return <div className="doc-table doc-values-table" role="region" aria-label="Document line breakdown" tabIndex={0}>
+    <Table><thead><tr>{['Item', 'Description', 'Quantity', 'Unit price', 'Gross sales', 'Discount', 'VAT', 'Amount'].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
       <tbody>{lines.map(line => <tr key={line.id}><td>{line.itemCode}</td><td>{line.description}</td><td>{line.quantity} {line.unitCode}</td>
-        <td>{line.unitPrice}</td><td>{line.commercialDiscount}{line.statutoryDiscount !== '0' && ' + ' + line.statutoryDiscount}</td>
+        <td>{line.unitPrice}</td><td>{line.gross}</td><td>{line.commercialDiscount}{isNonzero(line.statutoryDiscount) && ' + ' + line.statutoryDiscount}</td>
         <td>{line.vat}</td><td>{line.total}</td></tr>)}</tbody>
     </Table>
   </div>
@@ -95,6 +130,7 @@ export function DocumentViewer({ base, type, id, options }: { base: string; type
       <h3>Committed values</h3>
       <LineTable lines={result.lines} />
       <DocumentTotals totals={result.totals} currency={doc.currency} />
+      <CalculationDetails lines={result.lines} currency={doc.currency} />
       {external?.marketplace && <details><summary>Marketplace financial evidence</summary>
         <p>Source mapping v{external.marketplace.mappingVersion}</p>
         <dl className="workspace-definitions">{Object.entries(marketplaceLabels).map(([key, label]) => {

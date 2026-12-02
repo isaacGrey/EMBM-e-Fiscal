@@ -67,7 +67,7 @@ internal static partial class TemplateRules
         return (
             new EmailTemplate(title + " {{DocumentNumber}}", "Hello {{CustomerName}},\n\nPlease find your {{DocumentType}} {{DocumentNumber}} from {{CompanyName}}.",
                 "{{CompanyName}}", "{{CompanyContactInformation}}", null, false),
-            new PdfLayout(title, null, "split", "stacked", Columns, "sans", "#14243B", 18, null, null, null, null, false, true)
+            new PdfLayout(title, null, "split", "stacked", Columns, "sans", "#155E63", 18, null, null, null, null, false, true)
         );
     }
 

@@ -32,7 +32,7 @@ internal record PartySnapshot(string Code, string Name, string? TradeName, strin
 internal record DocumentParties(PartySnapshot Seller, PartySnapshot Customer, string BranchCode, string BranchName, string BranchAddress);
 internal record DocumentHeader(string? Remarks, string? AdjustmentReason, string? AdjustmentKind, DateOnly? RequestedDeliveryDate,
     string? ShippingAddress, string? Salesperson, string? PurchaseOrderReference, string? ExternalReference, string? WarehouseReference,
-    string? SourceNumber, object? PaymentTerm, object? ExchangeRate, object Custom, object? ExternalSource = null);
+    string? SourceNumber, object? PaymentTerm, object? ExchangeRate, object Custom, object? ExternalSource = null, bool ExactPdfUnitPrice = false);
 
 internal static class DocumentRules
 {

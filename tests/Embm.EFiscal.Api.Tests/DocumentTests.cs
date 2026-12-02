@@ -22,11 +22,16 @@ public sealed partial class IdentityTenantTests
         using var owner = await BillingBuyer();
         var f = await PaidCompany(owner, "INVOICE");
         var terms = await Add(owner, MasterPath(f.Subscriber, f.Company), "payment-terms", "NET15", new { days = "15", method = "CalendarDays" });
-        var doc = Input(f, "SalesInvoice", "2") with { PaymentTermId = terms };
+        var invoice = Input(f, "SalesInvoice", "2");
+        var doc = invoice with { PaymentTermId = terms, Lines = [invoice.Lines![0] with { UnitPrice = "100.000001" }] };
         var balanceBefore = await Balance(owner, f.Subscriber);
         var preview = await DocPreview(owner, f, "SalesInvoice", doc);
         Assert.Equal(JsonValueKind.Null, preview.GetProperty("documentNumber").ValueKind);
         Assert.Equal("224", preview.GetProperty("totals").GetProperty("total").GetString());
+        var quoted = Assert.Single(preview.GetProperty("lines").EnumerateArray());
+        Assert.Equal("100.000001", quoted.GetProperty("unitPrice").GetString());
+        Assert.Equal("200", quoted.GetProperty("vatableSales").GetString());
+        Assert.Equal("24", quoted.GetProperty("vat").GetString());
         Assert.Equal("2026-11-16", preview.GetProperty("dueDate").GetString());
         using (var pdf = await Mutate(owner, f.Path + "/SalesInvoice/pdf-preview", doc))
         {
@@ -50,6 +55,17 @@ public sealed partial class IdentityTenantTests
         var recordPath = f.Path + "/SalesInvoice/" + id;
         var detail = await WaitForDocument(owner, recordPath, row => row.GetProperty("electronicDelivery").GetString() == "AcceptedByProvider");
         Assert.Equal("AwaitingConnection", detail.GetProperty("accounting").GetString());
+        Assert.True(detail.GetProperty("header").GetProperty("exactPdfUnitPrice").GetBoolean());
+        var savedLine = Assert.Single(detail.GetProperty("lines").EnumerateArray());
+        var structured = await Json(owner, recordPath + "/structured");
+        var fiscal = structured.GetProperty("data").GetProperty("fiscalSnapshot");
+        var structuredLine = Assert.Single(fiscal.GetProperty("lines").EnumerateArray());
+        foreach (var field in new[] { "unitPrice", "gross", "vatableSales", "vat", "total" })
+        {
+            Assert.Equal(quoted.GetProperty(field).GetString(), savedLine.GetProperty(field).GetString());
+            Assert.Equal(quoted.GetProperty(field).GetString(), structuredLine.GetProperty(field).GetString());
+        }
+        Assert.Equal(preview.GetProperty("totals").GetProperty("total").GetString(), fiscal.GetProperty("totals").GetProperty("total").GetString());
         Assert.Equal("AuthorizationRequired", detail.GetProperty("regulator").GetString());
         var sha = detail.GetProperty("file").GetProperty("sha256").GetString();
         var bytes = await owner.GetByteArrayAsync(recordPath + "/pdf");

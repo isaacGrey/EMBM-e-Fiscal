@@ -53,9 +53,9 @@ export function DiscountSelections({ id, label, base, values, change }: {
   </div>
 }
 
-export function DocumentLineFields({ line, index, type, master, menu, source, linked, amountOnly, change, remove }: {
+export function DocumentLineFields({ line, index, type, master, menu, source, linked, amountOnly, change, remove, insert }: {
   line: LineDraft; index: number; type: DocumentType; master: string; menu?: MasterMenu; source?: SourceLine
-  linked: boolean; amountOnly: boolean; change: (value: Partial<LineDraft>) => void; remove?: () => void
+  linked: boolean; amountOnly: boolean; change: (value: Partial<LineDraft>) => void; remove?: () => void; insert?: () => void
 }) {
   const id = 'document-line-' + line.key
   const credit = type === 'CreditMemo'
@@ -63,9 +63,9 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
     <legend>Line {index + 1}</legend>
     {linked && source && <p className="doc-note">{source.itemCode} · {source.description} · {source.remainingQuantity} remaining of {source.quantity}
       {credit && ' · ' + source.remainingAmount + ' remaining amount · ' + source.usedAmount + ' credited'}</p>}
-    <div className="doc-grid">
+    <div className="doc-line-grid">
       {(!linked || !source && !credit) && <Reference base={master} kind="items" id={id + '-item'} label={'Item for line ' + (index + 1)}
-        value={line.itemId} onChange={itemId => change({ itemId, unitId: '' })} required disabled={linked} />}
+        value={line.itemId} onChange={itemId => change({ itemId, unitId: '' })} required disabled={linked} searchable />}
       {!credit && <Reference base={master} kind="units" id={id + '-unit'} label={'Unit for line ' + (index + 1)}
         value={line.unitId} onChange={unitId => change({ unitId })} emptyLabel="Item base unit" />}
       {amountOnly ? <Field id={id + '-amount'} label={'Credit amount for line ' + (index + 1)}>
@@ -80,13 +80,13 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
         </Field>
         <Reference base={master} kind="tax-groups" id={id + '-tax'} label={'Tax group for line ' + (index + 1)}
           value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Use applicable default" />
+      </>}
+    </div>
+    {!credit && <details><summary>Description, discounts and statutory eligibility</summary>
+      <div className="doc-stack">
         <Field id={id + '-description'} label={'Description for line ' + (index + 1)}>
           <Input id={id + '-description'} value={line.description} onChange={event => change({ description: event.target.value })} maxLength={600} />
         </Field>
-      </>}
-    </div>
-    {!credit && <details><summary>Discounts and statutory eligibility</summary>
-      <div className="doc-stack">
         <label className="doc-check"><input type="checkbox" checked={line.discountGroupIds === null}
           onChange={e => change({ discountGroupIds: e.target.checked ? null : [] })} /> Use the default line discount</label>
         {line.discountGroupIds && <DiscountSelections base={master} id={id + '-discount'} label="Line discount" values={line.discountGroupIds}
@@ -100,7 +100,10 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           label={['Project', 'Department', 'Location', 'Accounting account'][index]} value={line[key]} onChange={value => change({ [key]: value })} />)}</div>
     </details>
     <DocumentCustomFields id={id + '-custom'} type={type} line values={line.custom} change={custom => change({ custom })} master={master} menu={menu} />
-    {remove && <div><Button type="button" variant="light" onClick={remove}>Remove line {index + 1}</Button></div>}
+    {(insert || remove) && <div className="doc-actions doc-row-actions">
+      {insert && <Button type="button" variant="light" onClick={insert}>Insert after line {index + 1}</Button>}
+      {remove && <Button type="button" variant="light" onClick={remove}>Remove line {index + 1}</Button>}
+    </div>}
   </fieldset>
 }
 

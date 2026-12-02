@@ -24,7 +24,9 @@ internal static class DocumentDtos
         line.Id, line.Position, line.ItemId, line.ItemCode, line.Description, line.UnitId, line.UnitCode,
         quantity = Money(line.Quantity), unitPrice = Money(line.UnitPrice), baseFactor = Money(line.BaseFactor),
         gross = Money(line.Gross), vat = Money(line.Vat), commercialDiscount = Money(line.CommercialDiscount),
-        statutoryDiscount = Money(line.StatutoryDiscount), total = Money(line.Total), line.Terms
+        statutoryDiscount = Money(line.StatutoryDiscount), vatableSales = Money(line.VatableSales), vatExemptSales = Money(line.ExemptSales),
+        zeroRatedSales = Money(line.ZeroRatedSales), nonVatSales = Money(line.NonVatSales), incomeWithholding = Money(line.IncomeWithholding),
+        vatWithholding = Money(line.VatWithholding), total = Money(line.Total), line.Terms
     };
 
     public static object Preview(PreparedDocument prepared, long? balance)

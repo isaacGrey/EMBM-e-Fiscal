@@ -4,9 +4,9 @@ import { Button, ErrorState, Field, Input, Select } from '@/components/ui'
 import { api, errorMessage } from '@/lib/account-api'
 import { asList, asObject, asText, masterQueryKey, optionLabel, type LookupRow, type MasterField, type MasterMenu, type MasterValue } from '@/lib/master-data'
 
-export function Reference({ base, kind, id, label, value, onChange, required = false, disabled = false, emptyLabel = 'Select a record', error }: {
+export function Reference({ base, kind, id, label, value, onChange, required = false, disabled = false, emptyLabel = 'Select a record', error, searchable = false }: {
   base: string; kind: string; id: string; label: string; value: string; onChange: (value: string) => void
-  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string
+  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string; searchable?: boolean
 }) {
   const [search, setSearch] = useState('')
   const params = new URLSearchParams()
@@ -14,6 +14,7 @@ export function Reference({ base, kind, id, label, value, onChange, required = f
   if (value) params.set('include', value)
   const suffix = params.toString()
   const query = useQuery({ queryKey: [...masterQueryKey(base), 'lookup', kind, suffix],
+    placeholderData: (previous, query) => query?.queryKey[1] === base && query.queryKey[3] === kind ? previous : undefined,
     queryFn: () => api<LookupRow[]>(base + '/' + kind + '/lookup?' + suffix), retry: false })
   return <div className="master-reference">
     <Field id={id} label={label} error={error}>
@@ -22,7 +23,7 @@ export function Reference({ base, kind, id, label, value, onChange, required = f
         {query.data?.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}{item.active ? '' : ' (inactive)'}</option>)}
       </Select>
     </Field>
-    {!disabled && (query.data?.length === 50 || search) && <Input type="search" aria-label={'Search ' + label.toLowerCase()} value={search}
+    {!disabled && (searchable || query.data?.length === 50 || search) && <Input type="search" aria-label={'Search ' + label.toLowerCase()} value={search}
       placeholder="Search by code or name" maxLength={120} onChange={event => setSearch(event.target.value)} />}
     {query.isError && <ErrorState>{errorMessage(query.error)}</ErrorState>}
   </div>

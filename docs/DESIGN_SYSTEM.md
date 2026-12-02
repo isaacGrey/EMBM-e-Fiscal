@@ -19,3 +19,9 @@ Catalog cards use the existing workspace cards, availability badges and generic 
 
 Mapping tables label the scope, type, required status and transformation for each field. Protected fiscal values have read-only rules. Wide tables scroll horizontally within a labelled region. Mapping previews and synchronization details use compact status labels, show validation before activation, and separate confirmed external identities from eFiscal document numbers.
 
+
+### Client transaction workspace
+
+The authenticated client shell uses Ink `#14252D`, Petrol `#155E63`, Copper `#9A451F`, Warm Stone `#F3F2EE`, Porcelain `#FFFFFF`, and Slate `#4F646D`. The public site retains its own tokens. The shell uses the self-hosted Plus Jakarta Sans and Inter, with tabular figures for money. Users can collapse the navigation from the header. Collapsing the sidebar opens the full-width layout without changing company or branch selection.
+
+The shared invoice, credit memo and order editor keeps the company and branch controls above a compact line workspace. Optional descriptions, discounts, accounting dimensions and custom fields use expandable controls. Tab and Shift+Tab follow labeled native controls, and line insertion keeps stable input identities. The action bar displays the last authoritative amount due and clears it on an input edit. Expanded totals and per-line calculations use server values. The same breakdown opens from the committed record. PDF previews use a responsive frame with a separate open and download link.

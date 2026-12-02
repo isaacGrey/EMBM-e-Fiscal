@@ -29,6 +29,26 @@ internal static class LocalCommands
             return;
         }
         if (!ApiSupport.Email(args[1])) throw new ArgumentException("Supply a valid development email.");
+        if (args[0] == "--grant-local-access-admin")
+        {
+            if (!app.Configuration.GetValue<bool>("Identity:EnableLocalVendorLogin"))
+                throw new InvalidOperationException("Enable local vendor login explicitly before granting access.");
+            var normalized = ApiSupport.NormalizeEmail(args[1]);
+            var target = await db.UserIdentities.SingleOrDefaultAsync(x => x.NormalizedEmail == normalized &&
+                x.User.Kind == IdentityKind.Vendor && x.User.DevelopmentFixture && x.User.Status == IdentityStatus.Verified);
+            if (target is null || !normalized.EndsWith("@EXAMPLE.TEST", StringComparison.Ordinal))
+                throw new InvalidOperationException("Choose a verified synthetic vendor administrator.");
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await IdentitySecurity.LockAsync(db, target.UserId, CancellationToken.None);
+            if (!await db.VendorConnectorGrants.AnyAsync(x => x.UserId == target.UserId && x.Permission == VendorAccessEndpoints.Manage))
+            {
+                db.VendorConnectorGrants.Add(new VendorConnectorGrant { UserId = target.UserId, Permission = VendorAccessEndpoints.Manage });
+                db.Audit("AccessAdministration.LocalGrantAdded", target: target.UserId);
+                await db.SaveChangesAsync();
+            }
+            await transaction.CommitAsync();
+            return;
+        }
         if (args[0] == "--bootstrap-local-vendor")
         {
             if (!app.Configuration.GetValue<bool>("Identity:EnableLocalVendorLogin"))

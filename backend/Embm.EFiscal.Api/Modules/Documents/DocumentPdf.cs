@@ -205,7 +205,9 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             var cells = layout.Columns.Select((column, index) => Wrap(column switch
             {
                 "description" => line.ItemCode + " · " + line.Description, "quantity" => Money(line.Quantity) + " " + line.UnitCode,
-                "unitPrice" => PrintMoney(document, line.UnitPrice), "discount" => PrintMoney(document, line.CommercialDiscount + line.StatutoryDiscount),
+                "unitPrice" => preview || header.ExactPdfUnitPrice
+                    ? document.Currency + " " + Money(line.UnitPrice) : PrintMoney(document, line.UnitPrice),
+                "discount" => PrintMoney(document, line.CommercialDiscount + line.StatutoryDiscount),
                 "tax" => PrintMoney(document, line.Vat), _ => PrintMoney(document, line.Total)
             }, body, ColumnWidth(index) - 8)).ToArray();
             var height = cells.Max(x => x.Count);

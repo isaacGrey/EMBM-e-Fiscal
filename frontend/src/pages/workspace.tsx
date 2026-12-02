@@ -120,7 +120,7 @@ function Overview({ details, subscriber, branches, active }: { details: CompanyD
       <div><dt>Registered RDO</dt><dd>{rdo ? rdo.code + ' · ' + rdo.name : 'Unassigned'}</dd></div>
       <div><dt>Regulatory verification</dt><dd>{details.taxpayer.verificationStatus === 'NotVerified' ? 'Not verified' : details.taxpayer.verificationStatus}</dd></div>
       <div><dt>Electronic invoice issuance</dt><dd>{details.taxpayer.issuanceStatus}</dd></div>
-      <div><dt>Accounting integration</dt><dd>Setup unavailable in this phase</dd></div>
+      <div><dt>Accounting integration</dt><dd><Link className="text-link" to={root + '/integrations'}>View connections</Link></dd></div>
     </dl>
   </Card>
 }
@@ -185,7 +185,7 @@ function SubscriberWorkspace({ subscriber, user, active, section }: { subscriber
   if (section === 'roles') {
     content = <Card className="workspace-card"><h2>Roles and Permissions</h2><p>Assigned role · {subscriber.roleId}</p>
       <ul className="grants-grid">{grants.map(grant => <li key={grant}>{grant}</li>)}</ul>
-      <p>Financial operations are unavailable in this phase.</p></Card>
+    </Card>
   } else if (section === 'team') {
     content = grants.includes('Users.Invite') ? <TeamSettings path={base + '/team'} companies={companies.companies} /> : <ErrorState>Team management is unavailable for your role.</ErrorState>
   } else if (!active) {
@@ -253,6 +253,7 @@ function WorkspaceShell({ user }: { user: Session }) {
   const checkoutId = section.match(/^checkout\/([\da-f-]{36})$/i)?.[1]
   const query = useQuery({ queryKey: workspaceKey(user.id), queryFn: () => api<WorkspaceData>('/workspace') })
   const [selected, setSelected] = useState('')
+  const [showNavigation, setNavigationVisible] = useState(true)
   const [error, setError] = useState('')
   const activeSubscribers = query.data?.subscribers.filter(subscriber => subscriber.status !== 'PendingPayment') ?? []
   const subscriber = activeSubscribers.find(item => item.id === selected) ??
@@ -269,8 +270,8 @@ function WorkspaceShell({ user }: { user: Session }) {
     catch (failure) { setError(errorMessage(failure)) }
   }
 
-  return <main className="portal client-workspace" id="main-content">
-    <aside className="portal-sidebar"><Brand /><p>Client Business Portal</p>
+  return <main className={'portal client-workspace' + (showNavigation ? '' : ' workspace-nav-collapsed')} id="main-content">
+    <aside id="client-navigation" className="portal-sidebar" hidden={!showNavigation}><Brand /><p>Client Business Portal</p>
       <nav aria-label="Client workspace">{links.filter(link => !link.integration && !link.compliance && (!link.fixture || subscriber?.developmentFixture && subscriber.roleId !== 'encoder' && subscriber.roleId !== 'readonly') && (!link.path ||
         ['profile', 'security'].includes(link.path) || (!!subscriber && (!link.billing || subscriber.roleId === 'owner'))))
         .map(({ path, label, icon: Icon }) => <NavLink key={label} end={!path} to={root + (path ? '/' + path : '')}><Icon size={16} />{label}</NavLink>)}</nav>
@@ -282,7 +283,10 @@ function WorkspaceShell({ user }: { user: Session }) {
           .map(({ path, label, icon: Icon }) => <NavLink key={path} to={root + '/' + path}><Icon size={16} />{label}</NavLink>)}</nav>}
     </aside>
     <div className="portal-main">
-      <header className="portal-header"><span>{subscriber?.developmentFixture ? <Badge tone="warning">Development subscriber</Badge> : <Badge>Client workspace</Badge>}</span>
+      <header className="portal-header"><div className="workspace-header-context">
+        <Button variant="light" type="button" aria-expanded={showNavigation} aria-controls="client-navigation"
+          onClick={() => setNavigationVisible(!showNavigation)}>{showNavigation ? 'Hide navigation' : 'Show navigation'}</Button>
+        {subscriber?.developmentFixture ? <Badge tone="warning">Development subscriber</Badge> : <Badge>Client workspace</Badge>}</div>
         <Button variant="light" type="button" onClick={() => void logout()}><LogOut size={16} /> Sign Out</Button></header>
       <div className="portal-content workspace-stack">
         <h1>{checkoutId ? 'Checkout' : section ? links.find(link => link.path && (link.path === section || section.startsWith(link.path + '/')))?.label ?? 'Company setup' : 'Welcome, ' + user.fullName}</h1>
