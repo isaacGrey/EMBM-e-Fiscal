@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Building2, Database, FileText, LogOut, Settings, ShieldCheck, Users, Wallet } from 'lucide-react'
+import { Building2, ChevronDown, Database, FileText, LogOut, Plus, Settings, ShieldCheck, Users, Wallet } from 'lucide-react'
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Brand } from '@/components/brand'
 import { CompanyWizard } from '@/components/company-forms'
@@ -67,6 +67,51 @@ const links = [
 const root = '/portal/client'
 const workspaceKey = (id: string) => ['workspace', id]
 
+const navigationGroups = [
+  { id: 'accounting', label: 'Accounting', icon: Database, paths: ['master-data', 'reconciliation'] },
+  { id: 'connections', label: 'Integrations', icon: Settings, paths: [] as string[] },
+  { id: 'compliance', label: 'Compliance', icon: ShieldCheck, paths: [] as string[] },
+  { id: 'billing', label: 'Billing', icon: Wallet, paths: [] as string[] },
+  { id: 'settings', label: 'Settings', icon: Users, paths: ['subscriber', 'company', 'documents/numbering', 'documents/delivery', 'delivery', 'taxpayer', 'rdo', 'branches', 'team', 'roles', 'profile', 'security'] },
+]
+const mainPaths = ['', 'documents/SalesInvoice', 'documents/CreditMemo', 'documents/SalesOrder']
+type WorkspaceLink = typeof links[number]
+const matchesSection = (path: string, section: string) => path === section || (!!path && section.startsWith(path + '/'))
+
+function WorkspaceNavigation({ subscriber, section, onNavigate }: { subscriber?: Subscriber; section: string; onNavigate: () => void }) {
+  const [expanded, setExpanded] = useState<string>()
+  const visible = links.filter(link => {
+    if (link.path === '' || ['profile', 'security'].includes(link.path)) return true
+    if (!subscriber || link.billing && subscriber.roleId !== 'owner') return false
+    if (link.integration) return (!link.fixture || subscriber.developmentFixture) &&
+      (!link.manage || ['owner', 'company-admin'].includes(subscriber.roleId))
+    return !link.fixture || subscriber.developmentFixture && !['encoder', 'readonly'].includes(subscriber.roleId)
+  })
+  const groups = navigationGroups.map(group => ({
+    ...group,
+    entries: visible.filter(link => group.id === 'connections' ? link.integration
+      : group.id === 'compliance' ? link.compliance && !['taxpayer', 'rdo', 'branches'].includes(link.path)
+      : group.id === 'billing' ? link.billing : group.paths.includes(link.path)),
+  })).filter(group => group.entries.length)
+  const activeGroup = groups.find(group => group.entries.some(link => matchesSection(link.path, section)))?.id
+  const open = expanded ?? activeGroup
+  const renderLink = ({ path, label, icon: Icon }: WorkspaceLink) => <NavLink key={path} end={!path}
+    to={root + (path ? '/' + path : '')} onClick={onNavigate}><Icon aria-hidden="true" size={16} />{label}</NavLink>
+
+  return <nav aria-label="Client workspace" className="workspace-navigation">
+    <div className="workspace-primary-links">
+      {visible.filter(link => mainPaths.includes(link.path)).map(renderLink)}
+    </div>
+    <div className="workspace-navigation-groups">{groups.map(({ id, label, icon: Icon, entries }) => <div key={id}>
+      <button type="button" className="workspace-nav-group" aria-expanded={open === id} aria-controls={'workspace-nav-' + id}
+        onClick={() => setExpanded(open === id ? '' : id)}>
+        <Icon aria-hidden="true" size={16} /><span>{label}</span><ChevronDown aria-hidden="true" size={15} />
+      </button>
+      <div className="workspace-nav-children" id={'workspace-nav-' + id} hidden={open !== id}>{entries.map(renderLink)}</div>
+    </div>)}</div>
+  </nav>
+}
+
 function PendingPayment({ pending }: { pending: PendingSubscription }) {
   const catalog = useQuery(catalogQuery)
   const plan = catalog.data?.plans.find(item => item.id === pending.planId)
@@ -84,12 +129,12 @@ function PendingPayment({ pending }: { pending: PendingSubscription }) {
   </Card>
 }
 
-function CompanySelectors({ companies, selected, branches, setContext, busy, companyOnly }: { companies: CompanyList; selected: ActiveContext | null; branches: Branch[]; companyOnly: boolean;
+function CompanySelectors({ companies, selected, branches, setContext, busy, companyOnly, compact }: { companies: CompanyList; selected: ActiveContext | null; branches: Branch[]; companyOnly: boolean; compact: boolean;
     setContext: (company: string, branch?: string) => Promise<void>; busy: boolean }) {
   const [search, setSearch] = useState('')
   const matches = companies.companies.filter(item => item.id === selected?.companyId ||
     (item.code + ' ' + item.registeredName).toLowerCase().includes(search.trim().toLowerCase()))
-  return <Card className="workspace-card selector-card">
+  const fields = <>
     <div className="selector-grid">
       <Field id="company-search" label="Search Company Files"><Input id="company-search" type="search" value={search}
         onChange={event => setSearch(event.target.value)} placeholder="Company code or name" /></Field>
@@ -105,7 +150,12 @@ function CompanySelectors({ companies, selected, branches, setContext, busy, com
       </Select></Field>}
     </div>
     {companies.canAddCompany && <Button variant="light" asChild><Link to={root + '/onboarding'}>Add Company File</Link></Button>}
-  </Card>
+  </>
+  const company = companies.companies.find(item => item.id === selected?.companyId)
+  return compact && company ? <details className="workspace-company-context">
+    <summary>{company.registeredName}<span>Change company context</span></summary>
+    <div className="workspace-card">{fields}</div>
+  </details> : <Card className="workspace-card selector-card">{fields}</Card>
 }
 
 function Overview({ details, subscriber, branches, active }: { details: CompanyDetails; subscriber: Subscriber; branches: Branch[]; active: ActiveContext }) {
@@ -205,7 +255,7 @@ function SubscriberWorkspace({ subscriber, user, active, section }: { subscriber
       ? <CompanyDeliverySettings key={companyPath + section} companyPath={companyPath} initialSection={section.split('/')[1]} initialType={section.split('/')[2]} />
       : <ErrorState>Delivery settings require Company.Manage permission.</ErrorState>
     else if (section === 'workstations' || section === 'documents' || section.startsWith('documents/'))
-      content = <DocumentsWorkspace key={companyPath} base={companyPath + '/documents'} companyPath={companyPath} section={section} branch={active.branchId ?? undefined} />
+      content = <DocumentsWorkspace key={companyPath} base={companyPath + '/documents'} companyPath={companyPath} section={section} branch={active.branchId ?? undefined} grants={grants} active={subscriber.status === 'Active'} />
     else if (section === 'regulatory-authorizations') content = grants.includes('Regulatory.Evidence.View')
       ? <RegulatoryAuthorizationWorkspace key={companyPath} base={companyPath + '/regulatory-authorizations'} branches={branches.data ?? []} />
       : <ErrorState>Authorization evidence is unavailable for your role.</ErrorState>
@@ -239,7 +289,7 @@ function SubscriberWorkspace({ subscriber, user, active, section }: { subscriber
     else content = <Overview details={details.data} subscriber={subscriber} branches={branches.data} active={active} />
   }
   return <>
-    <CompanySelectors key={subscriber.id} companies={companies} selected={active} branches={branches.data ?? []} setContext={setContext} busy={busy} companyOnly={masterSection} />
+    <CompanySelectors key={subscriber.id} companies={companies} selected={active} branches={branches.data ?? []} setContext={setContext} busy={busy} companyOnly={masterSection} compact={section === 'workstations' || /^documents\/[^/]+\/new$/.test(section)} />
     {error && <ErrorState>{error}</ErrorState>}
     {content}
   </>
@@ -250,10 +300,11 @@ function WorkspaceShell({ user }: { user: Session }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const section = pathname.slice(root.length + 1)
+  const creating = /^documents\/(SalesInvoice|CreditMemo|SalesOrder)\/new$/.test(section)
   const checkoutId = section.match(/^checkout\/([\da-f-]{36})$/i)?.[1]
   const query = useQuery({ queryKey: workspaceKey(user.id), queryFn: () => api<WorkspaceData>('/workspace') })
   const [selected, setSelected] = useState('')
-  const [showNavigation, setNavigationVisible] = useState(true)
+  const [showNavigation, setNavigationVisible] = useState(() => !window.matchMedia('(max-width: 760px)').matches)
   const [error, setError] = useState('')
   const activeSubscribers = query.data?.subscribers.filter(subscriber => subscriber.status !== 'PendingPayment') ?? []
   const subscriber = activeSubscribers.find(item => item.id === selected) ??
@@ -271,25 +322,23 @@ function WorkspaceShell({ user }: { user: Session }) {
   }
 
   return <main className={'portal client-workspace' + (showNavigation ? '' : ' workspace-nav-collapsed')} id="main-content">
-    <aside id="client-navigation" className="portal-sidebar" hidden={!showNavigation}><Brand /><p>Client Business Portal</p>
-      <nav aria-label="Client workspace">{links.filter(link => !link.integration && !link.compliance && (!link.fixture || subscriber?.developmentFixture && subscriber.roleId !== 'encoder' && subscriber.roleId !== 'readonly') && (!link.path ||
-        ['profile', 'security'].includes(link.path) || (!!subscriber && (!link.billing || subscriber.roleId === 'owner'))))
-        .map(({ path, label, icon: Icon }) => <NavLink key={label} end={!path} to={root + (path ? '/' + path : '')}><Icon size={16} />{label}</NavLink>)}</nav>
-      {subscriber && <nav aria-label="BIR Compliance"><span className="connect-nav-title">BIR COMPLIANCE</span>
-        {links.filter(link => link.compliance)
-          .map(({ path, label, icon: Icon }) => <NavLink key={path} to={root + '/' + path}><Icon size={16} />{label}</NavLink>)}</nav>}
-      {subscriber && <nav aria-label="Integrations"><span className="connect-nav-title">INTEGRATIONS</span>
-        {links.filter(link => link.integration && (!link.fixture || subscriber.developmentFixture) && (!link.manage || ['owner', 'company-admin'].includes(subscriber.roleId)))
-          .map(({ path, label, icon: Icon }) => <NavLink key={path} to={root + '/' + path}><Icon size={16} />{label}</NavLink>)}</nav>}
+    <header className="portal-header"><div className="workspace-header-context">
+      <Button variant="light" type="button" aria-expanded={showNavigation} aria-controls="client-navigation"
+        onClick={() => setNavigationVisible(!showNavigation)}>{showNavigation ? 'Hide navigation' : 'Show navigation'}</Button>
+      {subscriber?.developmentFixture ? <Badge tone="warning">Development subscriber</Badge> : <Badge>Client workspace</Badge>}</div>
+      <div className="workspace-header-actions">
+        {subscriber?.status === 'Active' && ['owner', 'company-admin', 'accountant', 'encoder'].includes(subscriber.roleId) && !creating && section !== 'workstations' && <Button asChild><Link to={root + '/workstations'}><Plus aria-hidden="true" size={16} /> New transaction</Link></Button>}
+        <Button variant="light" type="button" onClick={() => void logout()}><LogOut aria-hidden="true" size={16} /> Sign Out</Button>
+      </div></header>
+    <aside id="client-navigation" className="portal-sidebar" hidden={!showNavigation}>
+      <Brand />
+      <WorkspaceNavigation key={section} subscriber={subscriber} section={section}
+        onNavigate={() => { if (window.matchMedia('(max-width: 760px)').matches) setNavigationVisible(false) }} />
     </aside>
     <div className="portal-main">
-      <header className="portal-header"><div className="workspace-header-context">
-        <Button variant="light" type="button" aria-expanded={showNavigation} aria-controls="client-navigation"
-          onClick={() => setNavigationVisible(!showNavigation)}>{showNavigation ? 'Hide navigation' : 'Show navigation'}</Button>
-        {subscriber?.developmentFixture ? <Badge tone="warning">Development subscriber</Badge> : <Badge>Client workspace</Badge>}</div>
-        <Button variant="light" type="button" onClick={() => void logout()}><LogOut size={16} /> Sign Out</Button></header>
       <div className="portal-content workspace-stack">
-        <h1>{checkoutId ? 'Checkout' : section ? links.find(link => link.path && (link.path === section || section.startsWith(link.path + '/')))?.label ?? 'Company setup' : 'Welcome, ' + user.fullName}</h1>
+        {(!creating || !query.data?.active) && <h1>{checkoutId ? 'Checkout' : section === 'workstations' ? 'New transaction' : section
+          ? links.find(link => matchesSection(link.path, section))?.label ?? 'Company setup' : 'Welcome, ' + user.fullName}</h1>}
         {error && <ErrorState>{error}</ErrorState>}
         {activeSubscribers.length > 1 && <Field id="subscriber-selector" label="Subscriber"><Select id="subscriber-selector" value={subscriber?.id ?? ''}
           onChange={event => { if (mayChangeDocumentContext()) setSelected(event.target.value) }}>{activeSubscribers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>}

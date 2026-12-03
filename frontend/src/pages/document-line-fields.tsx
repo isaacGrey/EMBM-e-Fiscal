@@ -1,3 +1,4 @@
+import { Trash2 } from 'lucide-react'
 import { Button, Field, Input, Select } from '@/components/ui'
 import { asList, asText, optionLabel, type MasterFields, type MasterMenu, type MasterValue } from '@/lib/master-data'
 import type { DocumentType, SourceLine } from '@/lib/document-api'
@@ -63,47 +64,53 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
     <legend>Line {index + 1}</legend>
     {linked && source && <p className="doc-note">{source.itemCode} · {source.description} · {source.remainingQuantity} remaining of {source.quantity}
       {credit && ' · ' + source.remainingAmount + ' remaining amount · ' + source.usedAmount + ' credited'}</p>}
-    <div className="doc-line-grid">
+    <div className={credit ? 'doc-line-grid doc-credit-line' : 'doc-line-grid'}>
       {(!linked || !source && !credit) && <Reference base={master} kind="items" id={id + '-item'} label={'Item for line ' + (index + 1)}
-        value={line.itemId} onChange={itemId => change({ itemId, unitId: '' })} required disabled={linked} searchable />}
-      {!credit && <Reference base={master} kind="units" id={id + '-unit'} label={'Unit for line ' + (index + 1)}
-        value={line.unitId} onChange={unitId => change({ unitId })} emptyLabel="Item base unit" />}
+        value={line.itemId} onChange={itemId => change({ itemId, unitId: '' })} required disabled={linked} />}
       {amountOnly ? <Field id={id + '-amount'} label={'Credit amount for line ' + (index + 1)}>
         <Input id={id + '-amount'} value={line.adjustmentAmount} onChange={event => change({ adjustmentAmount: event.target.value })}
           inputMode="decimal" placeholder={source?.remainingAmount ?? ''} required />
-      </Field> : <Field id={id + '-qty'} label={'Quantity for line ' + (index + 1)}>
-        <Input id={id + '-qty'} value={line.quantity} onChange={event => change({ quantity: event.target.value })} inputMode="decimal" required />
+      </Field> : <Field id={id + '-qty'} label="Quantity">
+        <Input id={id + '-qty'} aria-label={'Quantity for line ' + (index + 1)} value={line.quantity} onChange={event => change({ quantity: event.target.value })} inputMode="decimal" required />
       </Field>}
       {!credit && <>
-        <Field id={id + '-price'} label={'Unit price override for line ' + (index + 1)}>
-          <Input id={id + '-price'} value={line.unitPrice} onChange={event => change({ unitPrice: event.target.value })} inputMode="decimal" placeholder="Resolved price" />
+        <Field id={id + '-price'} label="Unit price">
+          <Input id={id + '-price'} aria-label={'Unit price override for line ' + (index + 1)} value={line.unitPrice} onChange={event => change({ unitPrice: event.target.value })} inputMode="decimal" placeholder="Default price" />
         </Field>
-        <Reference base={master} kind="tax-groups" id={id + '-tax'} label={'Tax group for line ' + (index + 1)}
-          value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Use applicable default" />
       </>}
+      {remove && <Button className="doc-remove-line" type="button" variant="ghost" aria-label={'Remove line ' + (index + 1)} title={'Remove line ' + (index + 1)} onClick={remove}>
+        <Trash2 aria-hidden="true" size={17} />
+      </Button>}
     </div>
-    {!credit && <details><summary>Description, discounts and statutory eligibility</summary>
+    <details className="doc-line-options"><summary>Line options</summary>
       <div className="doc-stack">
-        <Field id={id + '-description'} label={'Description for line ' + (index + 1)}>
-          <Input id={id + '-description'} value={line.description} onChange={event => change({ description: event.target.value })} maxLength={600} />
-        </Field>
-        <label className="doc-check"><input type="checkbox" checked={line.discountGroupIds === null}
-          onChange={e => change({ discountGroupIds: e.target.checked ? null : [] })} /> Use the default line discount</label>
-        {line.discountGroupIds && <DiscountSelections base={master} id={id + '-discount'} label="Line discount" values={line.discountGroupIds}
-          change={discountGroupIds => change({ discountGroupIds })} />}
-        <Proof id={id} proof={line.eligibility} change={eligibility => change({ eligibility })} />
+        {!credit && <>
+          <div className="doc-grid">
+            <Reference base={master} kind="units" id={id + '-unit'} label={'Unit for line ' + (index + 1)}
+              value={line.unitId} onChange={unitId => change({ unitId })} emptyLabel="Item base unit" />
+            <Reference base={master} kind="tax-groups" id={id + '-tax'} label={'Tax group for line ' + (index + 1)}
+              value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Use applicable default" />
+            <Field id={id + '-description'} label={'Description for line ' + (index + 1)}>
+              <Input id={id + '-description'} value={line.description} onChange={event => change({ description: event.target.value })} maxLength={600} />
+            </Field>
+          </div>
+          <label className="doc-check"><input type="checkbox" checked={line.discountGroupIds === null}
+            onChange={e => change({ discountGroupIds: e.target.checked ? null : [] })} /> Use the default line discount</label>
+          {line.discountGroupIds && <DiscountSelections base={master} id={id + '-discount'} label="Line discount" values={line.discountGroupIds}
+            change={discountGroupIds => change({ discountGroupIds })} />}
+          <details><summary>Statutory eligibility</summary>
+            <Proof id={id} proof={line.eligibility} change={eligibility => change({ eligibility })} />
+          </details>
+        </>}
+        <details><summary>Accounting dimensions</summary>
+          <div className="doc-grid">{(['projectId', 'departmentId', 'locationId', 'accountId'] as const).map((key, index) =>
+            <Reference key={key} base={master} kind="dimensions" id={id + '-' + key}
+              label={['Project', 'Department', 'Location', 'Accounting account'][index]} value={line[key]} onChange={value => change({ [key]: value })} />)}</div>
+        </details>
+        <DocumentCustomFields id={id + '-custom'} type={type} line values={line.custom} change={custom => change({ custom })} master={master} menu={menu} />
+        {insert && <Button type="button" variant="light" onClick={insert}>Insert after line {index + 1}</Button>}
       </div>
-    </details>}
-    <details><summary>Accounting dimensions</summary>
-      <div className="doc-grid">{(['projectId', 'departmentId', 'locationId', 'accountId'] as const).map((key, index) =>
-        <Reference key={key} base={master} kind="dimensions" id={id + '-' + key}
-          label={['Project', 'Department', 'Location', 'Accounting account'][index]} value={line[key]} onChange={value => change({ [key]: value })} />)}</div>
     </details>
-    <DocumentCustomFields id={id + '-custom'} type={type} line values={line.custom} change={custom => change({ custom })} master={master} menu={menu} />
-    {(insert || remove) && <div className="doc-actions doc-row-actions">
-      {insert && <Button type="button" variant="light" onClick={insert}>Insert after line {index + 1}</Button>}
-      {remove && <Button type="button" variant="light" onClick={remove}>Remove line {index + 1}</Button>}
-    </div>}
   </fieldset>
 }
 

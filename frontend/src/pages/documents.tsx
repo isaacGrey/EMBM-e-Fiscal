@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { ClipboardList, FileMinus2, ReceiptText } from 'lucide-react'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
 import {
@@ -14,7 +15,15 @@ import './documents.css'
 
 export const queryRoot = (base: string) => ['fiscal-documents', base]
 
-export function DocumentsWorkspace({ base, companyPath, section, branch }: { base: string; companyPath: string; section: string; branch?: string }) {
+const transactionChoices = [
+  { type: 'SalesInvoice', icon: ReceiptText, permission: 'Invoice', action: 'SaveAndSend', description: 'Bill a customer for goods or services.' },
+  { type: 'CreditMemo', icon: FileMinus2, permission: 'CreditMemo', action: 'SaveAndSend', description: 'Credit part or all of a committed invoice.' },
+  { type: 'SalesOrder', icon: ClipboardList, permission: 'SalesOrder', action: 'Save', description: 'Record a customer order for later invoicing.' },
+] as const
+
+export function DocumentsWorkspace({ base, companyPath, section, branch, grants, active }: {
+  base: string; companyPath: string; section: string; branch?: string; grants: string[]; active: boolean
+}) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const segments = section.split('/')
@@ -25,13 +34,21 @@ export function DocumentsWorkspace({ base, companyPath, section, branch }: { bas
     queryFn: () => api<DocumentOptions>(base + '/' + type + '/options'), enabled: !!type, retry: false })
   if (view === 'numbering') return <Numbering base={base} />
   if (view === 'delivery') return <DeliveryHistory base={base} />
-  if (!type) return <Card className="workspace-card doc-panel">
-    <h2>Company document workstations</h2>
-    <p>Sales Invoice and Credit Memo use Save &amp; Send · 1 credit each.</p>
-    <p>Sales Order uses Save · 0 credits.</p>
-    <div className="doc-actions">{documentTypes.map(kind => <Button key={kind} asChild variant="light"><Link to={documentsRoot + '/' + kind}>
-      {documentLabels[kind]} register</Link></Button>)}</div>
-  </Card>
+  if (!type) {
+    const choices = transactionChoices.filter(choice => grants.includes(choice.permission + '.View'))
+    return choices.length ? <div className="transaction-choices" aria-label="Transaction types">
+      {choices.map(({ type, icon: Icon, permission, action, description }) => <Card className="workspace-card transaction-choice" key={type}>
+        <Icon size={20} aria-hidden="true" /><h2>{documentLabels[type]}</h2><p>{description}</p>
+        <p className="doc-note">{type === 'SalesOrder' ? 'Save · 0 credits' : 'Save & Send · 1 credit'}</p>
+        <div className="doc-actions">
+          {active && grants.includes(permission + '.' + action) && <Button asChild>
+            <Link to={documentsRoot + '/' + type + '/new'}>New {documentLabels[type]}</Link>
+          </Button>}
+          <Link className="text-link" to={documentsRoot + '/' + type}>View register</Link>
+        </div>
+      </Card>)}
+    </div> : <ErrorState>Documents are unavailable for your role.</ErrorState>
+  }
   if (options.isPending) return <LoadingState label="Loading document options…" />
   if (options.isError) return <ErrorState>{errorMessage(options.error)}</ErrorState>
   if (selected === 'new') return options.data.canWrite

@@ -197,7 +197,7 @@ export function RegulatoryAuthorizationWorkspace({ base, branches }: { base: str
           {labels[event.decision]} · {new Date(event.reviewedAt).toLocaleString()} · {event.reason}
         </p>)}
       </section>)}
-      {reviewActions.length > 0 && <form className="workspace-form" onSubmit={review}>
+      {latest && reviewActions.length > 0 && <form className="workspace-form" onSubmit={review}>
         <Field id="reg-review-action" label="Review action"><Select id="reg-review-action" name="decision" required>
           {reviewActions.map(action => <option key={action} value={action}>{labels[action]}</option>)}
         </Select></Field>

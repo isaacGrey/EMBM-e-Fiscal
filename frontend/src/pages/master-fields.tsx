@@ -4,9 +4,9 @@ import { Button, ErrorState, Field, Input, Select } from '@/components/ui'
 import { api, errorMessage } from '@/lib/account-api'
 import { asList, asObject, asText, masterQueryKey, optionLabel, type LookupRow, type MasterField, type MasterMenu, type MasterValue } from '@/lib/master-data'
 
-export function Reference({ base, kind, id, label, value, onChange, required = false, disabled = false, emptyLabel = 'Select a record', error, searchable = false }: {
+export function Reference({ base, kind, id, label, value, onChange, required = false, disabled = false, emptyLabel = 'Select a record', error }: {
   base: string; kind: string; id: string; label: string; value: string; onChange: (value: string) => void
-  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string; searchable?: boolean
+  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string
 }) {
   const [search, setSearch] = useState('')
   const params = new URLSearchParams()
@@ -23,7 +23,7 @@ export function Reference({ base, kind, id, label, value, onChange, required = f
         {query.data?.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}{item.active ? '' : ' (inactive)'}</option>)}
       </Select>
     </Field>
-    {!disabled && (searchable || query.data?.length === 50 || search) && <Input type="search" aria-label={'Search ' + label.toLowerCase()} value={search}
+    {!disabled && (query.data?.length === 50 || search) && <Input type="search" aria-label={'Search ' + label.toLowerCase()} value={search}
       placeholder="Search by code or name" maxLength={120} onChange={event => setSearch(event.target.value)} />}
     {query.isError && <ErrorState>{errorMessage(query.error)}</ErrorState>}
   </div>

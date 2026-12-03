@@ -189,7 +189,7 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
   const canReview = lines.length > 0 && !!branchId && !!date && (sourcing === 'direct' ? !!customerId : !!linked.data || !!external.data)
   const ready = !!review && options.canCommit && review.seriesConfigured && (order || review.senderConfigured && !!review.recipient && (review.availableCredits ?? 0) > 0)
   const label = procedureName(type)
-  const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void preview('totals') }
+  const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!review) void preview('totals') }
   const lookup = (kind: 'pdf' | 'email', selected: string, set: (value: string) => void) =>
     <Field id={'doc-template-' + kind} label={kind === 'pdf' ? 'PDF template' : 'Email template'}>
       <Select id={'doc-template-' + kind} value={selected} onChange={e => { modify(); set(e.target.value) }}>
@@ -199,136 +199,164 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
 
   return <div className="doc-stack doc-workstation">
     <Card className="workspace-card doc-panel doc-editor">
-      <div className="doc-toolbar"><div><Link className="text-link" to={documentsRoot + '/' + type}>Back to register</Link><h2>New {documentLabels[type]}</h2></div>
-        {!order && <Badge tone="warning">{review?.availableCredits ?? options.availableCredits ?? 0} Save &amp; Send Credits available</Badge>}</div>
-      {!options.canCommit && <p className="doc-warning">Production issuance requires verified authorizations. Preview is available.</p>}
-      {options.development && !order && <p className="doc-note">Development documents use approved .test recipients and a local mailbox.</p>}
-      {!order && options.canBuyCredits && <div><a className="text-link" href="/portal/client/credits#buy-credits" target="_blank" rel="noreferrer">
-        Buy Credits in a new tab</a></div>}
-      <form className="doc-form" onSubmit={submit}>
-        <fieldset className="doc-stack doc-fieldset" disabled={!!busy || uncertain}>
-          <div className="doc-grid">
-            <Field id="doc-branch" label="Document branch"><Select id="doc-branch" value={branchId} required onChange={e => { modify(); setBranchId(e.target.value) }}>
-              <option value="">Select branch</option>{options.branches.map(x => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}</Select></Field>
-            <Field id="doc-date" label="Document date"><Input id="doc-date" type="date" value={date} onChange={e => { modify(); setDate(e.target.value) }} required /></Field>
-            {!order && !credit && <Field id="doc-source-mode" label="Invoice source"><Select id="doc-source-mode" value={sourcing} onChange={e => changeSource(e.target.value)}>
-              <option value="direct">Direct invoice</option><option value="internal">Committed eFiscal Sales Order</option>
-              {options.development && <option value="external">{incoming ? 'Connected source order' : 'External Sales Order development fixture'}</option>}</Select></Field>}
-            {sourcing === 'direct' && <Reference base={master} id="doc-customer" label="Customer" kind="customers" value={customerId} required
-              onChange={value => { modify(); setCustomerId(value); setRecipient(''); setAuthorizedRecipients([]) }} />}
-            {!credit && <>
-              <Field id="doc-currency" label="Currency code"><Input id="doc-currency" maxLength={3} placeholder="Customer default or PHP" value={currency}
-                onChange={e => { modify(); setCurrency(e.target.value) }} /></Field>
-              <Reference base={master} id="doc-price-list" label="Price list" kind="price-lists" value={priceListId}
-                onChange={value => { modify(); setPriceListId(value) }} emptyLabel="Company defaults" />
-              <Reference base={master} id="doc-payment-term" label="Payment terms" kind="payment-terms" value={paymentTermId}
-                onChange={value => { modify(); setPaymentTermId(value) }} emptyLabel="Customer defaults" />
-            </>}
-            {credit && <Field id="adjustment-kind" label="Adjustment type"><Select id="adjustment-kind" value={header.adjustmentKind}
-              onChange={e => changeHeader('adjustmentKind', e.target.value)}><option value="Return">Quantity return</option>
-              <option value="PriceAdjustment">Price adjustment amount</option></Select></Field>}
+      <div className="doc-toolbar"><div>
+        <Link className="text-link" to={documentsRoot + '/' + type}>Back to register</Link>
+        <h1>New {documentLabels[type]}</h1>
+      </div>{options.development && !order && <Badge tone="warning">Test delivery</Badge>}</div>
+      <form className="doc-form" onSubmit={submit} onInvalidCapture={event => {
+        let section = (event.target as HTMLElement).closest('details')
+        while (section) {
+          section.open = true
+          section = section.parentElement?.closest('details') ?? null
+        }
+      }}>
+        <fieldset className="doc-layout doc-fieldset" disabled={!!busy || uncertain}>
+          <div className="doc-stack doc-entry-fields">
+            <section className="doc-stack" aria-labelledby="doc-details-title">
+              <h2 id="doc-details-title">{credit ? 'Invoice to credit' : 'Transaction details'}</h2>
+              <div className="doc-grid">
+                {sourcing === 'direct' && <Reference base={master} id="doc-customer" label="Customer" kind="customers" value={customerId} required
+                  onChange={value => { modify(); setCustomerId(value); setRecipient(''); setAuthorizedRecipients([]) }} />}
+                <Field id="doc-date" label="Document date"><Input id="doc-date" type="date" value={date}
+                  onChange={e => { modify(); setDate(e.target.value) }} required /></Field>
+                <Field id="doc-branch" label="Document branch"><Select id="doc-branch" value={branchId} required onChange={e => { modify(); setBranchId(e.target.value) }}>
+                  <option value="">Select branch</option>{options.branches.map(x => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}</Select></Field>
+                {!order && !credit && <Field id="doc-source-mode" label="Invoice source"><Select id="doc-source-mode" value={sourcing} onChange={e => changeSource(e.target.value)}>
+                  <option value="direct">Direct invoice</option><option value="internal">Committed eFiscal Sales Order</option>
+                  {options.development && <option value="external">{incoming ? 'Connected source order' : 'External Sales Order development fixture'}</option>}</Select></Field>}
+                {credit && <Field id="adjustment-kind" label="Adjustment type"><Select id="adjustment-kind" value={header.adjustmentKind}
+                  onChange={e => changeHeader('adjustmentKind', e.target.value)}><option value="Return">Quantity return</option>
+                  <option value="PriceAdjustment">Price adjustment amount</option></Select></Field>}
+              </div>
+              {sourcing === 'internal' && <div className="doc-stack">
+                <div className="doc-grid">
+                  <Field id="doc-source-search" label={'Search ' + documentLabels[sourceType]}><Input id="doc-source-search" type="search"
+                    value={sourceSearch} placeholder="Document number or customer" onChange={e => setSourceSearch(e.target.value)} /></Field>
+                  <Field id="doc-source" label={credit ? 'Original Sales Invoice' : 'Committed Sales Order'}>
+                    <Select id="doc-source" value={sourceId} required onChange={e => {
+                      modify(); setSourceId(e.target.value); setLines([]); setRecipient(''); setAuthorizedRecipients([])
+                    }}>
+                      <option value="">Select source document</option>
+                      {linked.data && !pick.data?.items.some(item => item.document.id === sourceId) &&
+                        <option value={sourceId}>{linked.data.document.number} · {linked.data.document.customerName}</option>}
+                      {pick.data?.items.map(({ document }) => <option key={document.id} value={document.id}>{document.number} · {document.customerName}</option>)}
+                    </Select>
+                  </Field>
+                </div>
+                {(pick.isError || linked.isError) && <ErrorState>{errorMessage(pick.error ?? linked.error)}</ErrorState>}
+                {linked.data && <>
+                  <p>{linked.data.document.number} · {linked.data.document.date} · {linked.data.document.customerName} · {linked.data.document.currency}</p>
+                  <div className="doc-actions">{linked.data.lines.map(line => <Button type="button" variant="light" key={line.id}
+                    disabled={lines.some(row => row.sourceLineId === line.id) || (credit && amountOnly ? Number(line.remainingAmount) <= 0 : Number(line.remainingQuantity) <= 0)}
+                    onClick={() => append({ itemId: line.itemId, unitId: line.unitId, sourceLineId: line.id, quantity: line.remainingQuantity })}>
+                    Add {line.itemCode} from source</Button>)}</div>
+                </>}
+              </div>}
+              {sourcing === 'external' && (external.isError ? <ErrorState>{errorMessage(external.error)}</ErrorState> : external.data && <div className="doc-stack">
+                <p>{external.data.number} · {external.data.connector}</p>{historical && external.data.lines.map(line => <p key={line.key}>Remaining eligible quantity {line.remainingQuantity} · PHP {line.remainingAmount}</p>)}{external.data.financialReview && <ErrorState>{external.data.financialReview}</ErrorState>}
+                {external.data.marketplace && <p>Invoice total PHP {external.data.marketplace.invoiceTotal} · Marketplace settlement PHP {external.data.marketplace.settlement}</p>}
+                <div className="doc-actions">{external.data.lines.map(line =>
+                  <Button type="button" variant="light" key={line.key} disabled={Number(line.remainingQuantity) <= 0 || lines.some(row => row.externalLineKey === line.key)}
+                    onClick={() => append({ itemId: line.itemId, unitId: line.unitId, quantity: line.remainingQuantity, externalLineKey: line.key })}>{incoming ? 'Add connected source line' : 'Add external fixture line'}</Button>)}</div></div>)}
+              {credit && <Field id="doc-reason" label="Adjustment reason"><Input id="doc-reason" value={header.adjustmentReason} required maxLength={500}
+                onChange={e => changeHeader('adjustmentReason', e.target.value)} /></Field>}
+            </section>
+            <section className="doc-entry" aria-labelledby="doc-entry-title">
+              <div className="doc-entry-header">
+                <h2 id="doc-entry-title">{credit ? 'Lines to credit' : 'Line items'}</h2>
+              </div>
+              {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} type={type} master={master} menu={menu.data}
+                linked={sourcing === 'internal'} insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined} source={linked.data?.lines.find(x => x.id === line.sourceLineId)} amountOnly={amountOnly}
+                change={value => { modify(); setLines(current => current.map(item => item.key === line.key ? { ...item, ...value } : item)) }}
+                remove={lines.length > 1 || sourcing !== 'direct' ? () => { modify(); setLines(previous => previous.filter(x => x.key !== line.key)) } : undefined} />)}
+              {!lines.length && <p className="doc-entry-empty">Select a source document and add the lines to include.</p>}
+              {sourcing === 'direct' && <div className="doc-entry-footer">
+                <Button type="button" variant="light" disabled={lines.length >= 100} onClick={() => append()}>Add line</Button>
+              </div>}
+            </section>
+            <details className="doc-option"><summary>Terms, references and notes</summary><div className="doc-grid">
+              {!credit && <>
+                <Field id="doc-currency" label="Currency code"><Input id="doc-currency" maxLength={3} placeholder="Customer default or PHP" value={currency}
+                  onChange={e => { modify(); setCurrency(e.target.value) }} /></Field>
+                <Reference base={master} id="doc-price-list" label="Price list" kind="price-lists" value={priceListId}
+                  onChange={value => { modify(); setPriceListId(value) }} emptyLabel="Company defaults" />
+                <Reference base={master} id="doc-payment-term" label="Payment terms" kind="payment-terms" value={paymentTermId}
+                  onChange={value => { modify(); setPaymentTermId(value) }} emptyLabel="Customer defaults" />
+              </>}
+              {(['salesperson', 'purchaseOrderReference', 'externalReference'] as const).map((key, index) =>
+                <Field key={key} id={'doc-' + key} label={['Salesperson', 'Purchase order reference', 'External reference'][index]}>
+                  <Input id={'doc-' + key} value={header[key]} maxLength={120} onChange={e => changeHeader(key, e.target.value)} /></Field>)}
+              <Field id="doc-remarks" label="Remarks"><textarea id="doc-remarks" rows={2} maxLength={1000} value={header.remarks}
+                onChange={e => changeHeader('remarks', e.target.value)} /></Field>
+              {order && <>
+                <Field id="doc-requested-date" label="Requested delivery date"><Input id="doc-requested-date" type="date" value={header.requestedDeliveryDate}
+                  onChange={e => changeHeader('requestedDeliveryDate', e.target.value)} /></Field>
+                <Field id="doc-ship" label="Shipping address"><textarea id="doc-ship" rows={2} maxLength={600} value={header.shippingAddress}
+                  onChange={e => changeHeader('shippingAddress', e.target.value)} /></Field>
+                <Field id="doc-warehouse" label="Warehouse reference"><Input id="doc-warehouse" value={header.warehouseReference} maxLength={100}
+                  onChange={e => changeHeader('warehouseReference', e.target.value)} /></Field>
+              </>}
+            </div>
+            {order && <label className="doc-check"><input type="checkbox" checked={allowPartial} onChange={e => { modify(); setAllowPartial(e.target.checked) }} />
+              Allow partial invoicing</label>}
+            </details>
+            <DocumentCustomFields id="doc-custom" type={type} line={false} values={custom} change={value => { modify(); setCustom(value) }} master={master} menu={menu.data} />
+            {!credit && <details className="doc-option"><summary>Document discounts</summary>
+              <DiscountSelections id="doc-document-discounts" label="Document discount" base={master} values={discounts}
+                change={values => { modify(); setDiscounts(values) }} />
+            </details>}
+            {!order && <details className="doc-option"><summary>Delivery options</summary>
+              <div className="doc-grid">{lookup('pdf', pdfTemplate, setPdfTemplate)}{lookup('email', emailTemplate, setEmailTemplate)}
+                <Field id="doc-recipient" label="Authorized recipient"><Select id="doc-recipient" value={recipient}
+                  onChange={e => { modify(); setRecipient(e.target.value) }}><option value="">Use customer default</option>
+                  {authorizedRecipients.map(address => <option key={address} value={address}>{address}</option>)}</Select></Field>
+              </div>
+            </details>}
           </div>
-          {sourcing === 'internal' && <div className="doc-stack">
-            <div className="doc-grid">
-              <Field id="doc-source-search" label={'Search ' + documentLabels[sourceType]}><Input id="doc-source-search" type="search"
-                value={sourceSearch} placeholder="Document number or customer" onChange={e => setSourceSearch(e.target.value)} /></Field>
-              <Field id="doc-source" label={credit ? 'Original Sales Invoice' : 'Committed Sales Order'}>
-                <Select id="doc-source" value={sourceId} required onChange={e => {
-                  modify(); setSourceId(e.target.value); setLines([]); setRecipient(''); setAuthorizedRecipients([])
-                }}>
-                  <option value="">Select source document</option>
-                  {linked.data && !pick.data?.items.some(item => item.document.id === sourceId) &&
-                    <option value={sourceId}>{linked.data.document.number} · {linked.data.document.customerName}</option>}
-                  {pick.data?.items.map(({ document }) => <option key={document.id} value={document.id}>{document.number} · {document.customerName}</option>)}
-                </Select>
-              </Field>
-            </div>
-            {(pick.isError || linked.isError) && <ErrorState>{errorMessage(pick.error ?? linked.error)}</ErrorState>}
-            {linked.data && <>
-              <p>{linked.data.document.number} · {linked.data.document.date} · {linked.data.document.customerName} · {linked.data.document.currency}</p>
-              <div className="doc-actions">{linked.data.lines.map(line => <Button type="button" variant="light" key={line.id}
-                disabled={lines.some(row => row.sourceLineId === line.id) || (credit && amountOnly ? Number(line.remainingAmount) <= 0 : Number(line.remainingQuantity) <= 0)}
-                onClick={() => append({ itemId: line.itemId, unitId: line.unitId, sourceLineId: line.id, quantity: line.remainingQuantity })}>
-                Add {line.itemCode} from source</Button>)}</div>
-            </>}
-          </div>}
-          {sourcing === 'external' && (external.isError ? <ErrorState>{errorMessage(external.error)}</ErrorState> : external.data && <div className="doc-stack">
-            <p>{external.data.number} · {external.data.connector}</p>{historical && external.data.lines.map(line => <p key={line.key}>Remaining eligible quantity {line.remainingQuantity} · PHP {line.remainingAmount}</p>)}{external.data.financialReview && <ErrorState>{external.data.financialReview}</ErrorState>}
-            {external.data.marketplace && <p>Invoice total PHP {external.data.marketplace.invoiceTotal} · Marketplace settlement PHP {external.data.marketplace.settlement}</p>}
-            <div className="doc-actions">{external.data.lines.map(line =>
-              <Button type="button" variant="light" key={line.key} disabled={Number(line.remainingQuantity) <= 0 || lines.some(row => row.externalLineKey === line.key)}
-                onClick={() => append({ itemId: line.itemId, unitId: line.unitId, quantity: line.remainingQuantity, externalLineKey: line.key })}>{incoming ? 'Add connected source line' : 'Add external fixture line'}</Button>)}</div></div>)}
-          {credit && <Field id="doc-reason" label="Adjustment reason"><Input id="doc-reason" value={header.adjustmentReason} required maxLength={500}
-            onChange={e => changeHeader('adjustmentReason', e.target.value)} /></Field>}
-          <details><summary>Document references and notes</summary><div className="doc-grid">
-            {(['salesperson', 'purchaseOrderReference', 'externalReference'] as const).map((key, index) =>
-              <Field key={key} id={'doc-' + key} label={['Salesperson', 'Purchase order reference', 'External reference'][index]}>
-                <Input id={'doc-' + key} value={header[key]} maxLength={120} onChange={e => changeHeader(key, e.target.value)} /></Field>)}
-            <Field id="doc-remarks" label="Remarks"><textarea id="doc-remarks" rows={2} maxLength={1000} value={header.remarks}
-              onChange={e => changeHeader('remarks', e.target.value)} /></Field>
-            {order && <>
-              <Field id="doc-requested-date" label="Requested delivery date"><Input id="doc-requested-date" type="date" value={header.requestedDeliveryDate}
-                onChange={e => changeHeader('requestedDeliveryDate', e.target.value)} /></Field>
-              <Field id="doc-ship" label="Shipping address"><textarea id="doc-ship" rows={2} maxLength={600} value={header.shippingAddress}
-                onChange={e => changeHeader('shippingAddress', e.target.value)} /></Field>
-              <Field id="doc-warehouse" label="Warehouse reference"><Input id="doc-warehouse" value={header.warehouseReference} maxLength={100}
-                onChange={e => changeHeader('warehouseReference', e.target.value)} /></Field>
-            </>}
-          </div></details>
-          {order && <label className="doc-check"><input type="checkbox" checked={allowPartial} onChange={e => { modify(); setAllowPartial(e.target.checked) }} />
-            Allow partial invoicing</label>}
-          <DocumentCustomFields id="doc-custom" type={type} line={false} values={custom} change={value => { modify(); setCustom(value) }} master={master} menu={menu.data} />
-          <section className="doc-entry" aria-labelledby="doc-entry-title">
-            <div className="doc-entry-header">
-              <h3 id="doc-entry-title">Document lines</h3>
-              {sourcing === 'direct' && <Button type="button" variant="light" disabled={lines.length >= 100} onClick={() => append()}>Add line</Button>}
-            </div>
-            {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} type={type} master={master} menu={menu.data}
-              linked={sourcing === 'internal'} insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined} source={linked.data?.lines.find(x => x.id === line.sourceLineId)} amountOnly={amountOnly}
-              change={value => { modify(); setLines(current => current.map(item => item.key === line.key ? { ...item, ...value } : item)) }}
-              remove={lines.length > 1 || sourcing !== 'direct' ? () => { modify(); setLines(previous => previous.filter(x => x.key !== line.key)) } : undefined} />)}
-          </section>
-          {!credit && <DiscountSelections id="doc-document-discounts" label="Document discount" base={master} values={discounts}
-            change={values => { modify(); setDiscounts(values) }} />}
-          {!order && <div className="doc-grid">{lookup('pdf', pdfTemplate, setPdfTemplate)}{lookup('email', emailTemplate, setEmailTemplate)}
-            <Field id="doc-recipient" label="Authorized recipient"><Select id="doc-recipient" value={recipient}
-              onChange={e => { modify(); setRecipient(e.target.value) }}><option value="">Use customer default</option>
-              {authorizedRecipients.map(address => <option key={address} value={address}>{address}</option>)}</Select></Field></div>}
-          {review && <section className="doc-panel doc-review" aria-labelledby="doc-review-title">
-              <h3 id="doc-review-title">Calculated document totals</h3><p>{review.customerName} · {review.currency} · Due {review.dueDate} · Rate {review.exchangeRate}</p>
-              <details><summary>Customer and document details</summary>
-                <dl className="workspace-definitions">{[
-                  ['Customer code', review.customerCode], ['TIN', review.parties.customer.tin], ['RDO', review.parties.customer.rdo],
-                  ['Taxpayer classification', review.parties.customer.classification], ['VAT status', review.parties.customer.vatStatus],
-                  ['Billing address', review.parties.customer.billingAddress ?? review.parties.customer.registeredAddress],
-                  ['Email', review.parties.customer.email], ['Contact', review.parties.customer.contact],
-                  ['Document number', 'Assigned at commitment'],
-                ].filter(([, value]) => value).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
-              </details>
-              <LineTable lines={review.lines} /><DocumentTotals totals={review.totals} currency={review.currency} />
-              <CalculationDetails lines={review.lines} currency={review.currency} />
+          <aside className="doc-review" aria-labelledby="doc-review-title">
+            <h2 id="doc-review-title">Review &amp; {order ? 'save' : 'send'}</h2>
+            {!review && <p>Select {credit ? 'the original invoice and the lines to credit' : 'a customer or source and add at least one line'}, then calculate totals.</p>}
+            {error && <ErrorState>{error}</ErrorState>}
+            {!options.canCommit && <p className="doc-warning">Production issuance requires verified authorizations. Preview is available.</p>}
+            {review && <div className="doc-stack">
+              <h3>Calculated document totals</h3><p>{review.customerName} · {review.currency} · Due {review.dueDate} · Rate {review.exchangeRate}</p>
+              <DocumentTotals totals={review.totals} currency={review.currency} />
               {!review.seriesConfigured && <p className="doc-warning">This type needs an effective numbering series. <Link className="text-link" to={documentsRoot + '/numbering'} target="_blank">
                 Open numbering in a new tab</Link></p>}
-              {!order && !review.senderConfigured && <p className="doc-warning">Save a local platform sender before committing.</p>}
+              {!order && !review.senderConfigured && <p className="doc-warning">Configure a platform sender under Delivery &amp; Templates.</p>}
+              {!order && !review.recipient && <p className="doc-warning">Choose an authorized recipient in Delivery options or add an email to the customer record.</p>}
               {!order && (review.availableCredits ?? 0) < 1 && <p className="doc-warning">Available credits are insufficient. The form stays open while you buy credits in another tab.</p>}
-
-          </section>}
-          <div className="doc-actions doc-command-bar">
-            <div className="doc-command-total" aria-live="polite">
-              {review ? <><span>Net amount due</span> <strong>{review.currency} {review.totals.amountDue}</strong></>
-                : <span>Calculate to review totals</span>}
+            </div>}
+            {!order && <p className="doc-note">{review?.availableCredits ?? options.availableCredits ?? 0} credits available · 1 per Save &amp; Send</p>}
+            {review && !order && (review.availableCredits ?? 0) < 1 && options.canBuyCredits &&
+              <a className="text-link" href="/portal/client/credits#buy-credits" target="_blank" rel="noreferrer">Buy Credits in a new tab</a>}
+            <div className="doc-review-actions">
+              {review ? <Button type="button" disabled={!ready} onClick={() => order ? void commit() : setConfirm(true)}>{label}</Button>
+                : <Button type="submit" disabled={!canReview}>{busy === 'totals' ? 'Calculating…' : 'Calculate totals'}</Button>}
             </div>
-            <Button type="submit" variant={review ? 'light' : 'primary'} disabled={!canReview}>{busy === 'totals' ? 'Calculating…' : 'Calculate totals'}</Button>
-            {!order && <>
-              <Button type="button" variant="light" disabled={!canReview} onClick={() => void preview('pdf')}>Preview PDF</Button>
-              <Button type="button" variant="light" disabled={!canReview} onClick={() => void preview('email')}>Preview email</Button>
-            </>}
-            {review && <Button type="button" disabled={!ready} onClick={() => order ? void commit() : setConfirm(true)}>{label}</Button>}
-            {pdf && <a className="text-link" href={pdf} download={type + '-preview.pdf'}>Download preview PDF</a>}
-          </div>
+            {review && !order && <div className="doc-actions doc-preview-actions">
+              <Button type="button" variant="ghost" onClick={() => void preview('pdf')}>Preview PDF</Button>
+              <Button type="button" variant="ghost" onClick={() => void preview('email')}>Preview email</Button>
+              {pdf && <a className="text-link" href={pdf} download={type + '-preview.pdf'}>Download preview PDF</a>}
+            </div>}
+            {review && <details><summary>Calculation details</summary>
+              <div className="doc-review-details">
+                <details><summary>Customer and document details</summary>
+                  <dl className="workspace-definitions">{[
+                    ['Customer code', review.customerCode], ['TIN', review.parties.customer.tin], ['RDO', review.parties.customer.rdo],
+                    ['Taxpayer classification', review.parties.customer.classification], ['VAT status', review.parties.customer.vatStatus],
+                    ['Billing address', review.parties.customer.billingAddress ?? review.parties.customer.registeredAddress],
+                    ['Email', review.parties.customer.email], ['Contact', review.parties.customer.contact],
+                    ['Document number', 'Assigned at commitment'],
+                  ].filter(([, value]) => value).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+                </details>
+                <details><summary>Calculated line amounts</summary><LineTable lines={review.lines} /></details>
+                <CalculationDetails lines={review.lines} currency={review.currency} />
+              </div>
+            </details>}
+          </aside>
         </fieldset>
       </form>
-      {error && <ErrorState>{error}</ErrorState>}
       {uncertain && <div className="doc-actions">
         <Button variant="light" disabled={!!busy} onClick={() => void recover().catch(() => setError('A committed result is not available yet.'))}>Check commitment result</Button>
         <Button disabled={!!busy} onClick={() => void commit()}>Retry same operation</Button>
