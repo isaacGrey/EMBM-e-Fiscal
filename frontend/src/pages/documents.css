@@ -85,6 +85,8 @@
 .doc-entry .doc-line-grid:not(.doc-credit-line) .doc-remove-line { margin-top: 0; }
 .doc-row-number, .doc-line-source, .doc-line-total { padding-top: .6rem; font-size: .82rem; }
 .doc-line-total { width: 100%; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; overflow-wrap: anywhere; }
+.doc-line-breakdown { min-width: 0; display: grid; gap: .15rem; }
+.doc-line-breakdown output { color: var(--desk-muted); font-size: .75rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .doc-line-grid.doc-credit-line { grid-template-columns: minmax(0, 1fr) minmax(4rem, .3fr) 2.2rem; }
 .doc-credit-line .master-reference { grid-column: 1 / -1; }
 .doc-credit-line .doc-line-total span { display: block; }

@@ -139,7 +139,7 @@ export function TeamSettings({ path, companies }: TeamProps) {
     <SettingsForm title="Team Members" action="Send invitation" submit={async form => {
       await api(path + '/invitations', 'POST', { email: form.get('email'), roleId: form.get('role'), companyIds: form.getAll('companies') }); await team.refetch()
     }}>
-      <p>Invitations expire after 48 hours and grant access only to the selected company files.</p>
+      <p>Each person signs in with their own account and can switch between assigned company files in the sidebar. Select their role and the companies they can access. Invitations expire after 48 hours.</p>
       <Field id="team-email" label="Invite Email"><Input id="team-email" name="email" type="email" required maxLength={254} /></Field>
       <AccessFields companies={companies} roles={data.roles} prefix="invite-access" />
     </SettingsForm>

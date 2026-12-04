@@ -82,12 +82,20 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
         <Field id={id + '-price'} label="Unit price">
           <Input id={id + '-price'} aria-label={'Unit price override for line ' + (index + 1)} value={line.unitPrice} onChange={event => change({ unitPrice: event.target.value })} inputMode="decimal" placeholder={calculated?.unitPrice ?? "Default price"} />
         </Field>
-        <Reference base={master} kind="discount-groups" id={id + '-quick-discount'} label={'Discount for line ' + (index + 1)}
-          value={multiple ? 'multiple' : discounts === null ? '' : discounts[0] ?? 'none'} disabled={multiple}
-          extraOptions={discountOptions} emptyLabel="Default discount"
-          onChange={value => change({ discountGroupIds: !value ? null : value === 'none' ? [] : [value] })} />
-        <Reference base={master} kind="tax-groups" id={id + '-tax'} label={'Tax group for line ' + (index + 1)}
-          value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Default tax" />
+        <div className="doc-line-breakdown">
+          <Reference base={master} kind="discount-groups" id={id + '-quick-discount'} label={'Discount for line ' + (index + 1)}
+            value={multiple ? 'multiple' : discounts === null ? '' : discounts[0] ?? 'none'} disabled={multiple}
+            extraOptions={discountOptions} emptyLabel="Default discount"
+            onChange={value => change({ discountGroupIds: !value ? null : value === 'none' ? [] : [value] })} />
+          {calculated && <output aria-label={'Applied commercial discount for line ' + (index + 1)}>
+            Discount {calculated.commercialDiscount}{Number(calculated.statutoryDiscount) !== 0 && ' · Statutory ' + calculated.statutoryDiscount}
+          </output>}
+        </div>
+        <div className="doc-line-breakdown">
+          <Reference base={master} kind="tax-groups" id={id + '-tax'} label={'Tax group for line ' + (index + 1)}
+            value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Default tax" />
+          {calculated && <output aria-label={'Applied VAT for line ' + (index + 1)}>VAT {calculated.vat}</output>}
+        </div>
       </>}
       <div className="doc-line-total"><span>Amount</span><output aria-label={'Amount for line ' + (index + 1)}>{calculated?.total ?? '—'}</output></div>
       {remove ? <Button className="doc-remove-line" type="button" variant="ghost" aria-label={'Remove line ' + (index + 1)} title={'Remove line ' + (index + 1)} onClick={remove}>

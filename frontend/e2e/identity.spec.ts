@@ -421,6 +421,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await lineDiscount.selectOption(discount)
     await page.getByRole('button', { name: 'Calculate totals' }).click()
     await expect(page.getByLabel('Amount for line 1', { exact: true })).toHaveText('106.4')
+    await expect(page.getByLabel('Applied commercial discount for line 1', { exact: true })).toHaveText('Discount 5')
     await lineDiscount.selectOption({ label: 'Default discount' })
     await expect(page.getByLabel('Amount for line 1', { exact: true })).toHaveText('—')
     await page.getByRole('button', { name: 'Calculate totals' }).click()
