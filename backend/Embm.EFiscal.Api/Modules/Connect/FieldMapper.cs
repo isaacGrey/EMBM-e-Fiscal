@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Embm.EFiscal.Api.Modules.Documents;
+using Embm.EFiscal.Api.Modules.MasterData;
 using static Embm.EFiscal.Api.Modules.Connect.ConnectorRules;
 
 namespace Embm.EFiscal.Api.Modules.Connect;
@@ -16,6 +17,7 @@ internal sealed record MappingDefinition(MappingField[] Source, MappingField[] D
 
 internal static class FieldMapper
 {
+    private const string DiscountRate = "discountRate";
     public const string Outbound = "Outbound";
     public const string Inbound = "Inbound";
     public const string Response = "Response";
@@ -51,6 +53,7 @@ internal static class FieldMapper
         Field("description", "Description", "Line"),
         Field("taxClassification", "Committed tax classification", "Line", required: true, financial: true),
         Field("taxCode", "External tax code", "Line", reference: "Tax", financialReference: true),
+        Field(DiscountRate, "Committed line discount rate (%)", "Line", "decimal", financial: true),
         Field("discountCode", "External discount code", "Line", reference: "Discount", financialReference: true),
         Field("account", "Account", "Line", reference: "Account"),
         Field("project", "Project", "Line", reference: "Project"),
@@ -93,6 +96,7 @@ internal static class FieldMapper
     };
 
     public static FieldRule[] Defaults(string direction) => Describe(direction).Destination
+        .Where(f => f.Code != DiscountRate)
         .Select(f => new FieldRule(f.Scope, f.Code, f.FinancialReference ? "reference" : "copy", [f.Code])).ToArray();
     public static string[] Validate(string direction, FieldRule[] rules)
     {
@@ -121,7 +125,7 @@ internal static class FieldMapper
             { errors.Add("Unsupported rule or source for " + (target?.Code ?? "unknown field")); continue; }
             var src = sources.Length == 1 ? definition.Source.Single(f => f.Code == sources[0] && f.Scope == rule.Scope) : null;
             if (target.Required && rule.Operation == "omit" || target.Reference is null && rule.Operation == "reference" ||
-                target.Financial && (rule.Operation is not ("copy" or "decimal" or "date") || src?.Code != target.Code) ||
+                target.Financial && (target.Required || rule.Operation != "omit") && (rule.Operation is not ("copy" or "decimal" or "date") || src?.Code != target.Code) ||
                 target.FinancialReference && rule.Operation != "omit" && (rule.Operation != "reference" || src?.Code != target.Code) ||
                 rule.Operation == "copy" && target.Type != src?.Type ||
                 rule.Operation == "object" && target.Type != "object" ||
@@ -180,6 +184,8 @@ internal static class FieldMapper
                 };
                 var converted = ConvertTo(computed, field);
                 if (converted is not null) result[field.Code] = converted;
+                else if (field.Code == DiscountRate && rule.Operation != "omit")
+                    throw new ConnectorInputError("The committed line discount cannot be represented by a single percentage.");
                 else if (field.Required) throw new ConnectorInputError("Required value is missing: " + field.Code);
             }
             return result;
@@ -244,8 +250,12 @@ internal static class FieldMapper
             var output = field.Scope == "Header" ? new[] { mapped.Header } : mapped.Lines;
             Require(scope.Length == output.Length, "The mapping changed the number of committed lines.");
             for (var i = 0; i < scope.Length; i++)
-                Require(Equals(ConvertTo(scope[i].GetValueOrDefault(field.Code), field), output[i].GetValueOrDefault(field.Code)),
+            {
+                if (!field.Required && !output[i].ContainsKey(field.Code)) continue;
+                var committed = scope[i].GetValueOrDefault(field.Code);
+                Require(Equals(ConvertTo(committed, field), output[i].GetValueOrDefault(field.Code)),
                     "The mapping changed the committed value " + field.Code);
+            }
         }
     }
 
@@ -273,12 +283,33 @@ internal static class FieldMapper
             if (SpecImport.Get(original, "rule") is { } tax) values["taxCode"] = SpecImport.Str(tax, "id");
             if (SpecImport.Array(SpecImport.Get(original, "discounts")).FirstOrDefault() is { ValueKind: JsonValueKind.Object } discount &&
                 SpecImport.Get(discount, "rule") is { } rule) values["discountCode"] = SpecImport.Str(rule, "id");
+            values[DiscountRate] = LineDiscountRate(doc, line, original);
             var extra = SpecImport.Get(terms, "extensions") ?? SpecImport.Get(terms, "extra") ?? default;
             foreach (var dimension in new[] { "account", "project", "department", "location" })
                 if (SpecImport.Get(extra, dimension) is { ValueKind: JsonValueKind.Object } reference) values[dimension] = SpecImport.Str(reference, "id");
             values["customLine"] = SpecImport.Get(extra, "custom");
             return values;
         }).ToArray());
+    }
+
+    private static decimal? LineDiscountRate(FiscalDocument doc, FiscalDocumentLine line, JsonElement terms)
+    {
+        if (line.CommercialDiscount == 0 && line.StatutoryDiscount == 0) return 0m;
+        if (doc.Type != "SalesInvoice" || line.StatutoryDiscount != 0) return null;
+        var discounts = SpecImport.Array(SpecImport.Get(terms, "discounts")).ToArray();
+        if (discounts.Length != 1 || SpecImport.Str(discounts[0], "scope") != "Line" ||
+            SpecImport.Get(discounts[0], "rule") is not { } rule ||
+            SpecImport.Get(rule, "terms") is not { } policy ||
+            SpecImport.Str(policy, "category") != "Commercial" || SpecImport.Str(policy, "method") != "Percentage")
+            return null;
+
+        if (!decimal.TryParse(StringValue(SpecImport.Get(policy, "amount")), NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture, out var rate)) return null;
+        var taxPolicy = SpecImport.Get(terms, "rule") is { } tax ? SpecImport.Get(tax, "terms") : null;
+        var rounding = taxPolicy is { } setting && SpecImport.Str(setting, "rounding") == "HalfEven"
+            ? MidpointRounding.ToEven : MidpointRounding.AwayFromZero;
+        return rate is > 0 and <= 100 && FinancialMath.Round(line.Gross * (rate / 100m), doc.Precision, rounding) == line.CommercialDiscount
+            ? rate : null;
     }
 
     public static Dictionary<string, object?> ReadFields(JsonElement json) =>

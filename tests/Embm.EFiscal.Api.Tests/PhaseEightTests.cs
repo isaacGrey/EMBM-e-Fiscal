@@ -14,6 +14,29 @@ namespace Embm.EFiscal.Api.Tests;
 public sealed partial class IdentityTenantTests
 {
     [Fact]
+    public void OutboundDiscountRateUsesThePinnedSalesInvoiceRule()
+    {
+        var line = new FiscalDocumentLine { Position = 1, Gross = 200, CommercialDiscount = 10,
+            Terms = ConnectorRules.Freeze(new { discounts = new[] {
+                new { scope = "Line", rule = new { terms = new { category = "Commercial", method = "Percentage", amount = "5" } } }
+            } }) };
+        var source = new FiscalDocument { Type = "SalesInvoice", Lines = [line] };
+        var values = FieldMapper.Sample("SalesInvoice", FieldMapper.Outbound);
+        var defaults = FieldMapper.Defaults(FieldMapper.Outbound);
+        Assert.DoesNotContain(defaults, x => x.Target == "discountRate");
+        FieldRule[] rules = [..defaults, new("Line", "discountRate", "copy", ["discountRate"])];
+
+        values.Lines[0]["discountRate"] = FieldMapper.Document(source).Lines[0]["discountRate"];
+        Assert.Equal(5m, FieldMapper.Map(FieldMapper.Outbound, rules, values, []).Lines[0]["discountRate"]);
+        line.CommercialDiscount = 7; // A cap changed the amount, so exporting 5% would overstate it.
+        values.Lines[0]["discountRate"] = FieldMapper.Document(source).Lines[0]["discountRate"];
+        Assert.Throws<ConnectorInputError>(() => FieldMapper.Map(FieldMapper.Outbound, rules, values, []));
+        Assert.DoesNotContain("discountRate", FieldMapper.Map(FieldMapper.Outbound, defaults, values, []).Lines[0].Keys);
+        Assert.NotEmpty(FieldMapper.Validate(FieldMapper.Outbound,
+            [..defaults, new("Line", "discountRate", "copy", ["commercialDiscount"])]));
+    }
+
+    [Fact]
     public void DeclarativeRulesPreserveProtectedAmountsAndBoundReferences()
     {
         var sample = FieldMapper.Sample("SalesInvoice", FieldMapper.Outbound);

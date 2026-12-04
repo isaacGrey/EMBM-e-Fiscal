@@ -166,17 +166,17 @@ function DesignerForm({ detail, base, path }: { detail: ProfileDetail; base: str
 function RuleRow({ field, sources, rule, operations, update, advanced, setAdvanced }: { field: MappingField; sources: MappingField[]; rule?: FieldRule;
   operations: string[]; update: (rule: FieldRule) => void; advanced?: string; setAdvanced: (text: string) => void }) {
   const current = rule ?? { scope: field.scope, target: field.code, operation: 'omit', sources: [] }
-  const disabled = field.financial || field.readOnly
+  const disabled = field.financial && field.required || field.readOnly
   const method = current.operation
   const custom = ['constant', 'default', 'if', 'enum', 'lookup'].includes(method)
   const multivalue = method === 'concat' || method === 'object'
   const label = pretty(field.label)
-  const methods = field.financialReference ? ['reference', 'omit'] :
+  const methods = field.financial ? (field.required ? ['copy'] : ['copy', 'omit']) : field.financialReference ? ['reference', 'omit'] :
     operations.filter(op => (op !== 'reference' || !!field.reference) && (op !== 'omit' || !field.required))
-  const sourceChoices = field.financialReference ? sources.filter(source => source.code === field.code) : sources
+  const sourceChoices = field.financial || field.financialReference ? sources.filter(source => source.code === field.code) : sources
   return <tr>
     <th scope="row">{label}<small className="mapping-hint">{field.type}{field.required ? ' · Required' : ''}</small></th>
-    <td>{method === 'constant' || method === 'omit' ? '—' : <Select aria-label={label + ' source'} value={current.sources[0] ?? ''} disabled={disabled || field.financialReference}
+    <td>{method === 'constant' || method === 'omit' ? '—' : <Select aria-label={label + ' source'} value={current.sources[0] ?? ''} disabled={disabled || field.financial || field.financialReference}
       onChange={e => update({ ...current, sources: e.target.value ? [e.target.value, ...current.sources.slice(1)] : [] })}>
       <option value="">Choose source</option>{sourceChoices.map(s => <option key={s.code} value={s.code}>{pretty(s.label)}</option>)}</Select>}
       {multivalue && <Select aria-label={label + ' secondary source'} value={current.sources[1] ?? ''} onChange={e =>
