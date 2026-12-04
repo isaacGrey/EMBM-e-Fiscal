@@ -78,10 +78,6 @@
 .workspace-nav-children a { min-height: 2rem; font-size: .78rem; }
 .workspace-nav-children a svg { display: none; }
 .workspace-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
-.workspace-company-context { padding: .5rem .75rem; border: 1px solid var(--desk-line); border-radius: .35rem; background: white; }
-.workspace-company-context summary { cursor: pointer; font-size: .86rem; font-weight: 700; }
-.workspace-company-context summary span { display: inline-block; margin-left: .6rem; font-size: .77rem; font-weight: 550; color: var(--desk-muted); }
-.workspace-company-context .workspace-card { padding: .75rem 0 0; }
 @media (max-width: 760px) {
   .client-workspace .workspace-navigation { margin-top: .65rem; gap: .3rem; }
   .workspace-navigation > .workspace-primary-links { grid-template-columns: repeat(2, minmax(0,1fr)); }
@@ -98,3 +94,10 @@
   .client-workspace.workspace-nav-collapsed { grid-template-rows: auto 1fr; }
   .client-workspace > .portal-sidebar { position: static; height: auto; }
 }
+
+.workspace-company-picker { display: grid; gap: .5rem; margin-top: 1rem; padding: .65rem;
+  border: 1px solid var(--desk-line); border-radius: .35rem; background: var(--desk-stone); }
+.workspace-company-picker .field { min-width: 0; gap: .25rem; }
+.workspace-company-picker select { width: 100%; min-width: 0; min-height: 2rem; padding: .35rem .5rem; font-size: .82rem; }
+.workspace-company-picker .text-link, .workspace-context-name { font-size: .8rem; }
+.workspace-context-name { overflow-wrap: anywhere; color: var(--desk-muted); }

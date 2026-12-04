@@ -1,7 +1,7 @@
 import { Trash2 } from 'lucide-react'
 import { Button, Field, Input, Select } from '@/components/ui'
 import { asList, asText, optionLabel, type MasterFields, type MasterMenu, type MasterValue } from '@/lib/master-data'
-import type { DocumentType, SourceLine } from '@/lib/document-api'
+import type { DocumentLine, DocumentType, SourceLine } from '@/lib/document-api'
 import { EditorField, Reference } from './master-fields'
 
 export type Eligibility = { category: string; quantity: string; identityChecked: boolean; exclusiveUse: boolean; itemCovered: boolean; supportingEvidenceChecked: boolean; competingPromotion: boolean }
@@ -54,17 +54,22 @@ export function DiscountSelections({ id, label, base, values, change }: {
   </div>
 }
 
-export function DocumentLineFields({ line, index, type, master, menu, source, linked, amountOnly, change, remove, insert }: {
+export function DocumentLineFields({ line, index, type, master, menu, source, linked, amountOnly, calculated, change, remove, insert }: {
   line: LineDraft; index: number; type: DocumentType; master: string; menu?: MasterMenu; source?: SourceLine
-  linked: boolean; amountOnly: boolean; change: (value: Partial<LineDraft>) => void; remove?: () => void; insert?: () => void
+  linked: boolean; amountOnly: boolean; calculated?: DocumentLine; change: (value: Partial<LineDraft>) => void; remove?: () => void; insert?: () => void
 }) {
   const id = 'document-line-' + line.key
   const credit = type === 'CreditMemo'
+  const discounts = line.discountGroupIds
+  const multiple = discounts !== null && discounts.length > 1
+  const discountOptions = [{ value: 'none', label: 'No discount' }, ...(multiple ? [{ value: 'multiple', label: 'Multiple discounts' }] : [])]
   return <fieldset className="doc-line">
     <legend>Line {index + 1}</legend>
     {linked && source && <p className="doc-note">{source.itemCode} · {source.description} · {source.remainingQuantity} remaining of {source.quantity}
       {credit && ' · ' + source.remainingAmount + ' remaining amount · ' + source.usedAmount + ' credited'}</p>}
     <div className={credit ? 'doc-line-grid doc-credit-line' : 'doc-line-grid'}>
+      {!credit && <span className="doc-row-number" aria-hidden="true">{index + 1}</span>}
+      {!credit && linked && source && <span className="doc-line-source">{source.itemCode}</span>}
       {(!linked || !source && !credit) && <Reference base={master} kind="items" id={id + '-item'} label={'Item for line ' + (index + 1)}
         value={line.itemId} onChange={itemId => change({ itemId, unitId: '' })} required disabled={linked} />}
       {amountOnly ? <Field id={id + '-amount'} label={'Credit amount for line ' + (index + 1)}>
@@ -75,12 +80,19 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
       </Field>}
       {!credit && <>
         <Field id={id + '-price'} label="Unit price">
-          <Input id={id + '-price'} aria-label={'Unit price override for line ' + (index + 1)} value={line.unitPrice} onChange={event => change({ unitPrice: event.target.value })} inputMode="decimal" placeholder="Default price" />
+          <Input id={id + '-price'} aria-label={'Unit price override for line ' + (index + 1)} value={line.unitPrice} onChange={event => change({ unitPrice: event.target.value })} inputMode="decimal" placeholder={calculated?.unitPrice ?? "Default price"} />
         </Field>
+        <Reference base={master} kind="discount-groups" id={id + '-quick-discount'} label={'Discount for line ' + (index + 1)}
+          value={multiple ? 'multiple' : discounts === null ? '' : discounts[0] ?? 'none'} disabled={multiple}
+          extraOptions={discountOptions} emptyLabel="Default discount"
+          onChange={value => change({ discountGroupIds: !value ? null : value === 'none' ? [] : [value] })} />
+        <Reference base={master} kind="tax-groups" id={id + '-tax'} label={'Tax group for line ' + (index + 1)}
+          value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Default tax" />
       </>}
-      {remove && <Button className="doc-remove-line" type="button" variant="ghost" aria-label={'Remove line ' + (index + 1)} title={'Remove line ' + (index + 1)} onClick={remove}>
+      <div className="doc-line-total"><span>Amount</span><output aria-label={'Amount for line ' + (index + 1)}>{calculated?.total ?? '—'}</output></div>
+      {remove ? <Button className="doc-remove-line" type="button" variant="ghost" aria-label={'Remove line ' + (index + 1)} title={'Remove line ' + (index + 1)} onClick={remove}>
         <Trash2 aria-hidden="true" size={17} />
-      </Button>}
+      </Button> : <span aria-hidden="true" />}
     </div>
     <details className="doc-line-options"><summary>Line options</summary>
       <div className="doc-stack">
@@ -88,8 +100,6 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           <div className="doc-grid">
             <Reference base={master} kind="units" id={id + '-unit'} label={'Unit for line ' + (index + 1)}
               value={line.unitId} onChange={unitId => change({ unitId })} emptyLabel="Item base unit" />
-            <Reference base={master} kind="tax-groups" id={id + '-tax'} label={'Tax group for line ' + (index + 1)}
-              value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Use applicable default" />
             <Field id={id + '-description'} label={'Description for line ' + (index + 1)}>
               <Input id={id + '-description'} value={line.description} onChange={event => change({ description: event.target.value })} maxLength={600} />
             </Field>

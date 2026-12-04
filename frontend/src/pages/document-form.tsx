@@ -122,6 +122,7 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
       const position = previous.findIndex(item => item.key === after) + 1
       return [...previous.slice(0, position), row, ...previous.slice(position)]
     })
+    if (sourcing === 'direct') requestAnimationFrame(() => document.getElementById('document-line-' + row.key + '-item')?.focus())
   }
   function input() {
     return {
@@ -265,7 +266,11 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
               <div className="doc-entry-header">
                 <h2 id="doc-entry-title">{credit ? 'Lines to credit' : 'Line items'}</h2>
               </div>
-              {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} type={type} master={master} menu={menu.data}
+              {!credit && <div className="doc-line-grid doc-column-headings" aria-hidden="true">
+                <span>#</span><span>Product or service</span><span>Qty</span><span>Rate</span>
+                <span>Discount</span><span>Tax</span><span>Amount{review ? ' (' + review.currency + ')' : ''}</span><span />
+              </div>}
+              {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} calculated={review?.lines.find(result => result.position === index + 1)} type={type} master={master} menu={menu.data}
                 linked={sourcing === 'internal'} insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined} source={linked.data?.lines.find(x => x.id === line.sourceLineId)} amountOnly={amountOnly}
                 change={value => { modify(); setLines(current => current.map(item => item.key === line.key ? { ...item, ...value } : item)) }}
                 remove={lines.length > 1 || sourcing !== 'direct' ? () => { modify(); setLines(previous => previous.filter(x => x.key !== line.key)) } : undefined} />)}

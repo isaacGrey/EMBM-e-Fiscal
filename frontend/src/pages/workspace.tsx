@@ -129,33 +129,23 @@ function PendingPayment({ pending }: { pending: PendingSubscription }) {
   </Card>
 }
 
-function CompanySelectors({ companies, selected, branches, setContext, busy, companyOnly, compact }: { companies: CompanyList; selected: ActiveContext | null; branches: Branch[]; companyOnly: boolean; compact: boolean;
-    setContext: (company: string, branch?: string) => Promise<void>; busy: boolean }) {
-  const [search, setSearch] = useState('')
-  const matches = companies.companies.filter(item => item.id === selected?.companyId ||
-    (item.code + ' ' + item.registeredName).toLowerCase().includes(search.trim().toLowerCase()))
-  const fields = <>
-    <div className="selector-grid">
-      <Field id="company-search" label="Search Company Files"><Input id="company-search" type="search" value={search}
-        onChange={event => setSearch(event.target.value)} placeholder="Company code or name" /></Field>
-      <Field id="company-selector" label="Company File"><Select id="company-selector" value={selected?.companyId ?? ''} disabled={busy || !matches.length}
-        onChange={event => void setContext(event.target.value)}>
-        <option value="" disabled>Select a company file</option>
-        {matches.map(item => <option key={item.id} value={item.id}>{item.code} · {item.registeredName}</option>)}
-      </Select></Field>
-      {selected && !companyOnly && <Field id="branch-selector" label="Branch"><Select id="branch-selector" disabled={busy} value={selected.branchId ?? ''}
-        onChange={event => void setContext(selected.companyId, event.target.value)}>
-        <option value="">All company branches</option>
-        {branches.map(branch => <option value={branch.id} key={branch.id}>{branch.code} · {branch.name}</option>)}
-      </Select></Field>}
-    </div>
-    {companies.canAddCompany && <Button variant="light" asChild><Link to={root + '/onboarding'}>Add Company File</Link></Button>}
-  </>
-  const company = companies.companies.find(item => item.id === selected?.companyId)
-  return compact && company ? <details className="workspace-company-context">
-    <summary>{company.registeredName}<span>Change company context</span></summary>
-    <div className="workspace-card">{fields}</div>
-  </details> : <Card className="workspace-card selector-card">{fields}</Card>
+function CompanySelectors({ companies, selected, branches, setContext, busy }: {
+  companies: CompanyList; selected: ActiveContext | null; branches: Branch[]; busy: boolean
+  setContext: (company: string, branch?: string) => Promise<void>
+}) {
+  return <div className="workspace-company-picker">
+    <Field id="company-selector" label="Company File"><Select id="company-selector" value={selected?.companyId ?? ''}
+      disabled={busy || !companies.companies.length} onChange={event => void setContext(event.target.value)}>
+      <option value="" disabled>Select a company file</option>
+      {companies.companies.map(item => <option key={item.id} value={item.id}>{item.code} · {item.registeredName}</option>)}
+    </Select></Field>
+    {selected && <Field id="branch-selector" label="Branch"><Select id="branch-selector" disabled={busy} value={selected.branchId ?? ''}
+      onChange={event => void setContext(selected.companyId, event.target.value)}>
+      <option value="">All company branches</option>
+      {branches.map(branch => <option value={branch.id} key={branch.id}>{branch.code} · {branch.name}</option>)}
+    </Select></Field>}
+    {companies.canAddCompany && <Link className="text-link" to={root + '/onboarding'}>Add Company File</Link>}
+  </div>
 }
 
 function Overview({ details, subscriber, branches, active }: { details: CompanyDetails; subscriber: Subscriber; branches: Branch[]; active: ActiveContext }) {
@@ -186,19 +176,6 @@ function SubscriberWorkspace({ subscriber, user, active, section }: { subscriber
   const branches = useQuery({ queryKey: ['branches', companyPath], queryFn: () => api<Branch[]>(companyPath + '/branches'), enabled: !!active })
   const rdos = useQuery({ queryKey: ['rdos', base], queryFn: () => api<RdoReference[]>(base + '/rdos'),
     enabled: ['onboarding', 'taxpayer', 'branches'].includes(section) })
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-
-  async function setContext(companyId: string, branchId?: string) {
-    if (!mayChangeDocumentContext()) return
-    setBusy(true)
-    setError('')
-    try {
-      await api(base + '/context', 'POST', { companyId, branchId: branchId || null })
-      await queryClient.invalidateQueries({ queryKey: workspaceKey(user.id) })
-    } catch (failure) { setError(errorMessage(failure)) }
-    finally { setBusy(false) }
-  }
   async function refresh() {
     await Promise.all([query.refetch(), active ? details.refetch() : null, active ? branches.refetch() : null])
   }
@@ -240,8 +217,8 @@ function SubscriberWorkspace({ subscriber, user, active, section }: { subscriber
     content = grants.includes('Users.Invite') ? <TeamSettings path={base + '/team'} companies={companies.companies} /> : <ErrorState>Team management is unavailable for your role.</ErrorState>
   } else if (!active) {
     content = <Card className="workspace-card"><h2>{companies.companies.length ? 'Choose a company file' : 'Set up your first company file'}</h2>
-      <p>{companies.companies.length ? 'Select an authorized company to work with its settings.' : companies.canAddCompany
-        ? 'Add a company file to register its business information, taxpayer details, and first branch.' : 'You have no assigned company files.'}</p></Card>
+      <p>{companies.companies.length ? 'Select a Company File in the sidebar.' : companies.canAddCompany
+        ? 'Use Add Company File in the sidebar to set up your company.' : 'You have no assigned company files.'}</p></Card>
   } else if (details.isPending || branches.isPending || (rdos.isEnabled && rdos.isPending)) {
     content = <LoadingState label="Loading company settings…" />
   } else if (details.isError || branches.isError || rdos.isError) {
@@ -288,11 +265,7 @@ function SubscriberWorkspace({ subscriber, user, active, section }: { subscriber
     else if (section === 'company' || section === 'taxpayer') content = <ErrorState>Editing these settings requires Company.Manage permission.</ErrorState>
     else content = <Overview details={details.data} subscriber={subscriber} branches={branches.data} active={active} />
   }
-  return <>
-    <CompanySelectors key={subscriber.id} companies={companies} selected={active} branches={branches.data ?? []} setContext={setContext} busy={busy} companyOnly={masterSection} compact={section === 'workstations' || /^documents\/[^/]+\/new$/.test(section)} />
-    {error && <ErrorState>{error}</ErrorState>}
-    {content}
-  </>
+  return content
 }
 
 function WorkspaceShell({ user }: { user: Session }) {
@@ -310,6 +283,25 @@ function WorkspaceShell({ user }: { user: Session }) {
   const subscriber = activeSubscribers.find(item => item.id === selected) ??
     activeSubscribers.find(item => item.id === query.data?.active?.subscriberId) ?? activeSubscribers[0]
 
+  const active = query.data?.active?.subscriberId === subscriber?.id ? query.data?.active ?? null : null
+  const subscriberPath = '/workspace/' + subscriber?.id
+  const companyPath = subscriberPath + '/companies/' + active?.companyId
+  const companies = useQuery({ queryKey: ['companies', subscriberPath], queryFn: () => api<CompanyList>(subscriberPath + '/companies'), enabled: !!subscriber })
+  const branches = useQuery({ queryKey: ['branches', companyPath], queryFn: () => api<Branch[]>(companyPath + '/branches'), enabled: !!active })
+  const company = companies.data?.companies.find(item => item.id === active?.companyId)
+  const [switching, setSwitching] = useState(false)
+
+  async function setContext(companyId: string, branchId?: string) {
+    if (!mayChangeDocumentContext()) return
+    setSwitching(true)
+    setError('')
+    try {
+      await api(subscriberPath + '/context', 'POST', { companyId, branchId: branchId || null })
+      await queryClient.invalidateQueries({ queryKey: workspaceKey(user.id) })
+    } catch (failure) { setError(errorMessage(failure)) }
+    finally { setSwitching(false) }
+  }
+
   async function signedOut() {
     queryClient.clear()
     queryClient.setQueryData(sessionQuery.queryKey, null)
@@ -325,6 +317,7 @@ function WorkspaceShell({ user }: { user: Session }) {
     <header className="portal-header"><div className="workspace-header-context">
       <Button variant="light" type="button" aria-expanded={showNavigation} aria-controls="client-navigation"
         onClick={() => setNavigationVisible(!showNavigation)}>{showNavigation ? 'Hide navigation' : 'Show navigation'}</Button>
+      {!showNavigation && subscriber && <span className="workspace-context-name">{company?.registeredName ?? 'Select a company in navigation'}</span>}
       {subscriber?.developmentFixture ? <Badge tone="warning">Development subscriber</Badge> : <Badge>Client workspace</Badge>}</div>
       <div className="workspace-header-actions">
         {subscriber?.status === 'Active' && ['owner', 'company-admin', 'accountant', 'encoder'].includes(subscriber.roleId) && !creating && section !== 'workstations' && <Button asChild><Link to={root + '/workstations'}><Plus aria-hidden="true" size={16} /> New transaction</Link></Button>}
@@ -332,6 +325,7 @@ function WorkspaceShell({ user }: { user: Session }) {
       </div></header>
     <aside id="client-navigation" className="portal-sidebar" hidden={!showNavigation}>
       <Brand />
+      {companies.data && <CompanySelectors companies={companies.data} selected={active} branches={branches.data ?? []} setContext={setContext} busy={switching} />}
       <WorkspaceNavigation key={section} subscriber={subscriber} section={section}
         onNavigate={() => { if (window.matchMedia('(max-width: 760px)').matches) setNavigationVisible(false) }} />
     </aside>
@@ -347,7 +341,7 @@ function WorkspaceShell({ user }: { user: Session }) {
           : query.isPending ? <LoadingState label="Loading subscriber status…" />
           : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState>
           : subscriber ? <SubscriberWorkspace key={subscriber.id} subscriber={subscriber} user={user} section={section}
-            active={query.data.active?.subscriberId === subscriber.id ? query.data.active : null} />
+            active={active} />
           : query.data.pending ? <PendingPayment pending={query.data.pending} />
           : <Card className="workspace-card"><h2>Subscriber access unavailable</h2>
             <p>{query.data.subscribers.length ? 'Your subscriber access is not active.' : 'You can join a subscriber using an invitation from its Account Owner.'}</p></Card>}

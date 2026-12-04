@@ -65,9 +65,13 @@ async function register(page: Page, email: string, password: string, classificat
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
 }
 
-async function workspaceLink(page: Page, name: string, group?: string) {
+async function showWorkspaceNavigation(page: Page) {
   const menu = page.getByRole('button', { name: /^(Show|Hide) navigation$/ })
   if (await menu.getAttribute('aria-expanded') === 'false') await menu.click()
+}
+
+async function workspaceLink(page: Page, name: string, group?: string) {
+  await showWorkspaceNavigation(page)
   const navigation = page.getByRole('navigation', { name: 'Client workspace', exact: true })
   if (group) {
     const toggle = navigation.getByRole('button', { name: group, exact: true })
@@ -77,6 +81,7 @@ async function workspaceLink(page: Page, name: string, group?: string) {
 }
 
 async function createCompany(page: Page, code: string, name: string, screenshot?: string) {
+  await showWorkspaceNavigation(page)
   await page.getByRole('link', { name: 'Add Company File' }).click()
   await page.getByLabel('Company File Code').fill(code)
   await page.getByLabel('Registered Business Name').fill(name)
@@ -131,6 +136,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(page.getByText('Development subscriber', { exact: true })).toBeVisible()
     await createCompany(page, 'MNL', 'Synthetic Manila Company', info.project.name + '-onboarding')
     await createCompany(page, 'CEB', 'Synthetic Cebu Company')
+    await showWorkspaceNavigation(page)
     await page.getByLabel('Company File', { exact: true }).selectOption({ label: 'MNL · Synthetic Manila Company' })
     await expect(page.getByRole('heading', { name: 'Synthetic Manila Company' })).toBeVisible()
     await page.getByRole('link', { name: 'New transaction', exact: true }).click()
@@ -181,9 +187,11 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(page.getByRole('button', { name: 'Use built-in default instead' })).toBeVisible()
     await capture(page, info.project.name + '-company-template')
 
+    await showWorkspaceNavigation(page)
     await page.getByLabel('Company File', { exact: true }).selectOption({ label: 'CEB · Synthetic Cebu Company' })
     await expect(page.getByRole('heading', { name: 'Email Sender', exact: true })).toBeVisible()
     await expect(page.getByLabel('Sender name')).toHaveValue('')
+    await showWorkspaceNavigation(page)
     await page.getByLabel('Company File', { exact: true }).selectOption({ label: 'MNL · Synthetic Manila Company' })
     await expect(page.getByLabel('Sender name')).toHaveValue('Synthetic Manila Sender')
     await expect(page.getByRole('table', { name: 'Local email test history' }).getByText('Local preview written')).toHaveCount(2)
@@ -204,6 +212,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByLabel('Branch Address').fill('Synthetic annex address')
     await page.getByRole('button', { name: 'Create branch' }).click()
     await expect(page.getByRole('table').getByText('Synthetic Annex', { exact: true })).toBeVisible()
+    await showWorkspaceNavigation(page)
     await page.getByLabel('Branch', { exact: true }).selectOption({ label: 'ANNEX · Synthetic Annex' })
     await workspaceLink(page, 'Overview')
     await expect(page.locator('dd').getByText('Synthetic Annex', { exact: true })).toBeVisible()
@@ -231,6 +240,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByRole('button', { name: 'Create account and accept' }).click()
     await expect(page.getByRole('heading', { name: 'Invitation accepted' })).toBeVisible()
     await signIn(page, memberEmail, memberPassword)
+    await showWorkspaceNavigation(page)
     await expect(page.getByLabel('Company File', { exact: true }).locator('option')).toHaveText(['Select a company file', 'MNL · Synthetic Manila Company'])
     await expect(page.getByRole('link', { name: 'Add Company File' })).toHaveCount(0)
     expect(servedErrors).toEqual([])
@@ -254,6 +264,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByRole('button', { name: 'Confirm delayed payment' }).click()
     await expect(page.getByText(/subscriber account is ready/)).toBeVisible()
     await page.getByRole('link', { name: 'Open client workspace' }).click()
+    await showWorkspaceNavigation(page)
     await expect(page.getByRole('link', { name: 'Add Company File' })).toBeVisible()
     await workspaceLink(page, 'Subscription', 'Billing')
     await expect(page.getByRole('heading', { name: 'Business subscription' })).toBeVisible()
@@ -307,6 +318,10 @@ test.describe('PostgreSQL identity and onboarding', () => {
       return response.json()
     }
     const master = company + '/master-data/'
+    const discount = (await mutate(master + 'discount-groups', { code: 'LINE5', name: 'Five percent', active: true, data: {
+      category: 'Commercial', method: 'Percentage', amount: '5', scope: 'Line', priority: '10',
+      combination: 'Stackable', taxTreatment: 'ReduceBase', effectiveFrom: '2026-01-01',
+    } })).id
     const unit = (await mutate(master + 'units', { code: 'EA', name: 'Each', active: true, data: { symbol: 'ea' } })).id
     const taxGroup = (await mutate(master + 'tax-groups', { code: 'VAT', name: 'Domestic VAT', active: true, data: {
       classification: 'VATable', treatment: 'Exclusive', rounding: 'HalfAway', effectiveFrom: '2026-01-01', companyAuthorized: true,
@@ -402,6 +417,12 @@ test.describe('PostgreSQL identity and onboarding', () => {
     const directBusinessDate = await page.getByLabel('Document date', { exact: true }).inputValue()
     await page.getByLabel('Customer', { exact: true }).selectOption(customer)
     await page.getByLabel('Item for line 1', { exact: true }).selectOption(item)
+    const lineDiscount = page.getByLabel('Discount for line 1', { exact: true })
+    await lineDiscount.selectOption(discount)
+    await page.getByRole('button', { name: 'Calculate totals' }).click()
+    await expect(page.getByLabel('Amount for line 1', { exact: true })).toHaveText('106.4')
+    await lineDiscount.selectOption({ label: 'Default discount' })
+    await expect(page.getByLabel('Amount for line 1', { exact: true })).toHaveText('—')
     await page.getByRole('button', { name: 'Calculate totals' }).click()
     await expect(page.getByLabel('Financial totals')).toContainText('112')
     await page.getByRole('button', { name: 'Save & Send', exact: true }).click()
@@ -489,6 +510,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByRole('button', { name: 'Create account and accept' }).click()
     await expect(page.getByRole('heading', { name: 'Invitation accepted' })).toBeVisible()
     await signIn(page, reviewerEmail, reviewerPassword)
+    await showWorkspaceNavigation(page)
     await page.getByLabel('Company File', { exact: true }).selectOption({ label: 'DOCS · Synthetic Invoice Company' })
     await workspaceLink(page, 'Regulatory Authorizations', 'Compliance')
     await expect(page.getByRole('button', { name: 'Submit authorization evidence', exact: true })).toHaveCount(0)

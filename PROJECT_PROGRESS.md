@@ -346,3 +346,11 @@ TypeScript and Vite passed. Chromium verified the demo flow at desktop, tablet, 
 ## AccountingSuite discount mapping preparation
 
 Added an opt-in protected outbound Sales Invoice line discount rate sourced from the pinned commercial percentage rule. When a discounted line cannot be represented faithfully by one rate, the selected mapping stops for review. The OData option still depends on edition-specific Sales Invoice metadata and authorized sandbox create, post, and readback checks. Cloud egress blocked the BIR portal and provider reference requests.
+
+## Shared company selector and transaction grid
+
+Moved the Company File and workspace Branch selectors to the sidebar. The current company carries across client modules, and the transaction editor identifies its posting branch as Document branch. A company or workspace branch switch asks before discarding unsaved transaction input.
+
+Sales Invoice and Sales Order entry show item, quantity, rate, discount, tax, and amount in aligned columns on wide screens, with labelled fields stacked on mobile. Credit Memos use a compact layout for the lines being credited. Add line focuses the new item field. Calculate totals displays authoritative line and document amounts, and edits clear the review for recalculation.
+
+TypeScript and Vite passed. Desktop and mobile Chromium smoke checks confirmed a single sidebar company control, company selection across navigation, keyboard focus on a new line, server-calculated amounts, and cancellation of the final confirmation. Four desktop and mobile browser regression cases passed, covering company and branch switching, Sales Order commitment, invoice delivery, Credit Memos, and the inline percentage discount calculation. The desktop historical and marketplace issuance regression also passed.
