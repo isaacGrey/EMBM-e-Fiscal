@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Embm.EFiscal.Api.Modules.MasterData;
 
 internal record RegulatoryRule(string Id, string Label, string Authority, string Source, DateOnly SupportedFrom,
-    string Version, string VerificationStatus, string Restrictions);
+    string Version, string VerificationStatus, string Restrictions, int? DiscountRate = null, string? DiscountCategory = null);
 
 internal static class RegulatoryCatalog
 {
@@ -13,6 +13,7 @@ internal static class RegulatoryCatalog
     public const string NonVat = "PH-NONVAT-SELLER";
     public const string Senior = "PH-SC-MEDICINE";
     public const string Pwd = "PH-PWD-MEDICINE";
+    public const int MedicineDiscountRate = 20;
     public static readonly RegulatoryRule[] Rules =
     [
         new(Vat, "Standard domestic VAT", "Bureau of Internal Revenue",
@@ -29,16 +30,20 @@ internal static class RegulatoryCatalog
             "VerifiedScope", "Reflects configured NonVAT seller status. Percentage tax and other taxes require separate review."),
         new(Senior, "Senior citizen qualifying medicine", "Philippine Congress / Bureau of Internal Revenue",
             "https://www.lawphil.net/statutes/repacts/ra2010/ra_9994_2010.html", new(2022, 5, 18), "RA-9994/RMC-71-2022",
-            "VerifiedScope", "20% on the VAT-exclusive price of qualifying medicine for exclusive personal use, with documented eligibility and proof. A separate permitted promotion may be more favorable."),
+            "VerifiedScope", "Qualifying medicine for exclusive personal use. Confirm individual eligibility and supporting evidence. Review competing promotions separately.", MedicineDiscountRate, "SeniorCitizen"),
         new(Pwd, "PWD qualifying medicine", "Philippine Congress / Bureau of Internal Revenue",
             "https://lawphil.net/statutes/repacts/ra2016/ra_10754_2016.html", new(2022, 5, 18), "RA-10754/RMC-71-2022",
-            "VerifiedScope", "20% on the VAT-exclusive price of qualifying medicine for exclusive personal use, with documented eligibility and proof. One statutory concession applies."),
+            "VerifiedScope", "Qualifying medicine for exclusive personal use. Confirm individual eligibility and supporting evidence. One statutory concession applies.", MedicineDiscountRate, "PWD"),
+        new("PH-SC-PWD-BNPC", "Senior citizen or PWD basic necessities and prime commodities", "DTI / DA / DOE",
+            "https://ncda.gov.ph/2024-revised-rules-on-granting-special-discounts-to-senior-citizens-and-persons-with-disability-on-purchase-of-basic-necessities-and-prime-commodities-joint-administrative-order-no-24-02-series-of-2/",
+            new(2024, 3, 21), "JAO-24-02", "ReferenceOnly",
+            "Covered goods retain applicable VAT. Purchase-booklet checks, weekly purchase limits, and competing promotions require a separate workflow.", 5),
         new("PH-SOLO-PARENT", "Solo parent", "Philippine Congress / Bureau of Internal Revenue",
-            "https://www.bir.gov.ph/2023-Revenue-Regulations", new(2023, 1, 1), "RR-1-2023", "ReferenceOnly",
-            "Product, child age, income, identification, and booklet rules require a dedicated eligibility workflow."),
+            "https://www.ntrc.gov.ph/images/BIR/RR/2023/RR%20No.%201-2023.pdf", new(2023, 1, 1), "RR-1-2023", "ReferenceOnly",
+            "Qualifying purchases are VAT-exempt. Covered goods, child age, income, identification, and booklet checks require a separate workflow.", 10),
         new("PH-ATHLETE-COACH", "National athlete or coach", "Philippine Congress",
             "https://www.lawphil.net/statutes/repacts/ra2015/ra_10699_2015.html", new(2015, 11, 13), "RA-10699", "ReferenceOnly",
-            "Eligibility, covered goods or services, and related tax treatment require a dedicated rule."),
+            "Eligibility, covered goods or services, and related tax treatment require a separate workflow.", 20),
         new("PH-WITHHOLDING", "Philippine withholding reference", "Bureau of Internal Revenue",
             "https://bir-cdn.bir.gov.ph/BIR/pdf/RR%20No.%2024-2025.pdf", new(2025, 11, 1), "RR-24-2025", "ReferenceOnly",
             "Payer, payment type, threshold, rate and base require a separately verified scenario.")
@@ -72,7 +77,7 @@ internal static class RegulatoryCatalog
             };
         }
         return kind == "discount-groups" && (data.Str("category"), source) is ("SeniorCitizen", Senior) or ("PWD", Pwd)
-            && data.Str("method") == "Percentage" && data.Num("amount") == 20m && data.Str("taxTreatment") == "VATExempt"
+            && data.Str("method") == "Percentage" && data.Num("amount") == MedicineDiscountRate && data.Str("taxTreatment") == "VATExempt"
             && data.Str("combination") == "Exclusive" && data.Str("scope") == "Line" && !data.TryGetProperty("maximum", out _)
             && (data.Ref("item").HasValue || data.Ref("itemCategory").HasValue);
     }

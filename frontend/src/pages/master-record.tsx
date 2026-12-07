@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Button, ErrorState, Field, Input, Table } from '@/components/ui'
+import { Button, ErrorState, Field, Input, Select, Table } from '@/components/ui'
 import { api, ApiError, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
 import { asList, asObject, asText, optionLabel, type AuditRow, type MasterDefinition, type MasterField, type MasterFields, type MasterMenu, type MasterRow, type MasterValue } from '@/lib/master-data'
 import { EditorField } from './master-fields'
@@ -15,12 +15,28 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [errors, setErrors] = useState<Record<string, string[]>>({})
+  const [discountPreset, setDiscountPreset] = useState('')
   const disabled = !editing || busy
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus() }, [])
   const custom = menu.customFields.filter(field => asList(field.data.recordTypes).includes(definition.key))
   const path = base + '/' + definition.key
   const change = (key: string, value: MasterValue) => setValues(prior => ({ ...prior, [key]: value }))
+  const discountReferences = menu.regulatoryReferences.filter(rule => rule.discountRate != null)
+  const presets = discountReferences.filter(rule => rule.verificationStatus === 'VerifiedScope' && rule.discountCategory)
+
+  function loadDiscountPreset() {
+    const rule = presets.find(item => item.id === discountPreset)
+    if (!rule?.discountCategory || rule.discountRate == null) return
+    setCode(rule.id)
+    setName(rule.label)
+    setActive(false)
+    setValues({
+      effectiveFrom: manilaDate(), category: rule.discountCategory, method: 'Percentage', amount: String(rule.discountRate),
+      scope: 'Line', priority: '10', combination: 'Exclusive', taxTreatment: 'VATExempt',
+      authority: rule.id, companyAuthorized: false,
+    })
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -51,6 +67,23 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     </div>
     <form onSubmit={event => void submit(event)}>
       <fieldset className={editing ? 'master-form-grid' : 'master-form-grid master-readonly'} disabled={disabled}>
+        {definition.key === 'discount-groups' && !initial && presets.length > 0 && <div className="master-wide master-record-section">
+          <h3>Philippine discount presets</h3>
+          <p>Load the discount settings, then choose an eligible item or category and review company authorization before activating the record. Verify eligibility on each sale.</p>
+          <Field id="master-discount-preset" label="Statutory discount preset">
+            <Select id="master-discount-preset" value={discountPreset} onChange={event => setDiscountPreset(event.target.value)}>
+              <option value="">Select a preset</option>
+              {presets.map(rule => <option key={rule.id} value={rule.id}>{rule.label} · {rule.discountRate}%</option>)}
+            </Select>
+          </Field>
+          <Button type="button" variant="light" disabled={!discountPreset} onClick={loadDiscountPreset}>Load preset</Button>
+          <details>
+            <summary>Other Philippine discount references</summary>
+            <ul>{discountReferences.filter(rule => rule.verificationStatus === 'ReferenceOnly').map(rule =>
+              <li key={rule.id}>{rule.label} · {rule.discountRate}% · Reference only. {rule.restrictions} <a className="text-link"
+                href={rule.source} target="_blank" rel="noreferrer">Official source</a></li>)}</ul>
+          </details>
+        </div>}
         <div className="master-wide master-record-section"><h3>Record identity</h3>
           <label className="master-check"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} /> Active record</label>
         </div>

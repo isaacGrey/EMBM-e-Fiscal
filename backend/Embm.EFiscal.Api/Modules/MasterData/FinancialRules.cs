@@ -124,7 +124,7 @@ internal static class FinancialRules
         line.StatutoryPortion = FinancialMath.Round(line.Remaining * (quantity / line.Quantity), precision, rounding);
         var divisor = line.Tax.Inclusive ? 1.12m : 1m;
         line.StatutoryBase = FinancialMath.Round(line.StatutoryPortion / divisor, precision, rounding);
-        var reduction = FinancialMath.Discount(line.StatutoryBase, 20m, "Percentage", null, precision, rounding);
+        var reduction = FinancialMath.Discount(line.StatutoryBase, RegulatoryCatalog.MedicineDiscountRate, "Percentage", null, precision, rounding);
         line.Discounts.Add(new(selected.Snapshot(), "Exclusive", reduction, line.StatutoryBase, "Statutory"));
     }
 

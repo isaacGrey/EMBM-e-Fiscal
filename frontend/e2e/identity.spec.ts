@@ -977,6 +977,25 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await item.getByLabel('Default tax group', { exact: true }).selectOption({ label: 'STD-VAT · Standard domestic VAT' })
     await save()
 
+    await page.getByLabel('Master data area').selectOption('discount-groups')
+    for (const [authority, category] of [['PH-SC-MEDICINE', 'SeniorCitizen'], ['PH-PWD-MEDICINE', 'PWD']]) {
+      await page.getByRole('button', { name: 'New Discount Group', exact: true }).click()
+      const discount = page.getByRole('region', { name: 'New Discount Group' })
+      await discount.getByLabel('Statutory discount preset').selectOption(authority)
+      await discount.getByRole('button', { name: 'Load preset' }).click()
+      await expect(discount.getByLabel('Discount category')).toHaveValue(category)
+      await expect(discount.getByLabel('Rate % or fixed amount')).toHaveValue('20')
+      await expect(discount.getByLabel('Tax treatment')).toHaveValue('VATExempt')
+      await expect(discount.getByLabel('Regulatory template')).toHaveValue(authority)
+      await expect(discount.getByLabel('Active record')).not.toBeChecked()
+      await expect(discount.getByLabel('Authorize this verified rule for the company')).not.toBeChecked()
+      await discount.getByText('Other Philippine discount references', { exact: true }).click()
+      await expect(discount.getByText(/basic necessities and prime commodities · 5% · Reference only/)).toBeVisible()
+      await expect(discount.getByText(/Solo parent · 10% · Reference only/)).toBeVisible()
+      await save()
+      await expect(page.getByRole('row', { name: new RegExp(authority + '.*Inactive') })).toBeVisible()
+    }
+
     await page.getByLabel('Master data area').selectOption('calculator')
     await page.getByLabel('Item for line 1').selectOption({ label: 'SERVICE-01 · Synthetic Invoice Service' })
     await page.getByRole('button', { name: 'Resolve item price' }).click()
