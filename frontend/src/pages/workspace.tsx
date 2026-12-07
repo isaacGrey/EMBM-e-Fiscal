@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Building2, ChevronDown, Database, FileText, LogOut, Plus, Settings, ShieldCheck, Users, Wallet } from 'lucide-react'
+import { Building2, ChevronDown, Database, FileText, LogOut, Plus, Settings, ShieldCheck, Store, Users, Wallet } from 'lucide-react'
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Brand } from '@/components/brand'
 import { CompanyWizard } from '@/components/company-forms'
@@ -26,41 +26,41 @@ import './workspace.css'
 
 const links = [
   { path: '', label: 'Overview', icon: Building2 },
-  { path: 'subscriber', label: 'Subscriber Information', icon: Building2 },
+  { path: 'subscriber', label: 'Subscriber Information', icon: Building2, more: true },
   { path: 'subscription', label: 'Subscription', icon: Wallet, billing: true },
   { path: 'credits', label: 'Save & Send Credits', icon: Wallet, billing: true },
   { path: 'billing-history', label: 'Billing History', icon: FileText, billing: true },
-  { path: 'provider-billing', label: 'Provider Billing Records', icon: FileText, billing: true },
-  { path: 'company', label: 'Company Information', icon: FileText },
+  { path: 'provider-billing', label: 'Provider Billing Records', icon: FileText, billing: true, more: true },
+  { path: 'company', label: 'Company Information', icon: FileText, grant: 'Company.Manage' },
   { path: 'workstations', label: 'Invoicing Workstations', icon: FileText },
-  { path: 'documents/SalesInvoice', label: 'Sales Invoices', icon: FileText },
-  { path: 'documents/CreditMemo', label: 'Credit Memos', icon: FileText },
-  { path: 'documents/SalesOrder', label: 'Sales Orders', icon: FileText },
-  { path: 'documents/numbering', label: 'Document Numbering', icon: Settings },
-  { path: 'documents/delivery', label: 'Email Delivery History', icon: FileText },
-  { path: 'master-data', label: 'Master Data', icon: Database },
+  { path: 'documents/SalesInvoice', label: 'Sales Invoices', icon: FileText, grant: 'Invoice.View' },
+  { path: 'documents/CreditMemo', label: 'Credit Memos', icon: FileText, grant: 'CreditMemo.View' },
+  { path: 'documents/SalesOrder', label: 'Sales Orders', icon: FileText, grant: 'SalesOrder.View' },
+  { path: 'documents/numbering', label: 'Document Numbering', icon: Settings, grant: 'Company.Manage', more: true },
+  { path: 'documents/delivery', label: 'Email Delivery History', icon: FileText, grant: 'Invoice.View', more: true },
+  { path: 'master-data', label: 'Master Data', icon: Database, grant: 'MasterData.View' },
   { path: 'integrations/marketplace', label: 'Integration Marketplace', icon: Settings, integration: true },
   { path: 'integrations/connections', label: 'My Connections', icon: Database, integration: true },
-  { path: 'integrations/field-mapping', label: 'Field Mapping', icon: Settings, integration: true, manage: true },
-  { path: 'integrations/reference-mapping', label: 'Reference Mapping', icon: Database, integration: true, manage: true },
-  { path: 'integrations/synchronization', label: 'Synchronization Center', icon: FileText, integration: true, manage: true },
-  { path: 'integrations/company-files', label: 'External Company Files', icon: Building2, integration: true },
-  { path: 'integrations/stores', label: 'Connected Stores', icon: Building2, integration: true },
-  { path: 'integrations/source-orders', label: 'Source Orders', icon: FileText, integration: true, manage: true },
-  { path: 'integrations/history', label: 'Connection History', icon: FileText, integration: true, manage: true },
-  { path: 'integrations/reconciliation-settings', label: 'Reconciliation Settings', icon: Settings, integration: true, manage: true, fixture: true },
-  { path: 'reconciliation', label: 'Reconciliation', icon: ShieldCheck, fixture: true },
-  { path: 'reporting', label: 'BIR Reporting Preparation', icon: ShieldCheck, compliance: true },
-  { path: 'portability', label: 'Data Portability', icon: Database, compliance: true },
-  { path: 'continuity', label: 'Reporting Continuity', icon: ShieldCheck, compliance: true },
-  { path: 'preservation', label: 'Record Preservation', icon: ShieldCheck, compliance: true },
-  { path: 'regulatory-authorizations', label: 'Regulatory Authorizations', icon: ShieldCheck, compliance: true },
-  { path: 'delivery', label: 'Delivery & Templates', icon: Settings },
-  { path: 'taxpayer', label: 'Taxpayer Registration', icon: FileText, compliance: true },
-  { path: 'rdo', label: 'Registered RDO', icon: FileText, compliance: true },
-  { path: 'branches', label: 'Branch Management', icon: Building2, compliance: true },
-  { path: 'team', label: 'Team Members', icon: Users },
-  { path: 'roles', label: 'Roles and Permissions', icon: ShieldCheck },
+  { path: 'integrations/company-files', label: 'External Company Files', icon: Building2, hidden: true },
+  { path: 'integrations/stores', label: 'Connected Stores', icon: Store, hidden: true },
+  { path: 'integrations/field-mapping', label: 'Field Mapping', icon: Settings, integration: true, grant: 'Mapping.Manage', fixture: true, more: true },
+  { path: 'integrations/reference-mapping', label: 'Reference Mapping', icon: Database, integration: true, grant: 'Mapping.Manage', fixture: true, more: true },
+  { path: 'integrations/synchronization', label: 'Synchronization Center', icon: FileText, integration: true, grant: 'Integration.Manage', fixture: true },
+  { path: 'integrations/source-orders', label: 'Source Orders', icon: FileText, integration: true, grant: 'Integration.Manage', more: true },
+  { path: 'integrations/history', label: 'Connection History', icon: FileText, integration: true, grant: 'Integration.Manage', more: true },
+  { path: 'integrations/reconciliation-settings', label: 'Reconciliation Settings', icon: Settings, integration: true, grant: 'Reconciliation.ManageCoverage', fixture: true, more: true },
+  { path: 'reconciliation', label: 'Reconciliation', icon: ShieldCheck, grant: 'Reconciliation.View', fixture: true },
+  { path: 'reporting', label: 'BIR Reporting Preparation', icon: ShieldCheck, compliance: true, grant: 'Reports.View' },
+  { path: 'portability', label: 'Data Portability', icon: Database, compliance: true, grant: 'Documents.Export', more: true },
+  { path: 'continuity', label: 'Reporting Continuity', icon: ShieldCheck, compliance: true, grant: 'Reports.View', more: true },
+  { path: 'preservation', label: 'Record Preservation', icon: ShieldCheck, compliance: true, grant: 'Reports.View', more: true },
+  { path: 'regulatory-authorizations', label: 'Regulatory Authorizations', icon: ShieldCheck, compliance: true, grant: 'Regulatory.Evidence.View' },
+  { path: 'delivery', label: 'Delivery & Templates', icon: Settings, grant: 'Company.Manage' },
+  { path: 'taxpayer', label: 'Taxpayer Registration', icon: FileText, grant: 'Company.Manage', more: true },
+  { path: 'rdo', label: 'Registered RDO', icon: FileText, grant: 'Company.View', more: true },
+  { path: 'branches', label: 'Branch Management', icon: Building2, grant: 'Branch.View' },
+  { path: 'team', label: 'Team Members', icon: Users, grant: 'Users.Invite' },
+  { path: 'roles', label: 'Roles and Permissions', icon: ShieldCheck, more: true },
   { path: 'profile', label: 'User Profile', icon: Settings },
   { path: 'security', label: 'Password and Security', icon: ShieldCheck },
 ]
@@ -78,19 +78,18 @@ const mainPaths = ['', 'documents/SalesInvoice', 'documents/CreditMemo', 'docume
 type WorkspaceLink = typeof links[number]
 const matchesSection = (path: string, section: string) => path === section || (!!path && section.startsWith(path + '/'))
 
-function WorkspaceNavigation({ subscriber, section, onNavigate }: { subscriber?: Subscriber; section: string; onNavigate: () => void }) {
+function WorkspaceNavigation({ subscriber, grants, section, onNavigate }: { subscriber?: Subscriber; grants: string[]; section: string; onNavigate: () => void }) {
   const [expanded, setExpanded] = useState<string>()
   const visible = links.filter(link => {
+    if (link.hidden) return false
     if (link.path === '' || ['profile', 'security'].includes(link.path)) return true
     if (!subscriber || link.billing && subscriber.roleId !== 'owner') return false
-    if (link.integration) return (!link.fixture || subscriber.developmentFixture) &&
-      (!link.manage || ['owner', 'company-admin'].includes(subscriber.roleId))
-    return !link.fixture || subscriber.developmentFixture && !['encoder', 'readonly'].includes(subscriber.roleId)
+    return (!link.grant || grants.includes(link.grant)) && (!link.fixture || subscriber.developmentFixture)
   })
   const groups = navigationGroups.map(group => ({
     ...group,
     entries: visible.filter(link => group.id === 'connections' ? link.integration
-      : group.id === 'compliance' ? link.compliance && !['taxpayer', 'rdo', 'branches'].includes(link.path)
+      : group.id === 'compliance' ? link.compliance
       : group.id === 'billing' ? link.billing : group.paths.includes(link.path)),
   })).filter(group => group.entries.length)
   const activeGroup = groups.find(group => group.entries.some(link => matchesSection(link.path, section)))?.id
@@ -107,7 +106,13 @@ function WorkspaceNavigation({ subscriber, section, onNavigate }: { subscriber?:
         onClick={() => setExpanded(open === id ? '' : id)}>
         <Icon aria-hidden="true" size={16} /><span>{label}</span><ChevronDown aria-hidden="true" size={15} />
       </button>
-      <div className="workspace-nav-children" id={'workspace-nav-' + id} hidden={open !== id}>{entries.map(renderLink)}</div>
+      <div className="workspace-nav-children" id={'workspace-nav-' + id} hidden={open !== id}>
+        {entries.filter(link => !link.more).map(renderLink)}
+        {entries.some(link => link.more) && <details className="workspace-nav-more" open={entries.some(link => link.more && matchesSection(link.path, section)) || undefined}>
+          <summary>More tools</summary>
+          {entries.filter(link => link.more).map(renderLink)}
+        </details>}
+      </div>
     </div>)}</div>
   </nav>
 }
@@ -318,15 +323,15 @@ function WorkspaceShell({ user }: { user: Session }) {
       <Button variant="light" type="button" aria-expanded={showNavigation} aria-controls="client-navigation"
         onClick={() => setNavigationVisible(!showNavigation)}>{showNavigation ? 'Hide navigation' : 'Show navigation'}</Button>
       {!showNavigation && subscriber && <span className="workspace-context-name">{company?.registeredName ?? 'Select a company in navigation'}</span>}
-      {subscriber?.developmentFixture ? <Badge tone="warning">Development subscriber</Badge> : <Badge>Client workspace</Badge>}</div>
+      {subscriber?.developmentFixture && <Badge tone="warning">Development subscriber</Badge>}</div>
       <div className="workspace-header-actions">
-        {subscriber?.status === 'Active' && ['owner', 'company-admin', 'accountant', 'encoder'].includes(subscriber.roleId) && !creating && section !== 'workstations' && <Button asChild><Link to={root + '/workstations'}><Plus aria-hidden="true" size={16} /> New transaction</Link></Button>}
+        {subscriber?.status === 'Active' && active && companies.data?.permissions.some(grant => ['Invoice.SaveAndSend', 'CreditMemo.SaveAndSend', 'SalesOrder.Save'].includes(grant)) && !creating && section !== 'workstations' && <Button asChild><Link to={root + '/workstations'}><Plus aria-hidden="true" size={16} /> New transaction</Link></Button>}
         <Button variant="light" type="button" onClick={() => void logout()}><LogOut aria-hidden="true" size={16} /> Sign Out</Button>
       </div></header>
     <aside id="client-navigation" className="portal-sidebar" hidden={!showNavigation}>
       <Brand />
       {companies.data && <CompanySelectors companies={companies.data} selected={active} branches={branches.data ?? []} setContext={setContext} busy={switching} />}
-      <WorkspaceNavigation key={section} subscriber={subscriber} section={section}
+      <WorkspaceNavigation key={section} subscriber={subscriber} grants={companies.data?.permissions ?? []} section={section}
         onNavigate={() => { if (window.matchMedia('(max-width: 760px)').matches) setNavigationVisible(false) }} />
     </aside>
     <div className="portal-main">

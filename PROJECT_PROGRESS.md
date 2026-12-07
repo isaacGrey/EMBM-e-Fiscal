@@ -378,3 +378,11 @@ Nine targeted tests passed, including an authenticated PostgreSQL preview, a cro
 The Development handoff exposes committed eFiscal Sales Orders, Sales Invoices and Credit Memos alongside their original accounting jobs, including source document and line allocations and Credit Memo reversal direction. The committed document viewer marks records read-only. AccountingSuite transfer remains gated on verified provider mappings, posting, Windows bridge transport and destination-side restrictions against editing, unposting and deletion.
 
 Nine targeted PostgreSQL and API tests passed. The Edge workflow verified that a saved order, its issued invoice and the linked Credit Memo open read-only, with the expected credit consumption and the original invoice delivery.
+
+## Client navigation and AccountingSuite API access
+
+Kept the transaction registers visible, grouped occasional tools in sidebar disclosures and consolidated store and accounting connections into a filterable list. Menu visibility uses the client's workspace grants. Existing bookmarks and routes remain available under their respective permissions.
+
+Opened the read-only AccountingSuite contract, invoice preview and document handoff to authorized client companies in all environments. The API preserves tenant, company, document-type and fixture isolation, excludes arbitrary custom payloads and uses private, no-store caching. Live AccountingSuite transfer still requires the approved Windows bridge, posting verification and a destination edit lock.
+
+Ten targeted API and PostgreSQL tests passed, including production-mode access for two tenants and denial across tenant, company, fixture and role boundaries. Three Edge Playwright cases passed across desktop and mobile, covering the invoice workflow, sidebar disclosures and the consolidated connections filter.

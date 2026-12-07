@@ -28,9 +28,9 @@ internal static partial class ClientConnectEndpoints
         connectors.MapGet("/history", History).AddEndpointFilter(Access(Manage));
         connectors.MapGet("/source-orders", SourceOrders).AddEndpointFilter(Access(Manage));
         connectors.MapGet("/source-orders/{id:guid}", SourceOrderDetail).AddEndpointFilter(Access(Manage));
+        MapAccountingSuite(connectors);
         if (!app.Environment.IsDevelopment()) return;
         MapBridge(connectors);
-        MapAccountingSuite(connectors);
         MapFieldMapping(connectors);
         MapAccounting(connectors);
         MapReconciliation(connectors);

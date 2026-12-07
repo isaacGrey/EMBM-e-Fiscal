@@ -24,7 +24,7 @@ Mapping tables label the scope, type, required status and transformation for eac
 
 The authenticated client shell uses Ink `#14252D`, Petrol `#155E63`, Copper `#9A451F`, Warm Stone `#F3F2EE`, Porcelain `#FFFFFF`, and Slate `#4F646D`. The public site retains its own tokens. The shell uses the self-hosted Plus Jakarta Sans and Inter, with tabular figures for money.
 
-Keep Overview and the three transaction registers one click away. Group supporting links under Accounting, Integrations, Compliance, Billing, and Settings. Open one group at a time and open the active group when navigating to a deep link. On phones the sidebar starts closed and closes after navigation. The header's New transaction link opens a company-scoped choice of Sales Invoice, Credit Memo, or Sales Order, with a credit label for each.
+Keep Overview and the authorized transaction registers one click away. Group supporting links under Accounting, Integrations, Compliance, Billing, and Settings. Move infrequent administration into each group's More tools disclosure and hide links whose grants the member lacks. Keep stores and accounting systems in My Connections with a filter when both types are present. Open one group at a time and open the active group and disclosure when navigating to a deep link. On phones the sidebar starts closed and closes after navigation. The header's New transaction link opens a company-scoped choice of Sales Invoice, Credit Memo, or Sales Order, with a credit label for each.
 
 Place the shared Company File and workspace Branch selectors at the top of the sidebar. The active company carries across modules. Show its name in the header when navigation is closed. Label the transaction's own posting branch Document branch.
 

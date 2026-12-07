@@ -11,14 +11,17 @@ internal static partial class ClientConnectEndpoints
 {
     private static void MapAccountingSuite(RouteGroupBuilder group)
     {
-        var accountingSuite = group.MapGroup("/accountingsuite");
+        var accountingSuite = group.MapGroup("/accountingsuite").AddEndpointFilter((context, next) =>
+        {
+            context.HttpContext.Response.Headers.CacheControl = "private, no-store";
+            return next(context);
+        });
         accountingSuite.MapGet("/contract", AccountingSuiteContract).AddEndpointFilter(Access(Mapping));
         accountingSuite.MapGet("/sales-invoices/{id:guid}/preview", PreviewAccountingSuiteInvoice).AddEndpointFilter(Access(Mapping));
         accountingSuite.MapGet("/documents/{type}/{id:guid}/handoff", AccountingSuiteHandoff).AddEndpointFilter(Access(Manage));
     }
 
-    private static IResult AccountingSuiteContract(HttpContext http) => MockAccess(http)
-        ? Results.Ok(new
+    private static IResult AccountingSuiteContract() => Results.Ok(new
         {
             version = AccountingSuiteInvoice.Version,
             handoffVersion = "accountingsuite-outbound-v1",
@@ -33,20 +36,17 @@ internal static partial class ClientConnectEndpoints
             },
             posting = "ProviderRejectedInSandbox",
             regulatoryValidation = "NotPerformed"
-        })
-        : TenantAccess.Missing();
+        });
 
     private static async Task<IResult> PreviewAccountingSuiteInvoice(Guid subscriber, Guid company, Guid id, HttpContext http,
         EfiscalDbContext db, CancellationToken ct)
     {
         const string type = "SalesInvoice";
-        if (!MockAccess(http) || await DocumentEndpoints.Access(subscriber, company, DocumentRules.Permission(type, false), http, db, ct) is null)
+        if (await DocumentEndpoints.Access(subscriber, company, DocumentRules.Permission(type, false), http, db, ct) is null)
             return TenantAccess.Missing();
-        var invoice = await db.FiscalDocuments.AsNoTracking().Include(x => x.Snapshot).Include(x => x.Lines).SingleOrDefaultAsync(x =>
-            x.SubscriberId == subscriber && x.CompanyId == company && x.Id == id && x.Type == type && x.DevelopmentFixture, ct);
+        var invoice = await AccountingSuiteDocuments(db, http, subscriber, company, type).SingleOrDefaultAsync(x => x.Id == id, ct);
         if (invoice is null) return TenantAccess.Missing();
 
-        http.Response.Headers.CacheControl = "private, no-store";
         var draft = AccountingSuiteInvoice.Draft(invoice);
         return Results.Ok(new
         {
@@ -63,12 +63,11 @@ internal static partial class ClientConnectEndpoints
     private static async Task<IResult> AccountingSuiteHandoff(Guid subscriber, Guid company, string type, Guid id,
         HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
-        if (!MockAccess(http) || !DocumentRules.Types.Contains(type) ||
+        if (!DocumentRules.Types.Contains(type) ||
             await DocumentEndpoints.Access(subscriber, company, DocumentRules.Permission(type, false), http, db, ct) is null)
             return TenantAccess.Missing();
 
-        var document = await db.FiscalDocuments.AsNoTracking().Include(x => x.Snapshot).Include(x => x.Lines).SingleOrDefaultAsync(x =>
-            x.SubscriberId == subscriber && x.CompanyId == company && x.Id == id && x.Type == type && x.DevelopmentFixture, ct);
+        var document = await AccountingSuiteDocuments(db, http, subscriber, company, type).SingleOrDefaultAsync(x => x.Id == id, ct);
         if (document is null) return TenantAccess.Missing();
 
         var operation = await db.DocumentOutboxMessages.AsNoTracking().Where(x => x.SubscriberId == subscriber &&
@@ -82,8 +81,9 @@ internal static partial class ClientConnectEndpoints
                 x.Quantity, x.Amount }).ToArrayAsync(ct);
         var header = DocumentRules.Read<DocumentHeader>(document.Snapshot.Header);
         var fields = FieldMapper.Document(document, document.SourceDocumentId?.ToString("N"));
+        fields.Header.Remove("customHeader");
+        foreach (var line in fields.Lines) line.Remove("customLine");
 
-        http.Response.Headers.CacheControl = "private, no-store";
         return Results.Ok(new
         {
             version = "accountingsuite-outbound-v1",
@@ -104,6 +104,14 @@ internal static partial class ClientConnectEndpoints
             fields,
             fiscalEvidencePath = DocumentRules.SalesOrder(type) ? null : $"/api/workspace/{subscriber}/companies/{company}/documents/{type}/{id}/structured"
         });
+    }
+
+    private static IQueryable<FiscalDocument> AccountingSuiteDocuments(EfiscalDbContext db, HttpContext http,
+        Guid subscriber, Guid company, string type)
+    {
+        var developmentFixture = Grant(http).Subscriber.DevelopmentFixture;
+        return db.FiscalDocuments.AsNoTracking().Include(x => x.Snapshot).Include(x => x.Lines).Where(x =>
+            x.SubscriberId == subscriber && x.CompanyId == company && x.Type == type && x.DevelopmentFixture == developmentFixture);
     }
 }
 

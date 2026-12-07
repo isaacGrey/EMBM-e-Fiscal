@@ -2,8 +2,10 @@ using System.Net;
 using System.Text.Json;
 using Embm.EFiscal.Api.Modules.Connect;
 using Embm.EFiscal.Api.Modules.Documents;
+using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Embm.EFiscal.Api.Tests;
@@ -89,6 +91,74 @@ public sealed class AccountingSuiteTests
 
 public sealed partial class IdentityTenantTests
 {
+    [PostgresFact]
+    public async Task AccountingSuiteProductionReadsRequireTenantCompanyAndRoleAccess()
+    {
+        using var setup = await BillingBuyer();
+        var company = await PaidCompany(setup, "ACS-PROD");
+        var unrelatedCompany = await CreateCompany(setup, company.Subscriber, "ACS-OTHER");
+        var order = Input(company, "SalesOrder");
+        var fixtureOrder = await CommitDocument(setup, company, "SalesOrder", order, await DocPreview(setup, company, "SalesOrder", order));
+        var me = await Json(setup, "/api/auth/me");
+        var ownerId = me.GetProperty("id").GetGuid();
+        var ownerEmail = me.GetProperty("email").GetString()!;
+        var manager = NewIdentity(Email("acs-unassigned"));
+        var reader = NewIdentity(Email("acs-reader"));
+        manager.DevelopmentFixture = reader.DevelopmentFixture = false;
+        var (foreignTenant, foreignUser, foreignEmail) = await SeedSubscriber();
+        using var foreignSetup = Browser();
+        await Login(foreignSetup, foreignEmail, _password);
+        var foreignCompany = await CreateCompany(foreignSetup, foreignTenant, "ACS-FOREIGN");
+        await Db(async db =>
+        {
+            await db.Subscribers.Where(x => x.Id == company.Subscriber || x.Id == foreignTenant)
+                .ExecuteUpdateAsync(setter => setter.SetProperty(x => x.DevelopmentFixture, false));
+            await db.Users.Where(x => x.Id == ownerId || x.Id == foreignUser)
+                .ExecuteUpdateAsync(setter => setter.SetProperty(x => x.DevelopmentFixture, false));
+            db.AddRange(manager, reader,
+                new SubscriberMembership { SubscriberId = company.Subscriber, UserId = manager.Id, RoleId = Permissions.Administrator },
+                new SubscriberMembership { SubscriberId = company.Subscriber, UserId = reader.Id, RoleId = "readonly" },
+                new CompanyMembership { SubscriberId = company.Subscriber, CompanyId = unrelatedCompany, UserId = manager.Id },
+                new CompanyMembership { SubscriberId = company.Subscriber, CompanyId = company.Company, UserId = reader.Id });
+            await db.SaveChangesAsync();
+        });
+        var saved = await CommitDocument(setup, company, "SalesOrder", order, await DocPreview(setup, company, "SalesOrder", order));
+        var id = saved.GetProperty("id").GetGuid();
+
+        await using var production = Host("Production");
+        HttpClient Client() => production.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using var owner = Client();
+        using var outsider = Client();
+        using var unassigned = Client();
+        using var readOnly = Client();
+        var path = ConnectPath(company) + "/accountingsuite";
+        var handoffPath = path + $"/documents/SalesOrder/{id}/handoff";
+        await Expect(owner.GetAsync(handoffPath), HttpStatusCode.Unauthorized);
+        await Login(owner, ownerEmail, _password);
+        await Login(outsider, foreignEmail, _password);
+        await Login(unassigned, manager.Identity.Email, _password);
+        await Login(readOnly, reader.Identity.Email, _password);
+
+        using var contract = await owner.GetAsync(path + "/contract");
+        Assert.Equal(HttpStatusCode.OK, contract.StatusCode);
+        Assert.True(contract.Headers.CacheControl is { Private: true, NoStore: true });
+        var otherPath = $"/api/workspace/{foreignTenant}/companies/{foreignCompany}/connect/accountingsuite";
+        await Expect(outsider.GetAsync(otherPath + "/contract"), HttpStatusCode.OK);
+        await Expect(owner.GetAsync(otherPath + "/contract"), HttpStatusCode.NotFound);
+        var handoff = await Json(owner, handoffPath);
+        Assert.False(handoff.GetProperty("transferAvailable").GetBoolean());
+        var fields = handoff.GetProperty("fields");
+        Assert.False(fields.GetProperty("header").TryGetProperty("customHeader", out _));
+        Assert.False(fields.GetProperty("lines")[0].TryGetProperty("customLine", out _));
+        await Expect(owner.GetAsync(path + $"/documents/SalesOrder/{fixtureOrder.GetProperty("id").GetGuid()}/handoff"), HttpStatusCode.NotFound);
+        await Expect(owner.GetAsync($"/api/workspace/{company.Subscriber}/companies/{unrelatedCompany}/connect/accountingsuite/documents/SalesOrder/{id}/handoff"),
+            HttpStatusCode.NotFound);
+        await Expect(outsider.GetAsync(handoffPath), HttpStatusCode.NotFound);
+        await Expect(unassigned.GetAsync(handoffPath), HttpStatusCode.NotFound);
+        await Expect(readOnly.GetAsync(handoffPath), HttpStatusCode.NotFound);
+        await Expect(readOnly.GetAsync(path + "/contract"), HttpStatusCode.NotFound);
+    }
+
     [PostgresFact]
     public async Task AccountingSuitePreviewUsesOnlyTheCompanyCommittedInvoiceAndConsumesNoCredits()
     {

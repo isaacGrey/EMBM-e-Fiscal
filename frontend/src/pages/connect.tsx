@@ -143,13 +143,19 @@ function CompanyWizard({ base, connector, branches, branch }: Settings & { conne
 }
 
 function Connections({ base, mode }: { base: string; mode: string }) {
+  const [resourceType, setResourceType] = useState('')
   const query = useQuery({ queryKey: ['connect', base, 'connections'], queryFn: () => api<Rows<Connection> & { canManage: boolean }>(base + '/connections'), retry: false })
   if (query.isPending) return <LoadingState label="Loading company connections…" />
   if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
-  const rows = query.data.items.filter(x => mode === 'stores' ? x.resourceType === 'Store' : mode === 'company-files' ? x.resourceType === 'CompanyFile' : true)
+  const showFilter = mode === 'connections' && new Set(query.data.items.map(row => row.resourceType)).size > 1
+  const filter = mode === 'stores' ? 'Store' : mode === 'company-files' ? 'CompanyFile' : showFilter ? resourceType : ''
+  const rows = query.data.items.filter(row => !filter || row.resourceType === filter)
   return <div className="connect-stack"><Card className="workspace-card"><h2>{mode === 'stores' ? 'Connected stores' : mode === 'company-files' ? 'External company files' : 'Company connections'}</h2>
     <p>Connections are scoped to the selected eFiscal company and pinned to their approved connector version.</p>
     <Link className="text-link" to={catalogPath}>Browse Integration Marketplace</Link>
+    {showFilter && <Field id="connection-type" label="Connection type"><Select id="connection-type" value={resourceType} onChange={event => setResourceType(event.target.value)}>
+      <option value="">All connections</option><option value="CompanyFile">Accounting systems</option><option value="Store">Stores</option>
+    </Select></Field>}
   </Card>{rows.length ? <Card className="workspace-card"><ScrollTable name="Company connections">
     <thead><tr><th>Connection</th><th>External resource</th><th>Status</th><th>Version</th></tr></thead>
     <tbody>{rows.map(x => <tr key={x.id}><td>{query.data.canManage

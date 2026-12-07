@@ -76,6 +76,8 @@ async function workspaceLink(page: Page, name: string, group?: string) {
   if (group) {
     const toggle = navigation.getByRole('button', { name: group, exact: true })
     if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
+    if (!(await navigation.getByRole('link', { name, exact: true }).isVisible()))
+      await navigation.locator('summary:visible').filter({ hasText: 'More tools' }).click()
   }
   await navigation.getByRole('link', { name, exact: true }).click()
 }
@@ -308,6 +310,14 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByRole('button', { name: 'Simulate successful payment' }).click()
     await page.getByRole('link', { name: 'Open client workspace' }).click()
     await createCompany(page, 'DOCS', 'Synthetic Invoice Company')
+    const navigation = page.getByRole('navigation', { name: 'Client workspace', exact: true })
+    await navigation.getByRole('button', { name: 'Integrations', exact: true }).click()
+    await expect(navigation.getByRole('link', { name: 'My Connections', exact: true })).toBeVisible()
+    await expect(navigation.getByRole('link', { name: 'External Company Files', exact: true })).toHaveCount(0)
+    await expect(navigation.getByRole('link', { name: 'Connected Stores', exact: true })).toHaveCount(0)
+    await expect(navigation.getByRole('link', { name: 'Field Mapping', exact: true })).toHaveCount(0)
+    await navigation.locator('summary:visible').filter({ hasText: 'More tools' }).click()
+    await expect(navigation.getByRole('link', { name: 'Field Mapping', exact: true })).toBeVisible()
     const workspace = await (await page.request.get('/api/workspace')).json()
     const { subscriberId, companyId } = workspace.active
     const company = '/api/workspace/' + subscriberId + '/companies/' + companyId
@@ -675,6 +685,16 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByLabel('Search integrations').fill('Development Commerce')
     await page.getByRole('link', { name: 'Connect Development Commerce' }).click()
     await activate('Demo Manila Store', true)
+    const storeConnectionUrl = page.url()
+    await workspaceLink(page, 'My Connections', 'Integrations')
+    const connections = page.getByRole('region', { name: 'Company connections' })
+    await page.getByLabel('Connection type').selectOption('Store')
+    await expect(connections).toContainText('Demo Manila Store')
+    await expect(connections).not.toContainText('Demo Manila Company File')
+    await page.getByLabel('Connection type').selectOption('CompanyFile')
+    await expect(connections).toContainText('Demo Manila Company File')
+    await expect(connections).not.toContainText('Demo Manila Store')
+    await page.goto(storeConnectionUrl)
     await page.getByRole('button', { name: 'Retrieve marketplace orders' }).click()
     await expect(page.getByRole('status')).toContainText('3 imported')
     await page.getByRole('link', { name: 'Open Source Orders' }).click()

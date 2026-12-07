@@ -77,6 +77,9 @@
 .workspace-nav-children:not([hidden]) { display: grid; margin: .12rem 0 .24rem .85rem; padding-left: .45rem; border-left: 1px solid var(--desk-line); }
 .workspace-nav-children a { min-height: 2rem; font-size: .78rem; }
 .workspace-nav-children a svg { display: none; }
+.workspace-nav-more > summary { padding: .55rem; color: var(--desk-ink); font-size: .78rem; font-weight: 625; cursor: pointer; border-radius: .3rem; }
+.workspace-nav-more > summary:hover, .workspace-nav-more[open] > summary { background: var(--desk-stone); color: var(--desk-accent); }
+.workspace-nav-more > a { margin-left: .55rem; }
 .workspace-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
 @media (max-width: 760px) {
   .client-workspace .workspace-navigation { margin-top: .65rem; gap: .3rem; }
