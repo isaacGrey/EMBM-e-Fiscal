@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.EntityFrameworkCore;
@@ -5,8 +7,29 @@ using static Embm.EFiscal.Api.Modules.Connect.ConnectorRules;
 
 namespace Embm.EFiscal.Api.Modules.Connect;
 
-internal sealed record BridgeRegistrationInput(string? PublicKeyFingerprint, string? AgentVersion, BridgeAdapterInput[]? InstalledAdapters);
-internal sealed record BridgeAdapterInput(string? Code, string? Version);
+internal sealed record BridgeRegistrationInput(string? PublicKeyFingerprint, string? AgentVersion, BridgeAdapterInput[]? InstalledAdapters)
+{
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; init; }
+}
+
+internal sealed record BridgeAdapterInput(string? Code, string? Version)
+{
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; init; }
+}
+
+internal static class AccountingSuiteRegistration
+{
+    internal const string Code = "accountingsuite";
+    internal const string ActiveScope = "\"RevokedAt\" IS NULL AND \"InstalledAdapters\" @> '[{\"code\":\"accountingsuite\"}]'::jsonb";
+    internal const string SubscriberIndex = "UX_AccountingSuiteBridge_ActiveSubscriber";
+    internal const string KeyIndex = "UX_AccountingSuiteBridge_ActiveKey";
+    internal const string ConflictMessage = "Only one AccountingSuite bridge registration is allowed per subscriber. Use an available key.";
+
+    internal static bool InPlan(Modules.Billing.PlanVersion? plan) => plan is { ConnectorLimit: > 0 } &&
+        plan.Integrations.Contains(Code) && plan.ConnectorCategories.Contains("Accounting");
+}
 
 internal static partial class ClientConnectEndpoints
 {
@@ -29,9 +52,10 @@ internal static partial class ClientConnectEndpoints
     }
 
     private static async Task<IResult> RegisterBridge(Guid subscriber, Guid company, BridgeRegistrationInput input, HttpContext http,
-        EfiscalDbContext db, CancellationToken ct)
+        EfiscalDbContext db, ConnectionRuntime runtime, CancellationToken ct)
     {
         if (!MockAccess(http)) return TenantAccess.Missing();
+        Require(input.Extra is not { Count: > 0 }, "Supply bridge registration metadata only.");
         var fingerprint = SpecImport.Text(input.PublicKeyFingerprint, 64).ToUpperInvariant();
         var version = SpecImport.Text(input.AgentVersion, 45);
         Require(fingerprint.Length == 64 && fingerprint.All(char.IsAsciiHexDigit) && version != "",
@@ -40,12 +64,16 @@ internal static partial class ClientConnectEndpoints
         var adapters = (input.InstalledAdapters ?? []).Select(adapter =>
         {
             if (adapter is null) throw new ConnectorInputError("Supply an adapter code and version.");
+            Require(adapter.Extra is not { Count: > 0 }, "Supply an adapter code and version only.");
             var code = Code(adapter.Code);
             var adapterVersion = SpecImport.Text(adapter.Version, 45);
             Require(adapterVersion != "", "Supply an adapter version.");
             return new { code, version = adapterVersion };
         }).ToArray();
         Require(adapters.Select(x => x.code).Distinct().Count() == adapters.Length, "Adapter codes must be unique.");
+        if (adapters.Any(x => x.code == AccountingSuiteRegistration.Code) &&
+            (!Grant(http).IsOwner || !AccountingSuiteRegistration.InPlan(await runtime.Plan(subscriber, ct))))
+            return TenantAccess.Missing();
         var scope = BridgeScope(db, subscriber, company);
         if (await scope.AnyAsync(x => x.PublicKeyFingerprint == fingerprint, ct))
             return Conflict("This key fingerprint already has a registration for the company.");
@@ -63,6 +91,8 @@ internal static partial class ClientConnectEndpoints
         if (!MockAccess(http)) return TenantAccess.Missing();
         var row = await BridgeScope(db, subscriber, company).SingleOrDefaultAsync(x => x.Id == id, ct);
         if (row is null) return TenantAccess.Missing();
+        if (row.InstalledAdapters.EnumerateArray().Any(adapter => SpecImport.Str(adapter, "code") == AccountingSuiteRegistration.Code) &&
+            !Grant(http).IsOwner) return TenantAccess.Missing();
         if (row.RevokedAt is null)
         {
             row.RevokedAt = DateTimeOffset.UtcNow;

@@ -124,8 +124,9 @@ internal static partial class VendorConnectEndpoints
         }, ct);
 
     private static Task<IResult> Approve(Guid id, Guid version, ConnectorRevision input, HttpContext http, EfiscalDbContext db, CancellationToken ct) =>
-        Change(db, http, id, version, input.ExpectedRevision, "DevelopmentApproved", (v, _) =>
+        Change(db, http, id, version, input.ExpectedRevision, "DevelopmentApproved", (v, connector) =>
         {
+            if (connector.Code == AccountingSuiteRegistration.Code) return Conflict("AccountingSuite requires a verified Windows bridge adapter.");
             if (v.State != "Validated" || !IsMock(v.Adapter)) return Conflict("Validate a registered mock adapter before approving development publication.");
             v.State = "Approved";
             return null;
@@ -134,6 +135,7 @@ internal static partial class VendorConnectEndpoints
     private static Task<IResult> PublishVersion(Guid id, Guid version, ConnectorRevision input, HttpContext http, EfiscalDbContext db, CancellationToken ct) =>
         Change(db, http, id, version, input.ExpectedRevision, "DevelopmentPublished", (v, connector) =>
         {
+            if (connector.Code == AccountingSuiteRegistration.Code) return Conflict("AccountingSuite requires a verified Windows bridge adapter.");
             if (v.State != "Approved" || !IsMock(v.Adapter) || connector.Lifecycle == "Retired")
                 return Conflict("Development publication requires an approved mock and an active connector definition.");
             v.State = "Published";

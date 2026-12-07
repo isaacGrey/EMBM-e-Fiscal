@@ -122,6 +122,8 @@ The Vendor Super Admin Builder uses `/api/vendor/connectors` for the registry, c
 
 Client endpoints use `/api/workspace/{subscriber}/companies/{company}/connect`. Read the marketplace and individual connector details from `/catalog`. Development authorization uses `POST /catalog/{code}/authorize` and returns an expiring binding ticket and authorized fictional resources. Binding through `POST /connections` requires the ticket, version, resource, name and optional branch. Connection actions include test, mapping, activate, reauthorize and disconnect. The mapping read returns the field metadata and saved revisions. Connection responses expose status and version but omit credential reference details and ciphertext.
 
+The AccountingSuite marketplace card includes `accountingSuiteOffer` with the paid plan eligibility, checkout availability and the subscriber-level registration limit. Clients can review setup in the listing while checkout and live connection are pending. [AccountingSuite setup guide](ACCOUNTINGSUITE_LOCAL_SETUP.md#connect-from-the-efiscal-marketplace)
+
 Active mock accounting connections expose searchable Sales Orders and development master data under the connection. Active mock stores import source records into `/source-orders`. The register and detail return source state and related invoice links. Eligibility is rechecked through the invoice provider interface at preview and commitment. No connect route issues documents or applies a credit debit. `GET` and `POST /bridge/registrations` manage authorized pending development agent metadata. `POST /bridge/registrations/{id}/revoke` revokes a registration in that company. These routes report the runtime as unavailable until an approved agent is implemented.
 
 

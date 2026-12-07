@@ -386,3 +386,9 @@ Kept the transaction registers visible, grouped occasional tools in sidebar disc
 Opened the read-only AccountingSuite contract, invoice preview and document handoff to authorized client companies in all environments. The API preserves tenant, company, document-type and fixture isolation, excludes arbitrary custom payloads and uses private, no-store caching. Live AccountingSuite transfer still requires the approved Windows bridge, posting verification and a destination edit lock.
 
 Ten targeted API and PostgreSQL tests passed, including production-mode access for two tenants and denial across tenant, company, fixture and role boundaries. Three Edge Playwright cases passed across desktop and mobile, covering the invoice workflow, sidebar disclosures and the consolidated connections filter.
+
+## AccountingSuite marketplace and subscriber registration
+
+Published the next review-only AccountingSuite listing version in the eFiscal catalog with plan eligibility and client setup instructions. PostgreSQL limits pending or active AccountingSuite bridge registrations to one per subscriber and one per public-key fingerprint. Only the owner of an eligible subscriber can enroll or revoke that registration, with company-scoped access and strict registration input. Registration remains a Development workflow. Direct purchase and live database activation await verified billing, approved commercial terms, authenticated Windows transport and provider acceptance.
+
+Reviewed the upgrade SQL and applied the migration to isolated PostgreSQL databases. Eleven targeted API and PostgreSQL tests and two Edge Playwright cases passed, covering the marketplace guide, plan eligibility, duplicate registrations, cross-company revocation denial and rejection of database URL fields.

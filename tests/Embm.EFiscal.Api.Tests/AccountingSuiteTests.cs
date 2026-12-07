@@ -92,6 +92,65 @@ public sealed class AccountingSuiteTests
 public sealed partial class IdentityTenantTests
 {
     [PostgresFact]
+    public async Task AccountingSuiteMarketplaceAndBridgeEnforceOneRegistrationPerSubscriber()
+    {
+        using var owner = await BillingBuyer();
+        using var otherOwner = await BillingBuyer();
+        using var starterOwner = await BillingBuyer("starter");
+        var company = await PaidCompany(owner, "ACS-BRIDGE");
+        var otherAccount = await PaidCompany(otherOwner, "ACS-ISOLATED");
+        var secondCompany = await CreateCompany(owner, company.Subscriber, "ACS-SIBLING");
+        var checkout = await StartOrder(starterOwner, "/api/billing", Order("InitialSubscription"));
+        var paid = await Simulate(starterOwner, checkout.GetProperty("id").GetGuid(), "paid");
+        var starterSubscriber = paid.GetProperty("subscriberId").GetGuid();
+        var starterCompany = await CreateCompany(starterOwner, starterSubscriber, "ACS-STARTER");
+        var path = ConnectPath(company);
+        var otherPath = ConnectPath(otherAccount);
+        var siblingPath = $"/api/workspace/{company.Subscriber}/companies/{secondCompany}/connect";
+        var starterPath = $"/api/workspace/{starterSubscriber}/companies/{starterCompany}/connect";
+        const string registrations = "/bridge/registrations";
+        const string listing = "/catalog/accountingsuite";
+
+        var card = await Json(owner, path + listing);
+        Assert.Equal("Planned", card.GetProperty("availability").GetString());
+        Assert.Equal("Desktop Agent Adapter", card.GetProperty("deployment").GetString());
+        Assert.False(card.GetProperty("canConnect").GetBoolean());
+        var offer = card.GetProperty("accountingSuiteOffer");
+        Assert.True(offer.GetProperty("includedInCurrentPlan").GetBoolean());
+        Assert.False(offer.GetProperty("checkoutAvailable").GetBoolean());
+        Assert.Equal(1, offer.GetProperty("maxRegistrationsPerSubscriber").GetInt32());
+        await Expect(Mutate(owner, path + listing + "/authorize", new { }), HttpStatusCode.NotFound);
+        var starterCard = await Json(starterOwner, starterPath + listing);
+        Assert.False(starterCard.GetProperty("accountingSuiteOffer").GetProperty("includedInCurrentPlan").GetBoolean());
+
+        static string Key() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        static object Registration(string fingerprint) => new
+        {
+            publicKeyFingerprint = fingerprint, agentVersion = "1.0", installedAdapters = new[] { new { code = "accountingsuite", version = "1" } }
+        };
+
+        var key = Key();
+        await Expect(Mutate(owner, path + registrations, new { publicKeyFingerprint = key, agentVersion = "1.0",
+            serviceRoot = "http://localhost/unused-test/odata/standard.odata" }), HttpStatusCode.BadRequest);
+        await Expect(Mutate(starterOwner, starterPath + registrations, Registration(key)), HttpStatusCode.NotFound);
+        using var registered = await Mutate(owner, path + registrations, Registration(key));
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+        using var entry = JsonDocument.Parse(await registered.Content.ReadAsStringAsync());
+        var id = entry.RootElement.GetProperty("id").GetGuid();
+        Assert.Equal("Pending Agent Approval", entry.RootElement.GetProperty("status").GetString());
+
+        await Expect(Mutate(owner, siblingPath + registrations, Registration(Key())), HttpStatusCode.Conflict);
+        await Expect(Mutate(otherOwner, otherPath + registrations, Registration(key)), HttpStatusCode.Conflict);
+        await Expect(Mutate(otherOwner, path + registrations + $"/{id}/revoke"), HttpStatusCode.NotFound);
+        await Expect(Mutate(owner, siblingPath + registrations + $"/{id}/revoke"), HttpStatusCode.NotFound);
+        Assert.Empty((await Json(owner, siblingPath + registrations)).GetProperty("items").EnumerateArray());
+        await Expect(Mutate(otherOwner, otherPath + registrations, Registration(Key())), HttpStatusCode.Created);
+
+        await Expect(Mutate(owner, path + registrations + $"/{id}/revoke"), HttpStatusCode.OK);
+        await Expect(Mutate(owner, siblingPath + registrations, Registration(Key())), HttpStatusCode.Created);
+    }
+
+    [PostgresFact]
     public async Task AccountingSuiteProductionReadsRequireTenantCompanyAndRoleAccess()
     {
         using var setup = await BillingBuyer();

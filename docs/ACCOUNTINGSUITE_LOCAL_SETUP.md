@@ -2,6 +2,15 @@
 
 Start with the AccountingSuite installation on Windows. A local directory identifies the infobase in the installed accounting software. The OData service root is a separate URL and comes from the web publication of that infobase. Check **About** or the installation information for the AccountingSuite or 1C version and edition. Use a test copy of the intended infobase for write validation.
 
+## Connect from the eFiscal marketplace
+
+1. In EMBM eFiscal, select the company in **Company File**. Open **Integrations → Integration Marketplace → AccountingSuite / 1C** and check your plan eligibility. The listing shows purchase and connection availability for your subscriber account.
+2. Ask the AccountingSuite administrator to confirm the intended infobase and publish its test copy through 1C. Keep it on Windows loopback or an approved private network. Use HTTPS away from loopback. Create a dedicated service account with only the permissions needed for the operations being tested. Run the metadata check below from the Windows host and enter its credentials in the local prompt.
+3. Once live setup is available, the eFiscal Account Owner registers the approved Windows bridge. Select the database discovered and authorized through that bridge for the matching Company File. Confirm the branch, customer, product, unit, currency, tax and document references before testing. Enter service credentials locally on the bridge host.
+4. Verify posting and readback for each enabled document type, including line discounts and source links. Verify that AccountingSuite users can view eFiscal-originated copies and are denied editing, unposting and deletion. Activate synchronization after these checks pass.
+
+One AccountingSuite bridge registration can be pending or active per eFiscal subscriber. The pending registration is scoped to a company, and a public-key fingerprint cannot be reused by another active AccountingSuite registration. Revoke the old registration and enroll an available key when replacing it. The current registration API accepts bridge metadata only. It rejects database URLs and credentials and does not establish provider access. Direct purchase and live setup remain unavailable pending approved commercial terms, verified payments, Windows transport and AccountingSuite posting/configuration. [1C REST publication and metadata](https://1c-dn.com/1c_enterprise/rest_interface/)
+
 ## Read the metadata on Windows
 
 1. Identify the existing OData publication for that infobase. If there is none, an AccountingSuite or 1C administrator must confirm OData support and publish the test infobase using the vendor-supported procedure. Keep a local publication on the Windows host or an approved private network.

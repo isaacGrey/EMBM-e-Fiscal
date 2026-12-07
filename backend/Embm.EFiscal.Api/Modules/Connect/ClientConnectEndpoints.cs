@@ -4,6 +4,7 @@ using Embm.EFiscal.Api.Modules.MasterData;
 using Embm.EFiscal.Api.Modules.Documents;
 using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using static Embm.EFiscal.Api.Modules.Connect.ConnectorRules;
 
 namespace Embm.EFiscal.Api.Modules.Connect;
@@ -72,6 +73,9 @@ internal static partial class ClientConnectEndpoints
             return result;
         }
         catch (ConnectorInputError error) { return ApiSupport.Invalid("connection", error.Message); }
+        catch (DbUpdateException error) when (error.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: AccountingSuiteRegistration.SubscriberIndex or AccountingSuiteRegistration.KeyIndex })
+        { return Conflict(AccountingSuiteRegistration.ConflictMessage); }
     };
 
     private static async Task<TenantGrant?> CompanyAccess(EfiscalDbContext db, HttpContext http, Guid subscriber, Guid company, string permission, CancellationToken ct, bool existingRecords = false)
@@ -110,6 +114,13 @@ internal static partial class ClientConnectEndpoints
             availability = v.Connector.Lifecycle == "Retired" ? "Retired" : v.Connector.Disabled ? "Temporarily Unavailable" : v.Connector.Lifecycle ?? v.Availability,
             cfg.Name, cfg.Description, cfg.LogoLabel, cfg.Deployment, cfg.Editions, cfg.Regions, cfg.ApiVersion, cfg.Documentation,
             cfg.Authentication, cfg.Requirements, cfg.Capabilities, cfg.Priority, development = IsMock(v.Adapter),
+            accountingSuiteOffer = v.Connector.Code == AccountingSuiteRegistration.Code ? new
+            {
+                includedInCurrentPlan = AccountingSuiteRegistration.InPlan(plan),
+                maxRegistrationsPerSubscriber = 1,
+                canReviewSubscription = grant.Grants.Contains("Billing.View"),
+                checkoutAvailable = false
+            } : null,
             canConnect = v.Connector.Lifecycle is null && grant.Grants.Contains(Manage) && await runtime.Allows(grant, v, plan, ct) };
     }
 

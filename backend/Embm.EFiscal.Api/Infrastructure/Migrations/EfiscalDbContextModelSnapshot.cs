@@ -1071,6 +1071,14 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.HasIndex("SubscriberId", "CompanyId", "PublicKeyFingerprint")
                         .IsUnique();
 
+                    b.HasIndex(new[] { "PublicKeyFingerprint" }, "UX_AccountingSuiteBridge_ActiveKey")
+                        .IsUnique()
+                        .HasFilter("\"RevokedAt\" IS NULL AND \"InstalledAdapters\" @> '[{\"code\":\"accountingsuite\"}]'::jsonb");
+
+                    b.HasIndex(new[] { "SubscriberId" }, "UX_AccountingSuiteBridge_ActiveSubscriber")
+                        .IsUnique()
+                        .HasFilter("\"RevokedAt\" IS NULL AND \"InstalledAdapters\" @> '[{\"code\":\"accountingsuite\"}]'::jsonb");
+
                     b.ToTable("DesktopAgentRegistrations");
                 });
 

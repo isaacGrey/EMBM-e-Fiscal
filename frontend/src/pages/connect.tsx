@@ -94,10 +94,30 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
       {item.canConnect && !settings.wizard && <Button asChild><Link to={catalogPath + '/' + item.code + '/connect'}>Connect</Link></Button>}
       {!item.canConnect && <p>Connection setup is unavailable for the current company.</p>}
     </Card>
-    {item.code === 'accountingsuite' && <Card className="workspace-card">
-      <h3>AccountingSuite for this company</h3>
-      <p>Create transactions in the eFiscal Company File. Save commits Sales Orders. Save &amp; Send commits Sales Invoices and Credit Memos. Committed records are read-only in eFiscal.</p>
-      <p>Automatic transfer requires a verified Windows bridge, company-specific mappings, and an AccountingSuite edit lock for records received from eFiscal.</p>
+    {item.accountingSuiteOffer && <Card className="workspace-card connect-stack">
+      <h3>Subscription and connection</h3>
+      <dl className="workspace-definitions">
+        <div><dt>Current plan eligibility</dt><dd>{item.accountingSuiteOffer.includedInCurrentPlan ? 'Eligible when released' : 'AccountingSuite is outside your current plan'}</dd></div>
+        <div><dt>Windows bridge registrations</dt><dd>{item.accountingSuiteOffer.maxRegistrationsPerSubscriber} per subscriber account</dd></div>
+        <div><dt>Direct purchase</dt><dd>{item.accountingSuiteOffer.checkoutAvailable ? 'Available' : 'Unavailable while live connection is being verified'}</dd></div>
+      </dl>
+      <p>Use the Windows bridge for your company’s approved AccountingSuite database. Database credentials are entered on that computer.</p>
+      {item.accountingSuiteOffer.canReviewSubscription && <div><Button variant="light" asChild><Link to="/portal/client/subscription">Review subscription</Link></Button></div>}
+      <details>
+        <summary>How to connect AccountingSuite</summary>
+        <h4>Prepare your test database</h4>
+        <ol>
+          <li>Choose the matching Company File in eFiscal.</li>
+          <li>Ask your AccountingSuite administrator to publish OData for a test copy of that company’s database on its Windows host.</li>
+          <li>Use a dedicated test account with read access to the published data. Enter the credentials in the local Windows prompt.</li>
+        </ol>
+        <h4>When live connection is available</h4>
+        <ol>
+          <li>Have the eFiscal Account Owner register the approved Windows bridge.</li>
+          <li>Bind the verified database to the matching Company File and confirm customer, item, unit and tax mappings.</li>
+          <li>Verify test posting, readback and the AccountingSuite edit lock before turning on automatic synchronization.</li>
+        </ol>
+      </details>
     </Card>}
     {item.canConnect && settings.wizard && <CompanyWizard {...settings} connector={item} />}
     <Card className="workspace-card"><h3>Capabilities</h3>{item.capabilities.length ? <ul className="connect-capabilities">

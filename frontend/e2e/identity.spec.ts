@@ -318,6 +318,14 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(navigation.getByRole('link', { name: 'Field Mapping', exact: true })).toHaveCount(0)
     await navigation.locator('summary:visible').filter({ hasText: 'More tools' }).click()
     await expect(navigation.getByRole('link', { name: 'Field Mapping', exact: true })).toBeVisible()
+    await navigation.getByRole('link', { name: 'Integration Marketplace', exact: true }).click()
+    await page.getByLabel('Search integrations').fill('AccountingSuite')
+    await page.getByRole('link', { name: 'View Details for AccountingSuite / 1C' }).click()
+    await expect(page.getByText('1 per subscriber account', { exact: true })).toBeVisible()
+    await expect(page.getByText('Unavailable while live connection is being verified')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Review subscription' })).toHaveAttribute('href', '/portal/client/subscription')
+    await page.getByText('How to connect AccountingSuite', { exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Prepare your test database' })).toBeVisible()
     const workspace = await (await page.request.get('/api/workspace')).json()
     const { subscriberId, companyId } = workspace.active
     const company = '/api/workspace/' + subscriberId + '/companies/' + companyId
