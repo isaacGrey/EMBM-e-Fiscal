@@ -63,9 +63,9 @@ internal static partial class DocumentEndpoints
             "office@example.test", "VAT");
         var buyer = new PartySnapshot("SAMPLE", "Sample customer", null, null, null, "Fictional buyer address", null, null, null, null, null);
         var sample = new FiscalDocument { Type = type, Date = new(2026, 1, 15), DueDate = new(2026, 1, 30), ExchangeRate = 1,
-            Total = 112m, AmountDue = 112m, VatableSales = 100m, Vat = 12m, GrossSales = 100m,
-            Lines = [new FiscalDocumentLine { Position = 1, ItemCode = "SAMPLE", Description = "Sample service", Quantity = 1,
-                UnitCode = "EA", UnitPrice = 100m, Vat = 12m, Total = 112m }],
+            Total = 106.40m, AmountDue = 106.40m, VatableSales = 95m, Vat = 11.40m, GrossSales = 100m, CommercialDiscount = 5m,
+            Lines = [new FiscalDocumentLine { Position = 1, ItemCode = "SAMPLE", Description = "Sample service · 5% commercial line discount", Quantity = 1,
+                UnitCode = "EA", UnitPrice = 100m, Gross = 100m, CommercialDiscount = 5m, VatableSales = 95m, Vat = 11.40m, Total = 106.40m }],
             Snapshot = new FiscalDocumentSnapshot {
                 Parties = Freeze(new DocumentParties(seller, buyer, "HQ", "Sample branch", "Fictional location")),
                 Header = Freeze(new DocumentHeader(null, type == "CreditMemo" ? "Sample adjustment" : null, null, null, null, null, null, null,

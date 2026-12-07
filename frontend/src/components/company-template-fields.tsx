@@ -6,12 +6,12 @@ import { ErrorState } from './ui'
 import type { DocumentType, EmailSample, EmailTemplate, PdfLayout } from '@/lib/company-configuration'
 
 const columns: Record<string, { label: string; example: string }> = {
-  description: { label: 'Description', example: 'Sample item' },
-  quantity: { label: 'Quantity', example: '2' },
-  unitPrice: { label: 'Unit price', example: '₱450.00' },
-  discount: { label: 'Discount', example: '₱0.00' },
-  tax: { label: 'Tax', example: '₱108.00' },
-  amount: { label: 'Amount', example: '₱1,008.00' },
+  description: { label: 'Description', example: 'Sample service · 5% commercial line discount' },
+  quantity: { label: 'Quantity', example: '1' },
+  unitPrice: { label: 'Unit price', example: '₱100.00' },
+  discount: { label: 'Discount', example: '₱5.00' },
+  tax: { label: 'Tax', example: '₱11.40' },
+  amount: { label: 'Amount', example: '₱106.40' },
 }
 
 const emailTextFields = [
@@ -160,7 +160,7 @@ export function LayoutSampleCard({ value, type, base }: { value: PdfLayout; type
         <thead><tr>{value.columns.map(key => <th key={key} scope="col">{columns[key].label}</th>)}</tr></thead>
         <tbody><tr>{value.columns.map(key => <td key={key}>{columns[key].example}</td>)}</tr></tbody>
       </Table>
-      <DisplayDetails layout="split" value={[['Subtotal', '₱900.00'], ['Discount', '₱0.00'], ['Tax', '₱108.00'], ['Total', '₱1,008.00']]} />
+      <DisplayDetails layout="split" value={[['Gross sales', '₱100.00'], ['Commercial discounts', '₱5.00'], ['VATable sales', '₱95.00'], ['Output VAT', '₱11.40'], ['Total', '₱106.40']]} />
       {value.paymentInstructions && <p className="mail-preview-body">{value.paymentInstructions}</p>}
       {value.terms && <p className="mail-preview-body">{value.terms}</p>}
       {value.signatureField && <p>Authorized signature ____________________</p>}
