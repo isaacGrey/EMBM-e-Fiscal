@@ -40,6 +40,30 @@ $invoice = Read-Host 'Enter the test Sales Invoice number'
 .\Get-SalesInvoiceReadback.ps1 -ServiceRoot 'http://localhost/InfoBase33/odata/standard.odata' -InvoiceNumber $invoice -PromptForCredential
 ```
 
+## eFiscal API checkpoint
+
+The authenticated Development API exposes `GET /api/workspace/{subscriber}/companies/{company}/connect/accountingsuite/contract` and `GET /api/workspace/{subscriber}/companies/{company}/connect/accountingsuite/sales-invoices/{id}/preview`. Both require a synthetic company workspace with the field mapping grant. The preview also requires Sales Invoice view permission and an exact subscriber, company and committed synthetic invoice match. The response supplies accounting draft values, unresolved master data references and the link to the original internal structured invoice. It makes no calls to the accounting system or BIR and consumes zero credits.
+
+Version `accountingsuite-sales-invoice-v1` covers PHP, VAT-exclusive lines with a unit conversion factor of one, 12% VAT, and either zero discount or a single commercial line percentage that reproduces the committed amount. Unsupported tax treatment, currency, rounding or discount combinations return `MappingReviewRequired` with the committed fiscal totals and no provider payload. The reference values identify eFiscal master data. An authorized Windows bridge must resolve them to company-specific AccountingSuite records before writing a draft. This includes `Company_Key` for the customer, `BillTo_Key` for its billing address, `Currency_Key`, `ARAccount_Key`, `Terms_Key`, `Location_Key`, line `Product_Key` and `Unit_Key`, and the `Tax_Key` and `Rate_Key` for each tax row.
+
+The local test accepted a synthetic Sales Invoice draft over OData. Independent readback showed quantity 1, a PHP 100.00 unit price, `LineItems[].DiscountType` of `Percent`, `DiscountPercent` of 5, PHP 5.00 discount, PHP 95.00 net sales, PHP 11.40 VAT and PHP 106.40 total. The service derived a header discount percentage from the line. The preview sends the rate on the line. The `Post` call reached the provider and returned HTTP 500 from `BeforeWrite` in `CommonUseACS` with an invalid `FillPropertyValues` argument. The stored invoice remained a draft. Resolve that provider validation, then verify posting and uncertain-write recovery on the same synthetic record before enabling automated transfer.
+
+## Fiscal and accounting field coverage
+
+| Field group | eFiscal fiscal record | AccountingSuite checkpoint |
+| --- | --- | --- |
+| Invoice identity and dates | Issued type and serial, issue date, due date and numbering snapshot. | `Date`, `DueDate` and a stable eFiscal `RefNum` for the accounting document. Read `Number`, `Ref_Key` and `Posted` independently. |
+| Seller and branch | Registered name and address, VAT registration, TIN, branch code and address, RDO and captured authorization references. | The company binding identifies the seller infobase. Verify branch-to-location mapping there. Retain taxpayer fields in the issued fiscal snapshot. |
+| Buyer | Registered name, addresses, TIN and buyer classification as captured at issuance. | `Company_Key` and `BillTo_Key` require scoped customer and address references. |
+| Items and units | Description, item and unit, quantity, committed unit price and gross. | `LineItems`, `QtyUnits`, `QtyUM`, `PriceUnits` and `Subtotal`. Only factor-one units are covered. |
+| Tax and discount | Separate VATable, exempt, zero-rated and non-VAT bases, VAT, commercial and statutory discounts, and income and VAT withholding. | VAT-exclusive 12% and one commercial line percentage verified in a draft. Other bases, VAT-inclusive values, statutory discounts and withholding require separate provider verification. |
+| Totals | Gross, discounts, sales by VAT classification, separate VAT and withholding, invoice total and amount due. | Draft readback verified net, VAT and total. Reference tax rows require scoped tax and rate bindings. |
+| Credit Memo | Separate committed correction with original invoice references and preserved amounts. | Verify the provider's document type, original-invoice binding, signs and posting before enabling an AccountingSuite mapping. |
+| Sales Order | Supporting document with Save, zero credits and no electronic invoice delivery or BIR reporting. | Validate the accounting Sales Order mapping and readback separately. |
+| Delivery, authorization and reporting | Buyer delivery, applicable permit evidence, immutable correction history and authorized reporting preparation are separate from accounting synchronization. | Preserve the eFiscal structured record as the source of fiscal evidence. The accounting draft API performs no fiscal issuance or BIR transmission. |
+
+The crosswalk uses the invoice particulars in [RR No. 7-2024, Section 6(B)](https://bir-cdn.bir.gov.ph/BIR/pdf/RR%20No.%207-%202024.pdf#page=12), the structured issuance and correction guidance in [RMC No. 98-2026](https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%2098-2026%20Digest.pdf) and the separate presentation of creditable withholding tax described in the [BIR summary of RR No. 6-2026](https://bir-cdn.bir.gov.ph/BIR/pdf/PR114OCT1026.pdf). The field crosswalk is an internal review aid. Official schema validation, applicability by taxpayer and branch, and authorization remain separate acceptance checks.
+
 ## Multi-company and multi-user setup
 
 | Layer | Current behavior and setup |

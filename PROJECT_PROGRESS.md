@@ -364,3 +364,11 @@ TypeScript and Vite passed. Four desktop and mobile Playwright cases passed, alo
 ## AccountingSuite Sales Invoice metadata verified
 
 The user-supplied InfoBase33 metadata declares a Sales Invoice resource, per-line discount percentage, amount and type, and a Sales Invoice Post operation. Recorded the observed mapping and added a read-only invoice check for the Windows host. The check exports only the selected invoice's posted status and financial fields. PowerShell 7 fixture tests passed for standard and legacy OData collection responses, duplicate invoice handling, and redirect refusal. Live creation, posting, percentage scale, reference lookup, and company-scoped access remain to be verified in an authorized test infobase.
+
+## AccountingSuite draft API and local posting checkpoint
+
+Added a Development-only company contract and committed Sales Invoice preview for the AccountingSuite draft format. The preview protects committed tax and discount amounts, identifies unresolved accounting master references and links to the existing structured fiscal record. The [AccountingSuite setup guide](docs/ACCOUNTINGSUITE_LOCAL_SETUP.md#fiscal-and-accounting-field-coverage) records the regulatory field crosswalk and the unverified credit memo, order and additional tax mappings.
+
+An authenticated local test created a synthetic Sales Invoice over OData and re-read the 5% line discount, PHP 5.00 discount, PHP 11.40 VAT and PHP 106.40 total. The provider's Post operation failed in `CommonUseACS` before writing. Readback confirmed the record remained unposted. The next live checkpoint is to resolve that provider error, verify posting and uncertain-write recovery, and use the authorized Windows transport before enabling automated synchronization.
+
+Nine targeted tests passed, including an authenticated PostgreSQL preview, a cross-tenant denial and unchanged credit balance. Playwright in Edge verified both OpenAPI routes and their unauthenticated responses.
