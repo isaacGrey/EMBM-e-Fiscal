@@ -106,7 +106,7 @@ export function DocumentViewer({ base, type, id, options }: { base: string; type
   return <div className="doc-stack">
     <Card className="workspace-card doc-panel">
       <div className="doc-toolbar"><div><h2>{doc.number}</h2><p>{documentLabels[type]}</p></div>
-        <div className="doc-actions"><Badge tone="success">Committed — Permanent Record</Badge>
+        <div className="doc-actions"><Badge tone="success">Committed · Read-only</Badge>
           {doc.developmentFixture && <Badge tone="warning">Development fixture</Badge>}</div></div>
       <dl className="workspace-definitions">
         {details.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}

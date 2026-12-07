@@ -372,3 +372,9 @@ Added a Development-only company contract and committed Sales Invoice preview fo
 An authenticated local test created a synthetic Sales Invoice over OData and re-read the 5% line discount, PHP 5.00 discount, PHP 11.40 VAT and PHP 106.40 total. The provider's Post operation failed in `CommonUseACS` before writing. Readback confirmed the record remained unposted. The next live checkpoint is to resolve that provider error, verify posting and uncertain-write recovery, and use the authorized Windows transport before enabling automated synchronization.
 
 Nine targeted tests passed, including an authenticated PostgreSQL preview, a cross-tenant denial and unchanged credit balance. Playwright in Edge verified both OpenAPI routes and their unauthenticated responses.
+
+## AccountingSuite outbound document ownership
+
+The Development handoff exposes committed eFiscal Sales Orders, Sales Invoices and Credit Memos alongside their original accounting jobs, including source document and line allocations and Credit Memo reversal direction. The committed document viewer marks records read-only. AccountingSuite transfer remains gated on verified provider mappings, posting, Windows bridge transport and destination-side restrictions against editing, unposting and deletion.
+
+Nine targeted PostgreSQL and API tests passed. The Edge workflow verified that a saved order, its issued invoice and the linked Credit Memo open read-only, with the expected credit consumption and the original invoice delivery.

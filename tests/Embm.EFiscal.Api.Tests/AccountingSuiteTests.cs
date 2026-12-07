@@ -123,4 +123,57 @@ public sealed partial class IdentityTenantTests
         await Expect(outsider.GetAsync($"/api/workspace/{otherSubscriber}/companies/{otherCompany}/connect/accountingsuite/sales-invoices/{id}/preview"),
             HttpStatusCode.NotFound);
     }
+
+    [PostgresFact]
+    public async Task AccountingSuiteHandoffPreservesTheReadOnlyOrderInvoiceAndCreditMemoChain()
+    {
+        using var owner = await BillingBuyer();
+        var company = await PaidCompany(owner, "ACCTCHAIN");
+        var basePath = ConnectPath(company) + "/accountingsuite/documents/";
+        var startingCredits = await Balance(owner, company.Subscriber);
+
+        async Task<JsonElement> CommitAndReadHandoff(string type, DocumentInput form)
+        {
+            var quote = await DocPreview(owner, company, type, form);
+            var record = await CommitDocument(owner, company, type, form, quote);
+            var id = record.GetProperty("id").GetGuid();
+            var path = basePath + $"{type}/{id}/handoff";
+            var handoff = await Json(owner, path);
+            Assert.Equal(id.ToString("N"), handoff.GetProperty("sourceReference").GetString());
+            Assert.Equal(record.GetProperty("number").GetString(), handoff.GetProperty("number").GetString());
+            Assert.Equal(DocumentRules.Action(type), handoff.GetProperty("action").GetString());
+            Assert.True(handoff.GetProperty("sourceReadOnly").GetBoolean());
+            Assert.False(handoff.GetProperty("transferAvailable").GetBoolean());
+            Assert.Equal("VerificationRequired", handoff.GetProperty("destinationEditLock").GetString());
+            Assert.NotEqual(Guid.Empty, handoff.GetProperty("accountingOperationId").GetGuid());
+            Assert.Equal(handoff.GetRawText(), (await Json(owner, path)).GetRawText());
+            await Expect(Mutate(owner, company.Path + $"/{type}/{id}", form, HttpMethod.Put), HttpStatusCode.NotFound);
+            return handoff;
+        }
+
+        var order = await CommitAndReadHandoff("SalesOrder", Input(company, "SalesOrder"));
+        var orderId = Guid.ParseExact(order.GetProperty("sourceReference").GetString()!, "N");
+        var orderLine = order.GetProperty("lineReferences")[0].GetProperty("id").GetGuid();
+        Assert.Equal(JsonValueKind.Null, order.GetProperty("fiscalEvidencePath").ValueKind);
+        Assert.Equal(startingCredits, await Balance(owner, company.Subscriber));
+
+        var sourceLine = new DocumentLineInput(company.Item, company.Unit, "1", null, null, null, null, SourceLineId: orderLine);
+        var invoiceForm = Input(company, "SalesInvoice") with { SourceDocumentId = orderId, Lines = [sourceLine] };
+        var invoice = await CommitAndReadHandoff("SalesInvoice", invoiceForm);
+        var invoiceId = Guid.ParseExact(invoice.GetProperty("sourceReference").GetString()!, "N");
+        var invoiceLine = invoice.GetProperty("lineReferences")[0].GetProperty("id").GetGuid();
+        Assert.Equal(orderId, invoice.GetProperty("relationship").GetProperty("sourceDocumentId").GetGuid());
+        Assert.Equal(orderLine, invoice.GetProperty("relationship").GetProperty("sourceLines")[0].GetProperty("sourceLineId").GetGuid());
+        Assert.Equal(112m, invoice.GetProperty("fields").GetProperty("header").GetProperty("total").GetDecimal());
+        Assert.Equal(startingCredits - 1, await Balance(owner, company.Subscriber));
+
+        var memoForm = Input(company, "CreditMemo") with { CustomerId = null, SourceDocumentId = invoiceId,
+            AdjustmentKind = "Return", AdjustmentReason = "Synthetic return", Lines = [sourceLine with { SourceLineId = invoiceLine }] };
+        var memo = await CommitAndReadHandoff("CreditMemo", memoForm);
+        Assert.Equal("Reversal", memo.GetProperty("financialDirection").GetString());
+        Assert.Equal(invoiceId, memo.GetProperty("relationship").GetProperty("sourceDocumentId").GetGuid());
+        Assert.Equal(invoiceLine, memo.GetProperty("relationship").GetProperty("sourceLines")[0].GetProperty("sourceLineId").GetGuid());
+        Assert.Equal(startingCredits - 2, await Balance(owner, company.Subscriber));
+        await Expect(owner.GetAsync(basePath + $"CreditMemo/{orderId}/handoff"), HttpStatusCode.NotFound);
+    }
 }

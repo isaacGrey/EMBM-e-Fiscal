@@ -96,8 +96,8 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
     </Card>
     {item.code === 'accountingsuite' && <Card className="workspace-card">
       <h3>AccountingSuite for this company</h3>
-      <p>Select the eFiscal Company File in the sidebar. Each company uses its own approved AccountingSuite infobase binding and Sales Invoice mapping.</p>
-      <p>Setup starts by checking the OData metadata on the Windows computer that hosts the infobase. It must confirm the sales invoice and line discount fields before invoice writes can be tested.</p>
+      <p>Create transactions in the eFiscal Company File. Save commits Sales Orders. Save &amp; Send commits Sales Invoices and Credit Memos. Committed records are read-only in eFiscal.</p>
+      <p>Automatic transfer requires a verified Windows bridge, company-specific mappings, and an AccountingSuite edit lock for records received from eFiscal.</p>
     </Card>}
     {item.canConnect && settings.wizard && <CompanyWizard {...settings} connector={item} />}
     <Card className="workspace-card"><h3>Capabilities</h3>{item.capabilities.length ? <ul className="connect-capabilities">

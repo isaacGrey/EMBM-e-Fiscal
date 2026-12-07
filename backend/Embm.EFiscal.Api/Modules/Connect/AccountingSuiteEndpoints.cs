@@ -14,18 +14,22 @@ internal static partial class ClientConnectEndpoints
         var accountingSuite = group.MapGroup("/accountingsuite");
         accountingSuite.MapGet("/contract", AccountingSuiteContract).AddEndpointFilter(Access(Mapping));
         accountingSuite.MapGet("/sales-invoices/{id:guid}/preview", PreviewAccountingSuiteInvoice).AddEndpointFilter(Access(Mapping));
+        accountingSuite.MapGet("/documents/{type}/{id:guid}/handoff", AccountingSuiteHandoff).AddEndpointFilter(Access(Manage));
     }
 
     private static IResult AccountingSuiteContract(HttpContext http) => MockAccess(http)
         ? Results.Ok(new
         {
             version = AccountingSuiteInvoice.Version,
+            handoffVersion = "accountingsuite-outbound-v1",
+            sourceSystem = "EMBM eFiscal",
             transport = "WindowsBridgeRequired",
+            destinationEditLock = "VerificationRequired",
             modules = new[]
             {
-                new { documentType = "SalesInvoice", accounting = "DraftReadbackVerified", fiscalEvidence = "InternalStructuredInvoice" },
-                new { documentType = "CreditMemo", accounting = "ProviderMappingRequired", fiscalEvidence = "InternalStructuredInvoice" },
-                new { documentType = "SalesOrder", accounting = "ProviderMappingRequired", fiscalEvidence = "NotApplicable" }
+                new { documentType = "SalesInvoice", action = DocumentRules.Action("SalesInvoice"), accounting = "DraftReadbackVerified", fiscalEvidence = "InternalStructuredInvoice" },
+                new { documentType = "CreditMemo", action = DocumentRules.Action("CreditMemo"), accounting = "ProviderMappingRequired", fiscalEvidence = "InternalStructuredInvoice" },
+                new { documentType = "SalesOrder", action = DocumentRules.Action("SalesOrder"), accounting = "ProviderMappingRequired", fiscalEvidence = "NotApplicable" }
             },
             posting = "ProviderRejectedInSandbox",
             regulatoryValidation = "NotPerformed"
@@ -53,6 +57,52 @@ internal static partial class ClientConnectEndpoints
             providerValues = draft,
             fiscalTotals = DocumentDtos.Totals(invoice),
             fiscalEvidencePath = $"/api/workspace/{subscriber}/companies/{company}/documents/{type}/{id}/structured"
+        });
+    }
+
+    private static async Task<IResult> AccountingSuiteHandoff(Guid subscriber, Guid company, string type, Guid id,
+        HttpContext http, EfiscalDbContext db, CancellationToken ct)
+    {
+        if (!MockAccess(http) || !DocumentRules.Types.Contains(type) ||
+            await DocumentEndpoints.Access(subscriber, company, DocumentRules.Permission(type, false), http, db, ct) is null)
+            return TenantAccess.Missing();
+
+        var document = await db.FiscalDocuments.AsNoTracking().Include(x => x.Snapshot).Include(x => x.Lines).SingleOrDefaultAsync(x =>
+            x.SubscriberId == subscriber && x.CompanyId == company && x.Id == id && x.Type == type && x.DevelopmentFixture, ct);
+        if (document is null) return TenantAccess.Missing();
+
+        var operation = await db.DocumentOutboxMessages.AsNoTracking().Where(x => x.SubscriberId == subscriber &&
+            x.CompanyId == company && x.DocumentId == id && x.Kind == "Accounting" && x.Operation == "initial")
+            .Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
+        if (operation is null) return TenantAccess.Missing();
+
+        var lineIds = document.Lines.Select(line => line.Id).ToArray();
+        var sourceLines = await db.DocumentAllocations.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company && lineIds.Contains(x.LineId))
+            .OrderBy(x => x.LineId).Select(x => new { x.LineId, x.SourceLineId, x.ExternalLineKey, x.Kind,
+                x.Quantity, x.Amount }).ToArrayAsync(ct);
+        var header = DocumentRules.Read<DocumentHeader>(document.Snapshot.Header);
+        var fields = FieldMapper.Document(document, document.SourceDocumentId?.ToString("N"));
+
+        http.Response.Headers.CacheControl = "private, no-store";
+        return Results.Ok(new
+        {
+            version = "accountingsuite-outbound-v1",
+            sourceSystem = "EMBM eFiscal",
+            sourceReference = id.ToString("N"),
+            accountingOperationId = operation.Value,
+            document.Type, document.Number, document.BranchId, document.CommittedAt,
+            action = DocumentRules.Action(type),
+            sourceReadOnly = true,
+            destinationEditLock = "VerificationRequired",
+            transferAvailable = false,
+            financialDirection = type == "CreditMemo" ? "Reversal" : "Original",
+            relationship = new { document.SourceDocumentId, document.HistoricalInvoiceReferenceId, document.ExternalOrderKey,
+                header.SourceNumber, header.AdjustmentKind, header.AdjustmentReason, sourceLines },
+            dates = new { document.Date, document.DueDate, header.RequestedDeliveryDate },
+            header.PurchaseOrderReference, header.ExternalReference, header.WarehouseReference,
+            lineReferences = document.Lines.OrderBy(line => line.Position).Select(line => new { line.Position, line.Id }),
+            fields,
+            fiscalEvidencePath = DocumentRules.SalesOrder(type) ? null : $"/api/workspace/{subscriber}/companies/{company}/documents/{type}/{id}/structured"
         });
     }
 }

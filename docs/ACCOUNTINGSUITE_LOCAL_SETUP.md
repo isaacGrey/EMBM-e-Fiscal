@@ -48,6 +48,14 @@ Version `accountingsuite-sales-invoice-v1` covers PHP, VAT-exclusive lines with 
 
 The local test accepted a synthetic Sales Invoice draft over OData. Independent readback showed quantity 1, a PHP 100.00 unit price, `LineItems[].DiscountType` of `Percent`, `DiscountPercent` of 5, PHP 5.00 discount, PHP 95.00 net sales, PHP 11.40 VAT and PHP 106.40 total. The service derived a header discount percentage from the line. The preview sends the rate on the line. The `Post` call reached the provider and returned HTTP 500 from `BeforeWrite` in `CommonUseACS` with an invalid `FillPropertyValues` argument. The stored invoice remained a draft. Resolve that provider validation, then verify posting and uncertain-write recovery on the same synthetic record before enabling automated transfer.
 
+## Outbound workflow and editing
+
+eFiscal owns the Sales Order, Sales Invoice and Credit Memo. Saving a Sales Order or using Save & Send on a Sales Invoice or Credit Memo commits the permanent eFiscal record and its accounting job together. The Sales Order uses zero credits. After commitment the record opens read-only. An invoice can produce a separate linked Credit Memo, and a saved order can supply a linked Sales Invoice.
+
+`GET /api/workspace/{subscriber}/companies/{company}/connect/accountingsuite/documents/{type}/{id}/handoff` reads one committed synthetic document and its original accounting job. It requires Development, the Integration Manage grant and the document-type view grant. The packet carries the stable eFiscal reference and job ID, committed outbound fields, source document and line links, and the Credit Memo reversal direction. Sales Invoice and Credit Memo packets link to the internal structured record. Sales Order packets contain no reporting link. The handoff neither claims nor changes the job.
+
+The AccountingSuite adapter must create a linked copy once, read it back before retrying any uncertain write, and preserve eFiscal as the source of the financial fields. Confirm the destination policy with ordinary AccountingSuite users and the integration identity. Users must be able to view eFiscal-originated records and be denied update, unpost and delete operations through both the AccountingSuite client and APIs. Native AccountingSuite records retain their existing role rules. The handoff currently reports `transferAvailable: false` and `destinationEditLock: VerificationRequired`. 1C supports record-specific access restrictions through roles, which need configuration and acceptance tests in the published infobase. [1C record-level access restrictions](https://kb.1ci.com/1C_Enterprise_Platform/FAQ/Development/Standards/Record-_and_field-level_access_restrictions/)
+
 ## Fiscal and accounting field coverage
 
 | Field group | eFiscal fiscal record | AccountingSuite checkpoint |
