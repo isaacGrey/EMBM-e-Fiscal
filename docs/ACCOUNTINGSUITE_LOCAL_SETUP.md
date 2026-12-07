@@ -23,6 +23,23 @@ Next, create and post one synthetic Sales Invoice using a single commercial line
 
 Use OData if it supports the full verified workflow. If the service can expose records but cannot create, post or preserve the line discount, use an approved AccountingSuite/1C adapter for the missing operations. A Windows bridge must use a registered company binding and outbound-only communication with eFiscal before a Cloud workflow can use the local endpoint. The current product has bridge registration and revocation records. An authenticated Windows transport and a live AccountingSuite adapter still require implementation and verification.
 
+## Sales Invoice metadata observed in InfoBase33
+
+| Purpose | Confirmed metadata |
+| --- | --- |
+| Invoice and posting state | `Document_SalesInvoice`, keyed by `Ref_Key`, with `Posted`, `VATTotal` and `DocumentTotal`. |
+| Invoice lines | `LineItems` on the header and `Document_SalesInvoice_LineItems` keyed by `Ref_Key` and `LineNumber`. |
+| Item discount | `LineItems[].DiscountPercent`, `DiscountType`, and `Discount`. The header has its own `DiscountPercent` and `DiscountLineItems` fields. Map an eFiscal line rate to the line property. Confirm the percent unit, type value and required header flags from a test invoice. |
+| Accounting references | Header `Company_Key`, `BillTo_Key` and `Currency_Key`, and line `Product_Key` and `Unit_Key`. Confirm their lookup rules, required defaults, and company ownership in the test infobase. |
+| Posting | `Post` is declared for `StandardODATA.Document_SalesInvoice` with `PostingModeOperational`. Confirm the request binding and write permissions in the test infobase. |
+
+From a test copy of the infobase, use the [readback script](../desktop-agents/accountingsuite/Get-SalesInvoiceReadback.ps1) for a known posted Sales Invoice with a 5% line discount. It looks up a single invoice and reads only its line amounts and status. The report omits identifiers and customer or product information. This verifies readback semantics on the actual install. An authorized create-through-OData and post-through-OData test remains a separate step. Confirm a stable writable eFiscal reference before enabling synchronization or retries.
+
+```powershell
+$invoice = Read-Host 'Enter the test Sales Invoice number'
+.\Get-SalesInvoiceReadback.ps1 -ServiceRoot 'http://localhost/InfoBase33/odata/standard.odata' -InvoiceNumber $invoice -PromptForCredential
+```
+
 ## Multi-company and multi-user setup
 
 | Layer | Current behavior and setup |
