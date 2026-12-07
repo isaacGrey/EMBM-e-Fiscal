@@ -87,3 +87,10 @@ Treat OData as the first candidate. Verify the exact edition and service metadat
 The outbound mapper offers an opt-in protected `Line.discountRate` in percentage points. It uses the pinned rate when one commercial percentage rule was applied at line scope and the rate reproduces the committed amount at the document precision. No discount maps to zero. A discounted line without a faithful single percentage requires review when that mapping is enabled. The committed currency discount remains independently protected. Existing mapping defaults omit the new field. This is a canonical mapping field. The AccountingSuite property name, rate scale, posting, and readback are pending verification.
 
 [Local infobase assessment and company setup](ACCOUNTINGSUITE_LOCAL_SETUP.md) documents how to collect OData metadata on Windows and verify an infobase binding before enabling an adapter.
+
+
+## Platform monitoring and company reporting
+
+The vendor monitoring projection reads commercial, company, credit and security metadata directly from the platform database. Company integration configuration remains on customer-authorized routes. Connector definition and accreditation tools remain platform capabilities. The vendor identity directory manages fictional platform personnel and regulator accounts.
+
+The Development regulator uses a distinct cookie identity kind and accepts one explicit company and taxpayer per assignment, with optional branch and RDO limits. Searches intersect the authorization with the selected dates and permitted evidence category. Documents must be committed fictional Sales Invoices or Credit Memos. Vendor grant mutations and regulator reads have separate audit records. `CompanyReportingSettings` pins an approved simulator version or chooses preparation alone. Existing companies without an explicit preference retain their previously available development simulation behavior. A retired version cannot queue new simulator work.

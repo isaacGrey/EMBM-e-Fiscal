@@ -20,7 +20,7 @@ export function Features() {
 export function Integrations() {
   return <main id="main-content">
     <PageIntro label="CONNECT YOUR EXISTING SOFTWARE" title="Integration catalog">
-      EMBM eFiscal complements the accounting software you use today. Each connector shows its current development status.
+      EMBM EFiscal complements the accounting software you use today. Each connector shows its current development status.
     </PageIntro>
     <section className="section"><div className="container">
       <SectionIntro label="ACCOUNTING SOFTWARE" title="External accounting systems" text="Connect electronic invoice data to the accounting records your business already maintains." />
@@ -53,7 +53,7 @@ export function HowItWorks() {
 
 export function Faq() {
   return <main id="main-content">
-    <PageIntro label="FREQUENTLY ASKED QUESTIONS" title="Questions about EMBM eFiscal">
+    <PageIntro label="FREQUENTLY ASKED QUESTIONS" title="Questions about EMBM EFiscal">
       Find answers about invoice records, Save &amp; Send Credits, integrations, and BIR reporting readiness.
     </PageIntro>
     <section className="section"><div className="container reading-width">
@@ -73,7 +73,7 @@ const resources = [
 export function Resources() {
   return <main id="main-content">
     <PageIntro label="RESOURCES" title="e-Invoicing resources">
-      Use these guides to evaluate EMBM eFiscal and try the development preview.
+      Use these guides to evaluate EMBM EFiscal and try the development preview.
     </PageIntro>
     <section className="section"><div className="container">
       <div className="resource-grid">{resources.map(({ icon: Icon, title, text, path, action }) => <Card className="resource-card" key={path}>
@@ -92,7 +92,7 @@ export function Contact() {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
     const details = String(fields.get('details') ?? '').trim()
-    setRequest(details ? 'EMBM eFiscal support — ' + fields.get('topic') + '\n\n' + details : '')
+    setRequest(details ? 'EMBM EFiscal support — ' + fields.get('topic') + '\n\n' + details : '')
     setCopyStatus(details ? 'Support request prepared.' : 'Enter a short description.')
   }
 

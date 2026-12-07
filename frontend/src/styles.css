@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 @theme {
-  --color-navy: #0a172b;
-  --color-electric: #3f5ef7;
-  --color-jade: #13a89e;
-  --color-porcelain: #f5f7fb;
+  --color-navy: #182b46;
+  --color-electric: #235db3;
+  --color-jade: #268155;
+  --color-porcelain: #f5f7fa;
   --color-ink: #14243b;
   --color-secondary: #64748b;
   --color-line: #e2e8f0;
@@ -21,11 +21,14 @@
   font-optical-sizing: auto;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --action: #3654e8;
+  --action: #2458a5;
+  --action-hover: #194784;
+  --action-surface: #eaf1fc;
+  --danger-ink: #a92939;
   --focus: #4786e9;
   --muted-dark: #b1c0d5;
   --dark-border: #ffffff20;
-  --radius: 14px;
+  --radius: 8px;
 }
 
 body { margin: 0; min-width: 320px; }
@@ -42,7 +45,7 @@ button, select, summary { cursor: pointer; }
 .money, .workspace-metrics strong, .estimator dd { font-variant-numeric: tabular-nums; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 42px; padding: 0 16px; border: 1px solid transparent; border-radius: 8px; font-size: 14px; font-weight: 650; line-height: 1.2; white-space: nowrap; text-decoration: none; }
 .button-primary { background: var(--action); color: white; }
-.button-primary:hover:not(:disabled) { background: #2e48ca; }
+.button-primary:hover:not(:disabled) { background: var(--action-hover); }
 .button-secondary { color: white; border-color: #8698b362; background: #ffffff08; }
 .button-secondary:hover { background: #ffffff18; }
 .button-ghost { color: inherit; }
@@ -92,7 +95,6 @@ th, td { white-space: nowrap; }
 .header-actions { gap: 7px; }
 .menu-toggle, .mobile-nav { display: none; }
 .hero { color: white; position: relative; isolation: isolate; overflow: hidden; }
-.hero::before { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse at 79% 54%, #1b3154 0%, transparent 64%); }
 .hero-grid { display: grid; grid-template-columns: .88fr 1.12fr; gap: clamp(24px, 4vw, 60px); align-items: center; padding-block: 64px 67px; }
 .hero-kicker { display: inline-flex; align-items: center; gap: 8px; font-size: 10px; font-weight: 750; letter-spacing: .14em; color: #b7cbf1; background: #c3d9ff0c; border: 1px solid #abc9ff32; border-radius: 99px; padding: 7px 11px; }
 .hero-kicker i { width: 7px; height: 7px; border-radius: 50%; background: #43cfbc; }
@@ -315,3 +317,25 @@ th, td { white-space: nowrap; }
 }
 
 .estimator-placeholder { min-height: 315px; display: grid; place-items: center; }
+
+.brand-name { display: grid; line-height: 1.15; font-size: 15px; letter-spacing: -.015em; }
+.brand-name small { margin-top: 3px; font-family: var(--font-sans); font-size: 10px; font-weight: 550; letter-spacing: 0; }
+.public-header { color: var(--color-ink); background: white; border-color: var(--color-line); }
+.public-header :is(.desktop-nav, .mobile-nav) a { color: var(--color-ink); }
+.public-header :is(.desktop-nav, .mobile-nav) a:hover { color: var(--action); }
+.hero { color: var(--color-ink); background: white; }
+.hero .workspace { box-shadow: none; }
+.hero h1 { font-size: clamp(32px, 3.4vw, 48px); }
+.hero h1 em, .hero-note svg { color: var(--action); }
+.hero-copy > p, .hero-note { color: var(--color-secondary); }
+.hero-kicker { padding: 0; color: var(--action); background: transparent; border: 0; letter-spacing: .06em; }
+.hero-kicker i { display: none; }
+.hero .button-secondary { color: var(--color-ink); background: white; border-color: var(--color-line); }
+.hero .button-secondary:hover { background: var(--color-porcelain); }
+.benefit-bar { color: var(--color-ink); background: var(--color-porcelain); border-color: var(--color-line); }
+.benefit-inner span + span { border-color: var(--color-line); }
+.benefit-inner svg { color: var(--action); }
+
+.vendor-navigation { display: flex; flex-wrap: wrap; gap: 4px; padding-block: 8px; border-block: 1px solid var(--color-line); }
+.vendor-navigation a { padding: 7px 10px; border-radius: 5px; font-size: 13px; font-weight: 600; color: var(--color-ink); }
+.vendor-navigation a:hover, .vendor-navigation a[aria-current="page"] { color: var(--action); background: var(--action-surface); }

@@ -1,3 +1,4 @@
+import { VendorBirAccess, VendorDirectory, VendorOverview } from './vendor-monitoring'
 import { VendorBirConnector } from './vendor-bir-connector'
 import { VendorTaxpayerReview } from './vendor-taxpayer-review'
 import { VendorAccess } from './vendor-access'
@@ -8,7 +9,7 @@ import { VendorRegulatorySchemas } from './vendor-regulatory-schemas'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, LockKeyhole } from 'lucide-react'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Brand } from '@/components/brand'
 import { PasswordInput } from '@/components/password-input'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState } from '@/components/ui'
@@ -16,7 +17,7 @@ import { api, errorMessage, sessionQuery } from '@/lib/account-api'
 
 export function AccountShell({ title, description, children, wide }: { title: string; description: string; children: ReactNode; wide?: boolean }) {
   return <main className="access-page" id="main-content"><div className={wide ? 'access-wrap vendor-billing-wrap' : 'access-wrap sign-in-wrap'}>
-    <Brand /><Link className="back-link" to="/"><ArrowLeft size={16} /> Back to EMBM eFiscal</Link>
+    <Brand /><Link className="back-link" to="/"><ArrowLeft size={16} /> Back to EMBM EFiscal</Link>
     <Card className="sign-in-card"><span className="icon-tile"><LockKeyhole size={22} /></span><h1>{title}</h1><p>{description}</p>{children}</Card>
   </div></main>
 }
@@ -60,7 +61,7 @@ export function IdentitySignIn({ kind }: { kind: 'client' | 'vendor' }) {
     })
   }
   return <AccountShell title={vendor ? 'Vendor Super Admin Portal' : 'Client Business Portal'}
-    description={vendor ? 'For authorized administrators. Production access requires multi-factor authentication.' : 'Sign in to your EMBM eFiscal account.'}>
+    description={vendor ? 'For authorized administrators. Production access requires multi-factor authentication.' : 'Sign in to your EMBM EFiscal account.'}>
     <form onSubmit={submit}><fieldset disabled={action.busy}>
       <Field id="sign-in-email" label={vendor ? 'Administrator email' : 'Email address'}><Input id="sign-in-email" name="email" type="email" maxLength={254} autoComplete="username" required /></Field>
       <Field id="sign-in-password" label="Password"><PasswordInput id="sign-in-password" name="password" nameForToggle="password" autoComplete="current-password" maxLength={128} required /></Field>
@@ -177,7 +178,8 @@ export function Invitation() {
 
 export function VendorWorkspace() {
   const path = useLocation().pathname
-  const access = path === '/portal/vendor/access'
+  const section = path.slice('/portal/vendor'.length).split('/')[1] || ''
+  const access = section === 'access'
   const builder = path.startsWith('/portal/vendor/connectors')
   const birConnector = path === '/portal/vendor/bir-connector'
   const taxpayerReview = path === '/portal/vendor/taxpayer-review'
@@ -198,8 +200,19 @@ export function VendorWorkspace() {
           queryClient.setQueryData(sessionQuery.queryKey, null)
           navigate('/vendor/sign-in', { replace: true })
         })}>Sign Out</Button>
-        <nav aria-label="Vendor workspaces" className="connect-actions">
-          <Link className="text-link" to="/portal/vendor">Commercial administration</Link>
+        <nav aria-label="Vendor workspaces" className="vendor-navigation">
+          <NavLink end to="/portal/vendor">Overview</NavLink>
+          <NavLink end to="/portal/vendor/subscribers">Subscribers &amp; Purchasers</NavLink>
+          <NavLink end to="/portal/vendor/companies">Companies</NavLink>
+          <NavLink end to="/portal/vendor/subscriptions">Subscription Monitoring</NavLink>
+          <NavLink end to="/portal/vendor/credits">Credit Usage</NavLink>
+          <NavLink end to="/portal/vendor/bir-access">BIR Access Management</NavLink>
+          <NavLink end to="/portal/vendor/system">System Monitoring</NavLink>
+          <NavLink end to="/portal/vendor/security">Security &amp; Audit</NavLink>
+          <NavLink end to="/portal/vendor/platform">Platform Administration</NavLink>
+        </nav>
+        {(section === 'platform' || access || builder || birConnector || taxpayerReview || accreditation || schemas) &&
+          <nav aria-label="Platform administration tools" className="connect-actions">
           <Link className="text-link" to="/portal/vendor/access">Access management</Link>
           <Link className="text-link" to="/portal/vendor/connectors">Universal API Connector Builder</Link>
           <Link className="text-link" to="/portal/vendor/accreditation">Regulatory Compliance</Link>
@@ -211,8 +224,13 @@ export function VendorWorkspace() {
             <Link className="text-link" to="/portal/vendor/connectors/mapping-templates">Mapping templates</Link>
             <Link className="text-link" to="/portal/vendor/connectors/monitor">Connector monitoring</Link>
           </>}
-        </nav>
-        {access ? <VendorAccess /> : builder ? <VendorConnect /> : birConnector ? <VendorBirConnector /> : taxpayerReview ? <VendorTaxpayerReview /> : accreditation ? <VendorAccreditationWorkspace /> : schemas ? <VendorRegulatorySchemas /> : <VendorBilling />}
+        </nav>}
+        {access ? <VendorAccess /> : builder ? <VendorConnect /> : birConnector ? <VendorBirConnector /> : taxpayerReview ? <VendorTaxpayerReview /> : accreditation ? <VendorAccreditationWorkspace /> : schemas ? <VendorRegulatorySchemas />
+          : section === 'subscriptions' ? <VendorBilling monitoring />
+          : section === 'platform' ? <VendorBilling />
+          : section === 'subscribers' || section === 'companies' || section === 'security' ? <VendorDirectory key={section} type={section} />
+          : section === 'bir-access' ? <VendorBirAccess />
+          : <VendorOverview section={section === 'credits' || section === 'system' ? section : 'overview'} />}
       </div>}
   </AccountShell>
 }

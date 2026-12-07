@@ -1,6 +1,5 @@
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.MasterData;
-using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.EntityFrameworkCore;
 
 namespace Embm.EFiscal.Api.Modules.Identity;
@@ -28,14 +27,11 @@ internal static class VendorAccessEndpoints
         access.MapGet("/users/{id:guid}", Detail);
         access.MapPost("/users/{id:guid}/sessions/{sessionId:guid}/revoke", Revoke);
         access.MapPost("/users/{id:guid}/status", SetStatus);
-        access.MapPut("/users/{id:guid}/memberships/{subscriber:guid}", AssignMembership);
     }
 
-    // The administrative surface is restricted to fictional accounts on the development instance.
     private static IQueryable<User> DemoUsers(EfiscalDbContext db) =>
-        db.Users.Where(x => x.Identity.NormalizedEmail.EndsWith("@EXAMPLE.TEST") &&
-            (x.DevelopmentFixture || db.SubscriberMemberships.Any(m => m.UserId == x.Id &&
-                db.Subscribers.Any(s => s.Id == m.SubscriberId && s.DevelopmentFixture))));
+        db.Users.Where(x => x.DevelopmentFixture && x.Identity.NormalizedEmail.EndsWith("@EXAMPLE.TEST") &&
+            (x.Kind == IdentityKind.Vendor || x.Kind == IdentityKind.Regulator));
 
     private static async Task<IResult> List(string? q, int? page, EfiscalDbContext db, CancellationToken ct)
     {
@@ -70,23 +66,6 @@ internal static class VendorAccessEndpoints
         var sessions = await db.Sessions.AsNoTracking().Where(s => s.UserId == id && s.ExpiresAt > now && s.RevokedAt == null &&
                 db.UserIdentities.Any(x => x.UserId == id && x.SecurityStamp == s.SecurityStamp))
             .OrderByDescending(x => x.CreatedAt).Take(100).Select(x => new { x.Id, x.CreatedAt, x.ExpiresAt }).ToArrayAsync(ct);
-        var memberships = await (from member in db.SubscriberMemberships.AsNoTracking()
-                                 join subscriber in db.Subscribers on member.SubscriberId equals subscriber.Id
-                                 where member.UserId == id && subscriber.DevelopmentFixture
-                                 orderby subscriber.Name, subscriber.Id
-                                 select new
-                                 {
-                                     member.SubscriberId, subscriber.Name, member.RoleId,
-                                     editable = subscriber.Status == CommercialStatus.Active && member.RoleId != Permissions.Owner
-                                 }).ToArrayAsync(ct);
-        var editableSubscribers = memberships.Where(x => x.editable).Select(x => x.SubscriberId).ToArray();
-        var companyChoices = await db.Companies.AsNoTracking().Where(x => editableSubscribers.Contains(x.SubscriberId))
-            .OrderBy(x => x.Code).Select(x => new { x.Id, x.SubscriberId, x.Code, x.RegisteredName }).ToArrayAsync(ct);
-        var roles = Permissions.Roles.Where(x => Permissions.CanAssign(Permissions.Owner, x.Id))
-            .Select(x => new { id = x.Id, name = x.Name, grants = x.Grants.Order() });
-        var scopedSubscribers = memberships.Select(x => x.SubscriberId).ToArray();
-        var companies = await db.CompanyMemberships.AsNoTracking().Where(x => x.UserId == id && scopedSubscribers.Contains(x.SubscriberId))
-            .OrderBy(x => x.CompanyId).Select(x => new { x.SubscriberId, x.CompanyId }).ToArrayAsync(ct);
         var permissions = await db.VendorConnectorGrants.AsNoTracking().Where(x => x.UserId == id)
             .OrderBy(x => x.Permission).Select(x => x.Permission).ToArrayAsync(ct);
         var audit = await db.SecurityAudits.AsNoTracking().Where(x => x.TargetId == id && x.Action.StartsWith("AccessAdministration."))
@@ -94,7 +73,7 @@ internal static class VendorAccessEndpoints
         return Results.Ok(new
         {
             user = UserSummary(user.Id, user.FullName, user.Email, user.Kind, user.Status),
-            sessions, memberships, companies, companyChoices, roles, permissions, audit, canManage = id != http.UserId()
+            sessions, permissions, audit, canManage = id != http.UserId()
         });
     }
 
@@ -117,16 +96,6 @@ internal static class VendorAccessEndpoints
         }
         await transaction.CommitAsync(ct);
         return Results.NoContent();
-    }
-
-    private static async Task<IResult> AssignMembership(Guid id, Guid subscriber, RoleRequest input, EfiscalDbContext db,
-        HttpContext http, CancellationToken ct)
-    {
-        await using var transaction = await db.LockSubscriberAsync(subscriber, ct);
-        if (!await db.Subscribers.AnyAsync(x => x.Id == subscriber && x.DevelopmentFixture && x.Status == CommercialStatus.Active, ct)
-            || !await DemoUsers(db).AnyAsync(x => x.Id == id && x.Kind == IdentityKind.Customer, ct))
-            return Results.NotFound();
-        return await TeamEndpoints.AssignLocked(subscriber, id, input, http.UserId(), "AccessAdministration.MembershipAssigned", db, ct);
     }
 
     private sealed record StatusInput(string? Status);

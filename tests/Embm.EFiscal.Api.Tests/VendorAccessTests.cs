@@ -19,6 +19,7 @@ public sealed partial class IdentityTenantTests
         var ordinaryEmail = Email("access-ordinary");
         var user = NewIdentity(email);
         user.DevelopmentFixture = true;
+        user.Kind = IdentityKind.Vendor;
         var ordinary = NewIdentity(ordinaryEmail);
         ordinary.DevelopmentFixture = false;
         await Db(async db =>
@@ -30,13 +31,15 @@ public sealed partial class IdentityTenantTests
         using var admin = await ConnectorVendor(VendorAccessEndpoints.Manage);
         using var vendor = await ConnectorVendor(ConnectorRules.View);
         using var customer = Browser();
-        await Login(customer, email, _password);
+        await Expect(Mutate(customer, "/api/auth/vendor/login", new { email, password = _password }), HttpStatusCode.NoContent);
         await Expect(vendor.GetAsync(path), HttpStatusCode.Forbidden);
         await Expect(vendor.GetAsync("/api/vendor/access/financial-rules"), HttpStatusCode.Forbidden);
         var rules = await admin.GetFromJsonAsync<JsonElement>("/api/vendor/access/financial-rules");
         var withholding = Assert.Single(rules.EnumerateArray(), x => x.GetProperty("id").GetString() == "PH-WITHHOLDING");
         Assert.Equal("ReferenceOnly", withholding.GetProperty("verificationStatus").GetString());
-        await Expect(customer.GetAsync(path), HttpStatusCode.Forbidden);
+        using var client = Browser();
+        await Login(client, ordinaryEmail, _password);
+        await Expect(client.GetAsync(path), HttpStatusCode.Forbidden);
         await Expect(admin.GetAsync(path + "/" + ordinary.Id), HttpStatusCode.NotFound);
         var matches = await admin.GetFromJsonAsync<JsonElement>(path + "?q=" + Uri.EscapeDataString(email));
         Assert.Equal(user.Id, Assert.Single(matches.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
@@ -50,12 +53,12 @@ public sealed partial class IdentityTenantTests
         await Expect(Mutate(admin, detail + "/sessions/" + session + "/revoke", new { }), HttpStatusCode.NoContent);
         await Expect(customer.GetAsync("/api/auth/me"), HttpStatusCode.Unauthorized);
 
-        await Login(customer, email, _password);
+        await Expect(Mutate(customer, "/api/auth/vendor/login", new { email, password = _password }), HttpStatusCode.NoContent);
         await Expect(Mutate(admin, detail + "/status", new { status = "Suspended" }), HttpStatusCode.NoContent);
         await Expect(customer.GetAsync("/api/auth/me"), HttpStatusCode.Unauthorized);
-        await Expect(Mutate(customer, "/api/auth/login", new { email, password = _password }), HttpStatusCode.Unauthorized);
+        await Expect(Mutate(customer, "/api/auth/vendor/login", new { email, password = _password }), HttpStatusCode.Unauthorized);
         await Expect(Mutate(admin, detail + "/status", new { status = "Verified" }), HttpStatusCode.NoContent);
-        await Login(customer, email, _password);
+        await Expect(Mutate(customer, "/api/auth/vendor/login", new { email, password = _password }), HttpStatusCode.NoContent);
 
         var after = await admin.GetFromJsonAsync<JsonElement>(detail);
         Assert.Equal("Verified", after.GetProperty("user").GetProperty("status").GetString());
@@ -64,16 +67,12 @@ public sealed partial class IdentityTenantTests
             after.GetProperty("audit").EnumerateArray().Select(x => x.GetProperty("action").GetString()));
     }
     [PostgresFact]
-    public async Task VendorAssignmentsReuseClientRoleAndCompanyBoundaries()
+    public async Task VendorCannotAssignClientRolesOrCompanies()
     {
-        var (tenant, ownerId, ownerEmail) = await SeedSubscriber();
-        var (otherTenant, _, otherEmail) = await SeedSubscriber();
+        var (tenant, _, ownerEmail) = await SeedSubscriber();
         using var owner = Browser();
-        using var other = Browser();
         await Login(owner, ownerEmail, _password);
-        await Login(other, otherEmail, _password);
         var company = await CreateCompany(owner, tenant, "ACCESS");
-        var outsideCompany = await CreateCompany(other, otherTenant, "OUTSIDE");
         var member = NewIdentity(Email("access-member"));
         await Db(async db =>
         {
@@ -88,16 +87,14 @@ public sealed partial class IdentityTenantTests
         var workspace = "/api/vendor/access/users/";
         var path = workspace + member.Id + "/memberships/" + tenant;
         var valid = new RoleRequest("accountant", [company]);
-        await Expect(Mutate(admin, path, new RoleRequest(Permissions.Owner, [company]), HttpMethod.Put), HttpStatusCode.Forbidden);
-        await Expect(Mutate(admin, path, new RoleRequest("accountant", [outsideCompany]), HttpMethod.Put), HttpStatusCode.NotFound);
-        await Expect(Mutate(admin, workspace + ownerId + "/memberships/" + tenant, valid, HttpMethod.Put), HttpStatusCode.Conflict);
-        await Expect(Mutate(admin, path, valid, HttpMethod.Put), HttpStatusCode.NoContent);
+        await Expect(admin.GetAsync(workspace + member.Id), HttpStatusCode.NotFound);
+        using var attempt = await Mutate(admin, path, valid, HttpMethod.Put);
+        Assert.Contains(attempt.StatusCode, new[] { HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed });
         await Db(async db =>
         {
             var membership = await db.SubscriberMemberships.SingleAsync(x => x.UserId == member.Id && x.SubscriberId == tenant);
-            Assert.Equal("accountant", membership.RoleId);
-            Assert.Equal(company, await db.CompanyMemberships.Where(x => x.UserId == member.Id).Select(x => x.CompanyId).SingleAsync());
-            Assert.True(await db.SecurityAudits.AnyAsync(x => x.TargetId == member.Id && x.Action == "AccessAdministration.MembershipAssigned"));
+            Assert.Equal("readonly", membership.RoleId);
+            Assert.False(await db.CompanyMemberships.AnyAsync(x => x.UserId == member.Id));
         });
     }
 

@@ -93,7 +93,7 @@ function CoverageEditor({ base, selected, history }: { base: string; selected: s
       </div>
       <label className="connect-check"><input type="checkbox" name="after" defaultChecked={latest?.afterSynchronization ?? false} />Reconcile after confirmed synchronization</label>
       <p>Transactions created before your approved reconciliation start date will be excluded from ordinary historical missing-document detection. Your accounting records will not be deleted or modified.</p>
-      {mode === 'FullCoverage' && <p className="reconciliation-warning">Eligible accounting transactions created within the selected coverage period that do not have an expected corresponding EMBM eFiscal document may be reported as missing eFiscal records.</p>}
+      {mode === 'FullCoverage' && <p className="reconciliation-warning">Eligible accounting transactions created within the selected coverage period that do not have an expected corresponding EMBM EFiscal document may be reported as missing eFiscal records.</p>}
       <div className="connect-actions"><Button type="submit" variant="light" value="preview" disabled={actions.busy}>Preview coverage</Button>
         <Button type="submit" value="save" disabled={actions.busy}>Save coverage draft</Button></div>
     </form>

@@ -24,7 +24,7 @@ internal sealed class IdentityEmail(IWebHostEnvironment environment, IConfigurat
         var temporary = file + ".tmp";
         try
         {
-            await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(new { recipient, subject, url = url.AbsoluteUri }), ct);
+            await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(new { recipient, subject, senderName = "EMBM EFiscal powered by AccountingSuite", url = url.AbsoluteUri }), ct);
             File.Move(temporary, file);
         }
         catch (IOException)

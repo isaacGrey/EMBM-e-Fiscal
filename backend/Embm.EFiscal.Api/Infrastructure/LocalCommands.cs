@@ -29,7 +29,7 @@ internal static class LocalCommands
             return;
         }
         if (!ApiSupport.Email(args[1])) throw new ArgumentException("Supply a valid development email.");
-        if (args[0] == "--grant-local-access-admin")
+        if (args[0] is "--grant-local-access-admin" or "--grant-local-regulator-admin" or "--grant-local-billing-admin")
         {
             if (!app.Configuration.GetValue<bool>("Identity:EnableLocalVendorLogin"))
                 throw new InvalidOperationException("Enable local vendor login explicitly before granting access.");
@@ -40,9 +40,15 @@ internal static class LocalCommands
                 throw new InvalidOperationException("Choose a verified synthetic vendor administrator.");
             await using var transaction = await db.Database.BeginTransactionAsync();
             await IdentitySecurity.LockAsync(db, target.UserId, CancellationToken.None);
-            if (!await db.VendorConnectorGrants.AnyAsync(x => x.UserId == target.UserId && x.Permission == VendorAccessEndpoints.Manage))
+            var permission = args[0] switch
             {
-                db.VendorConnectorGrants.Add(new VendorConnectorGrant { UserId = target.UserId, Permission = VendorAccessEndpoints.Manage });
+                "--grant-local-regulator-admin" => Modules.Reporting.VendorRegulatorAccess.Manage,
+                "--grant-local-billing-admin" => Modules.Billing.VendorBillingEndpoints.Manage,
+                _ => VendorAccessEndpoints.Manage
+            };
+            if (!await db.VendorConnectorGrants.AnyAsync(x => x.UserId == target.UserId && x.Permission == permission))
+            {
+                db.VendorConnectorGrants.Add(new VendorConnectorGrant { UserId = target.UserId, Permission = permission });
                 db.Audit("AccessAdministration.LocalGrantAdded", target: target.UserId);
                 await db.SaveChangesAsync();
             }

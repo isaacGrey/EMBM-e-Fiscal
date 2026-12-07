@@ -6,6 +6,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 const mailbox = process.env.EFISCAL_DEV_MAILBOX
 const fixtureDatabase = process.env.ConnectionStrings__Efiscal
+const fixtureApi = () => process.env.EFISCAL_FIXTURE_API ?? resolve('../backend/Embm.EFiscal.Api/bin/Release/net10.0/Embm.EFiscal.Api.dll')
 const suffix = () => randomUUID().slice(0, 10)
 
 async function emailLink(email: string, subject: string) {
@@ -71,6 +72,7 @@ async function showWorkspaceNavigation(page: Page) {
 }
 
 async function workspaceLink(page: Page, name: string, group?: string) {
+  if (['Sales Invoices', 'Credit Memos', 'Sales Orders'].includes(name)) group = 'Sales'
   await showWorkspaceNavigation(page)
   const navigation = page.getByRole('navigation', { name: 'Client workspace', exact: true })
   if (group) {
@@ -116,6 +118,74 @@ test.describe('PostgreSQL identity and onboarding', () => {
   test.skip(!mailbox || !fixtureDatabase, 'Set the local development mailbox and dedicated database connection.')
   test.setTimeout(100_000)
 
+  test('vendor provisions company-specific BIR access and revocation takes effect', async ({ page, browser }, info) => {
+    const vendorEmail = process.env.EFISCAL_PHASE7_VENDOR_EMAIL
+    const vendorPassword = process.env.EFISCAL_PHASE7_VENDOR_PASSWORD
+    test.skip(!vendorEmail || !vendorPassword || process.env.EFISCAL_LOCAL_BIR !== '1', 'Requires fictional vendor and regulator fixtures.')
+    const email = 'bir-owner-' + suffix() + '@example.test'
+    const password = randomUUID()
+    await register(page, email, password, 'b2b')
+    execFileSync('dotnet', [fixtureApi(), '--provision-dev', email], {
+      env: { ...process.env, ASPNETCORE_ENVIRONMENT: 'Development' }, stdio: 'pipe',
+    })
+    await page.reload()
+    await expect(page.getByText('Development subscriber', { exact: true })).toBeVisible()
+    const name = 'Synthetic BIR company ' + suffix()
+    await createCompany(page, 'BIR', name)
+    await workspaceLink(page, 'BIR', 'Integrations')
+    await page.getByRole('button', { name: 'Save reporting mode' }).click()
+    await expect(page.getByRole('status')).toHaveText('Company reporting mode saved.')
+    await capture(page, info.project.name + '-company-bir')
+
+    const vendorContext = await browser.newContext({ viewport: page.viewportSize()! })
+    const readerContext = await browser.newContext({ viewport: page.viewportSize()! })
+    try {
+      const vendor = await vendorContext.newPage()
+      await vendor.goto('/vendor/sign-in')
+      await vendor.getByLabel('Administrator email').fill(vendorEmail!)
+      await vendor.getByLabel('Password', { exact: true }).fill(vendorPassword!)
+      await vendor.getByRole('button', { name: 'Sign In', exact: true }).click()
+      await vendor.getByRole('link', { name: 'Companies', exact: true }).click()
+      await vendor.getByLabel('Search Companies').fill(name)
+      await vendor.getByRole('button', { name: 'Search', exact: true }).click()
+      await vendor.getByRole('row', { name: new RegExp(name) }).getByRole('link', { name: 'BIR Access' }).click()
+      const regulatorEmail = 'bir-reader-' + suffix() + '@example.test'
+      const regulatorPassword = randomUUID()
+      await vendor.getByText('Provision fictional regulator identity', { exact: true }).click()
+      await vendor.getByLabel('Fictional name').fill('Fictional regulator')
+      await vendor.getByLabel('Fictional email').fill(regulatorEmail)
+      await vendor.getByLabel('Fixture password').fill(regulatorPassword)
+      await vendor.getByRole('button', { name: 'Create identity' }).click()
+      await expect(vendor.getByRole('status')).toHaveText('Fictional identity created.')
+      const identity = vendor.getByLabel('Regulator identity')
+      const option = identity.locator('option').filter({ hasText: regulatorEmail })
+      await identity.selectOption(await option.getAttribute('value') ?? '')
+      await vendor.getByLabel('Authorization reference').fill('Fictional authorization for portfolio verification')
+      const expiration = new Date(Date.now() + 86400_000).toISOString().slice(0, 16)
+      await vendor.getByLabel('Expires at').fill(expiration)
+      await vendor.getByRole('checkbox', { name: 'company', exact: true }).check()
+      await vendor.getByRole('button', { name: 'Assign access' }).click()
+      await expect(vendor.getByRole('status')).toHaveText('Company assignment recorded.')
+      await capture(vendor, info.project.name + '-vendor-bir-access')
+
+      const reader = await readerContext.newPage()
+      await reader.goto('/bir/sign-in')
+      await reader.getByLabel('Synthetic regulator email').fill(regulatorEmail)
+      await reader.getByLabel('Password', { exact: true }).fill(regulatorPassword)
+      await reader.getByRole('button', { name: 'Sign In', exact: true }).click()
+      await expect(reader.getByLabel('Authorized company')).toHaveValue(/./)
+      await reader.getByRole('button', { name: 'Search records' }).click()
+      await expect(reader.getByRole('region', { name: 'Regulator records' })).toContainText(name)
+      await capture(reader, info.project.name + '-regulator-portal')
+      await vendor.getByRole('button', { name: 'Revoke assignment' }).click()
+      await expect(vendor.getByRole('status')).toHaveText('Assignment revoked.')
+      await reader.reload()
+      await expect(reader.getByRole('heading', { name: 'No active grants' })).toBeVisible()
+    } finally {
+      await Promise.all([vendorContext.close(), readerContext.close()])
+    }
+  })
+
   test('corporate registration, company and branch setup, company switching, and team invitation', async ({ page }, info) => {
     const servedErrors: string[] = []
     page.on('pageerror', error => servedErrors.push(error.message))
@@ -130,7 +200,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await register(page, email, password, 'b2b')
     await capture(page, info.project.name + '-pending-payment')
 
-    execFileSync('dotnet', [resolve('../backend/Embm.EFiscal.Api/bin/Release/net10.0/Embm.EFiscal.Api.dll'), '--provision-dev', email], {
+    execFileSync('dotnet', [fixtureApi(), '--provision-dev', email], {
       env: { ...process.env, ASPNETCORE_ENVIRONMENT: 'Development' },
       stdio: 'pipe',
     })
@@ -143,7 +213,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(page.getByRole('heading', { name: 'Synthetic Manila Company' })).toBeVisible()
     await page.getByRole('link', { name: 'New transaction', exact: true }).click()
     await expect(page.getByText('Save · 0 credits', { exact: true })).toBeVisible()
-    await workspaceLink(page, 'Delivery & Templates', 'Settings')
+    await workspaceLink(page, 'Email & Templates', 'Settings')
     await page.getByLabel('Sender name').fill('Synthetic Manila Sender')
     await page.getByLabel('Sender email').fill('sender@example.test')
     await page.getByRole('button', { name: 'Validate settings' }).click()
@@ -208,7 +278,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     })
     await page.getByRole('button', { name: 'Attach PDF evidence' }).click()
     await expect(page.getByText(/synthetic-registration\.pdf/)).toBeVisible()
-    await workspaceLink(page, 'Branch Management', 'Settings')
+    await workspaceLink(page, 'Branches', 'Settings')
     await page.getByLabel('Branch Code').fill('ANNEX')
     await page.getByLabel('Registered Branch Name').fill('Synthetic Annex')
     await page.getByLabel('Branch Address').fill('Synthetic annex address')
@@ -223,7 +293,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await capture(page, info.project.name + '-workspace')
 
     const memberEmail = 'member-' + suffix() + '@example.test'
-    await workspaceLink(page, 'Team Members', 'Settings')
+    await workspaceLink(page, 'Users & Access', 'Settings')
     await page.getByLabel('Invite Email').fill(memberEmail)
     await page.getByLabel('Assigned Role').selectOption('readonly')
     await page.getByRole('checkbox', { name: 'MNL · Synthetic Manila Company' }).check()
@@ -268,7 +338,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByRole('link', { name: 'Open client workspace' }).click()
     await showWorkspaceNavigation(page)
     await expect(page.getByRole('link', { name: 'Add Company File' })).toBeVisible()
-    await workspaceLink(page, 'Subscription', 'Billing')
+    await workspaceLink(page, 'Subscription', 'Subscription & Billing')
     await expect(page.getByRole('heading', { name: 'Business subscription' })).toBeVisible()
     await page.getByRole('button', { name: 'Add demo payment method' }).click()
     await page.getByRole('button', { name: 'Authorize automatic renewal' }).click()
@@ -286,7 +356,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     const download = page.waitForEvent('download')
     await page.getByRole('link', { name: /Export credit history/ }).click()
     expect((await download).suggestedFilename()).toBe('save-and-send-credit-history.csv')
-    await workspaceLink(page, 'Billing History', 'Billing')
+    await workspaceLink(page, 'Billing History', 'Subscription & Billing')
     await page.getByLabel('Payment purpose').selectOption('CreditTopUp')
     await page.getByRole('button', { name: /^mock-/ }).click()
     await expect(page.getByRole('heading', { name: 'Development payment record' })).toBeVisible()
@@ -369,7 +439,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
       return (await (await page.request.get('/api/billing/subscribers/' + subscriberId + '/summary')).json()).wallet.available
     }
     const starting = await balance()
-    await workspaceLink(page, 'Delivery & Templates', 'Settings')
+    await workspaceLink(page, 'Email & Templates', 'Settings')
     await page.getByRole('button', { name: 'PDF Templates', exact: true }).click()
     await page.getByLabel('Document type').selectOption('invoice')
     const sampleItems = page.getByRole('table', { name: 'Fictional line items' })
@@ -482,7 +552,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(invoiceStructured).toContainText('Internal schema valid')
     await expect(invoiceStructured).toContainText('Regulatory evidence incomplete')
     expect(await balance()).toBe(starting - 3)
-    await workspaceLink(page, 'BIR Reporting Preparation', 'Compliance')
+    await workspaceLink(page, 'BIR Reporting Preparation', 'BIR Compliance')
     await expect(page.getByRole('heading', { name: 'BIR Reporting Preparation', level: 2 })).toBeVisible()
     await expect(page.getByRole('table')).not.toContainText('SO-000001')
     const reportRow = page.getByRole('row').filter({ hasText: 'SI-000002' })
@@ -493,7 +563,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(reportRow).toContainText('Not submitted')
     expect(await balance()).toBe(starting - 3)
     await capture(page, info.project.name + '-reporting-preparation')
-    await workspaceLink(page, 'Data Portability', 'Compliance')
+    await workspaceLink(page, 'Data Portability', 'BIR Compliance')
     await page.getByLabel('From business date', { exact: true }).fill(directBusinessDate)
     await page.getByLabel('Through business date', { exact: true }).fill(directBusinessDate)
     await page.getByRole('button', { name: 'Generate export' }).click()
@@ -504,7 +574,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await downloadArchive.click()
     expect((await archiveDownload).suggestedFilename()).toMatch(/^efiscal-export-.*\.zip$/)
     await capture(page, info.project.name + '-taxpayer-export')
-    await workspaceLink(page, 'Regulatory Authorizations', 'Compliance')
+    await workspaceLink(page, 'Regulatory Authorizations', 'BIR Compliance')
     await page.getByRole('button', { name: 'Submit authorization evidence', exact: true }).click()
     await page.getByLabel('Covered branch').selectOption({ index: 1 })
     await page.getByLabel('Documented reference').fill('000123')
@@ -529,7 +599,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     expect(await balance()).toBe(starting - 3)
     await capture(page, info.project.name + '-regulatory-authorizations')
     const reviewerEmail = 'reviewer-' + suffix() + '@example.test'
-    await workspaceLink(page, 'Team Members', 'Settings')
+    await workspaceLink(page, 'Users & Access', 'Settings')
     await page.getByLabel('Invite Email').fill(reviewerEmail)
     await page.getByLabel('Assigned Role').selectOption('regulatory-reviewer')
     await page.getByRole('checkbox', { name: 'DOCS · Synthetic Invoice Company' }).check()
@@ -550,7 +620,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await signIn(page, reviewerEmail, reviewerPassword)
     await showWorkspaceNavigation(page)
     await page.getByLabel('Company File', { exact: true }).selectOption({ label: 'DOCS · Synthetic Invoice Company' })
-    await workspaceLink(page, 'Regulatory Authorizations', 'Compliance')
+    await workspaceLink(page, 'Regulatory Authorizations', 'BIR Compliance')
     await expect(page.getByRole('button', { name: 'Submit authorization evidence', exact: true })).toHaveCount(0)
     await authorization.getByRole('button', { name: 'View history' }).click()
     await expect(page.getByRole('heading', { name: 'Version 1 · 000123' })).toBeVisible()
@@ -590,6 +660,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
       await vendor.getByLabel('Administrator email').fill(vendorEmail!)
       await vendor.getByLabel('Password', { exact: true }).fill(vendorPassword!)
       await vendor.getByRole('button', { name: 'Sign In', exact: true }).click()
+      await vendor.getByRole('link', { name: 'Platform Administration', exact: true }).click()
       await vendor.getByRole('link', { name: 'Regulatory Compliance', exact: true }).click()
       await expect(vendor.getByRole('heading', { name: 'ESP Accreditation' })).toBeVisible()
       await vendor.getByRole('button', { name: 'Accreditation Readiness', exact: true }).click()
@@ -614,6 +685,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
       await expect(governance).toContainText('Generated taxpayer exports')
       await expect(governance).toContainText('Open legal holds')
       await capture(vendor, info.project.name + '-regulatory-monitoring')
+      await vendor.getByRole('link', { name: 'Platform Administration', exact: true }).click()
       await vendor.getByRole('link', { name: 'Universal API Connector Builder' }).click()
       await vendor.getByRole('link', { name: 'Create connector' }).click()
       await vendor.getByLabel('Connector code', { exact: true }).fill(tag)
@@ -765,6 +837,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
       await vendor.getByLabel('Administrator email').fill(vendorEmail!)
       await vendor.getByLabel('Password', { exact: true }).fill(vendorPassword!)
       await vendor.getByRole('button', { name: 'Sign In', exact: true }).click()
+      await vendor.getByRole('link', { name: 'Platform Administration', exact: true }).click()
       await vendor.getByRole('link', { name: 'Universal API Connector Builder' }).click()
       await vendor.getByRole('link', { name: 'Mapping templates', exact: true }).click()
       await vendor.getByLabel('Template name').fill(label)
@@ -910,12 +983,12 @@ test.describe('PostgreSQL identity and onboarding', () => {
     page.on('response', response => { if (response.status() >= 500) faults.push(response.url() + ': ' + response.status()) })
     const email = 'master-data-' + suffix() + '@example.test'
     await register(page, email, randomUUID(), 'b2b')
-    execFileSync('dotnet', [resolve('../backend/Embm.EFiscal.Api/bin/Release/net10.0/Embm.EFiscal.Api.dll'), '--provision-dev', email], {
+    execFileSync('dotnet', [fixtureApi(), '--provision-dev', email], {
       env: { ...process.env, ASPNETCORE_ENVIRONMENT: 'Development' }, stdio: 'pipe',
     })
     await page.reload()
     await createCompany(page, 'MASTER', 'Synthetic Master Data Company')
-    await workspaceLink(page, 'Master Data', 'Accounting')
+    await workspaceLink(page, 'Master Data')
     await expect(page.getByRole('heading', { name: 'Customers', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'New Customer', exact: true }).click()
     const customer = page.getByRole('region', { name: 'New Customer' })

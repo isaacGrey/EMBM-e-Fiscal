@@ -102,3 +102,8 @@ Migration 20261127063356 adds RegulatorySchemaVersions and seeds the internal ca
 ## Phase 10 taxpayer governance
 
 The additive taxpayer portability migration creates immutable export archives, retention policy versions, scoped legal holds and separate release records. The continuity migration adds append-only incident, manual reference and fictional deadline policy revisions. It also adds infrastructure to the existing private provider accreditation register. These migrations do not delete financial records or enable automated disposal.
+
+
+## Company regulator access
+
+`CompanyRegulatorGrants` references an identity, the company taxpayer key and an optional composite branch key. Grant status derives from validity and revocation dates. The revocation trigger preserves issued scopes and references. `CompanyRegulatorReadAudits` records bounded searches and exports with the resolved scope and result count. `CompanyReportingSettings` is keyed by subscriber and company and optionally references an approved platform simulator version.

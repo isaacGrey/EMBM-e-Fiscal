@@ -56,7 +56,7 @@ function Marketplace({ base }: { base: string }) {
     [x.name, x.description, x.code, ...x.editions].join(' ').toLowerCase().includes(term))
   return <div className="connect-stack">
     <Card className="workspace-card connect-intro"><span className="connect-mark"><Plug size={22} /></span><div>
-      <h2>EMBM eFiscal Connect</h2><p>Find accounting systems and stores that can supply data for your company’s invoicing workflows.</p>
+      <h2>EMBM EFiscal Connect</h2><p>Find accounting systems and stores that can supply data for your company’s invoicing workflows.</p>
     </div></Card>
     <Card className="workspace-card"><div className="connect-grid">
       <Field id="connect-search" label="Search integrations"><Input id="connect-search" type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Platform or edition" /></Field>

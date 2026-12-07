@@ -1,6 +1,9 @@
-# EMBM eFiscal master requirements
+# EMBM EFiscal master requirements
 
 EMBM eFiscal is a dedicated Philippine electronic invoicing SaaS developed by EMBM Services OPC. It is commercial and multi-tenant. The official tagline is **Invoice. Integrate. Comply.**
+
+
+The public and application brand is **EMBM EFiscal powered by AccountingSuite**, provided by EMBM Services OPC for Philippine businesses. The tagline is “Invoice. Integrate. Comply.” Issued documents use the client’s approved branding and retain their original snapshots. Product branding does not establish provider or government certification.
 
 ## Permanent product scope
 
@@ -58,6 +61,11 @@ Failed validation and other pre-commit attempts, Sales Order creation and saving
 
 Every subscriber has an independent electronic invoicing workspace. Each authorized company file has separate Sales Invoice, Credit Memo and Sales Order workstations, customer and item master data, tax and discount groups, numbering settings, sender settings, email templates, Sales Invoice and Credit Memo PDF templates, accounting connections, field mappings, transaction records and authorized users. Multiple authorized employees may work concurrently in a company. Every sensitive operation must validate tenant and company scope on the server. The subscriber wallet is shared across eligible company files.
 
+
+Platform administrators monitor subscriptions, purchasers, companies, credit use, operational availability and security from limited operational projections. Platform staff may administer authorized platform access, reviewed connector definitions and commercial terms. Client administrators own company operations and manage company access, records, credentials, connections, mappings and templates. Shared subscriber billing does not grant access to another company file. Independent company-level administrator delegation and privileges must be enforced by company-scoped grants with last-administrator protection.
+
+Companies may issue supported transactions from native master data without an accounting connection. Connected workflows must use the selected company’s reviewed connector and source identifiers. Authorize live operations by edition, company, capability and verified provider evidence. Keep official BIR connection settings disabled until authoritative specifications, certification and formal authorization exist. Local company reporting preferences support preparation and approved development simulation.
+
 ## Company master data and financial calculations
 
 - Authorize master data and its references against the subscriber and company. Preserve individual customer records without a TIN or RDO where these fields are inapplicable. Keep an immutable revision for each edit and use inactive status for retirement. Future document commitment must copy the terms, identifiers, prices, exchange rates, and other snapshots it uses.
@@ -102,7 +110,10 @@ Phase 7 covers the registry, administrative Builder and specification import, ca
 
 ## Regulator access
 
-Only formally authorized reporting and read-only BIR access are in scope. Nationwide BIR access requires formal authorization. Authorized users can filter by registered RDO within their grants. Client and Vendor Super Admin login pages have no RDO field. BIR login can request RDO context without granting permissions. Live BIR transmission remains disabled pending formal authorization. Electronic invoice reporting must use officially supported methods and stay within formal authorization. Never invent government API endpoints or claim BIR accreditation, certification, or direct government connectivity without official verification.
+Only formally authorized reporting and read-only BIR access are in scope. Each BIR company assignment requires formal authorization. Authorized users can filter by registered RDO within their grants. Client and Vendor Super Admin login pages have no RDO field. BIR login can request RDO context without granting permissions. Live BIR transmission remains disabled pending formal authorization. Electronic invoice reporting must use officially supported methods and stay within formal authorization. Never invent government API endpoints or claim BIR accreditation, certification, or direct government connectivity without official verification.
+
+
+Create one explicit, time-bounded grant per regulator assignment and company file. Include the authorization reference, permitted record categories, export right and branch or effective RDO narrowing when required. Record issuance, scoped reads, exports, suspension and revocation. Grant filters may only narrow access. The Development portal uses fictional accounts and records with a separate regulator identity kind. Actual government accounts require official enrollment and authorization.
 
 ## Phase 10 and 10.1 reporting preparation boundary
 

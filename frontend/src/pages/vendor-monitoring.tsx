@@ -1,0 +1,179 @@
+import { useState, type FormEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Button, Card, EmptyState, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui'
+import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
+import { ScrollTable } from './connect'
+import { birAvailability } from './portals'
+
+type Metric = 'subscribers' | 'companies' | 'subscriptions' | 'paymentAttempts' | 'availableCredits' | 'creditsUsed'
+type Summary = Record<Metric, number> & { connectionHealth: { status: string; count: number }[] }
+type Directory = 'subscribers' | 'companies' | 'security'
+type Row = { id: string; name: string; status: string; planId?: string; subscriberId?: string; code?: string;
+  subscriberName?: string; action?: string; at?: string; developmentFixture?: boolean }
+type Page<T> = { items: T[]; page: number; hasMore: boolean }
+const labels = { subscribers: 'Subscribers & Purchasers', companies: 'Companies', security: 'Security & Audit' }
+const metrics: [Metric, string][] = [['subscribers', 'Subscribers'], ['companies', 'Companies'], ['subscriptions', 'Subscriptions'],
+  ['paymentAttempts', 'Payment attempts'], ['availableCredits', 'Available credits'], ['creditsUsed', 'Credits used']]
+const dateTime = (value: string) => manilaTimestamp.format(new Date(value))
+
+export function VendorOverview({ section }: { section: 'overview' | 'credits' | 'system' }) {
+  const summary = useQuery({ queryKey: ['vendor-monitoring', 'overview'], queryFn: () => api<Summary>('/vendor/monitoring/overview'), retry: false })
+  if (summary.isPending) return <LoadingState />
+  if (summary.isError) return <ErrorState>{errorMessage(summary.error)}</ErrorState>
+  const displayed = section === 'credits' ? metrics.slice(-2) : metrics
+  return <section className="workspace-stack">
+    {section !== 'system' && <Card className="workspace-card"><h2>{section === 'credits' ? 'Credit Usage' : 'Platform overview'}</h2>
+      <dl className="workspace-definitions">{displayed.map(([key, label]) => <div key={key}>
+        <dt>{label}</dt><dd>{summary.data[key].toLocaleString('en-PH')}</dd>
+      </div>)}</dl>
+    </Card>}
+    {section !== 'credits' && <Card className="workspace-card"><h2>System Monitoring</h2>
+      <p>Platform API and database are responding.</p>
+      <h3>Integration health</h3>
+      {summary.data.connectionHealth.length ? <dl className="workspace-definitions">{summary.data.connectionHealth.map(item =>
+        <div key={item.status}><dt>{item.status}</dt><dd>{item.count}</dd></div>)}</dl> : <p>No connections registered.</p>}
+    </Card>}
+  </section>
+}
+
+export function VendorDirectory({ type }: { type: Directory }) {
+  const [q, setQ] = useState('')
+  const [page, setPage] = useState(1)
+  const availability = useQuery({ ...birAvailability, enabled: type === 'companies' })
+  const results = useQuery({ queryKey: ['vendor-monitoring', type, q, page], queryFn: () =>
+    api<Page<Row>>('/vendor/monitoring/' + type + '?' + new URLSearchParams({ q, page: String(page) })), retry: false })
+  const headers = type === 'security' ? ['Event', 'Time'] : type === 'companies'
+    ? ['Code', 'Company', 'Subscriber', 'Status', 'Access'] : ['Subscriber', 'Plan', 'Status']
+  return <Card className="workspace-card">
+    <h2>{labels[type]}</h2>
+    <form className="connect-actions" onSubmit={event => { event.preventDefault(); setPage(1); setQ(String(new FormData(event.currentTarget).get('q') ?? '').trim()) }}>
+      <Field id="vendor-directory-search" label={'Search ' + labels[type]}><Input id="vendor-directory-search" name="q" type="search" maxLength={120} /></Field>
+      <Button type="submit">Search</Button>
+    </form>
+    {results.isPending ? <LoadingState /> : results.isError ? <ErrorState>{errorMessage(results.error)}</ErrorState> :
+      results.data.items.length === 0 ? <EmptyState title="No matching records">Try another search.</EmptyState> : <>
+        <ScrollTable name={labels[type]}><thead><tr>{headers.map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
+          <tbody>{results.data.items.map(item => <tr key={item.id}>{type === 'security' ? <>
+            <td>{item.action}</td><td>{item.at && dateTime(item.at)}</td>
+          </> : type === 'companies' ? <>
+            <td>{item.code}</td><td>{item.name}</td><td>{item.subscriberName}</td><td>{item.status}</td>
+            <td>{item.developmentFixture && availability.data?.enabled ? <Link className="text-link"
+              to={'/portal/vendor/bir-access?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>BIR Access</Link> : '—'}</td>
+          </> : <><td>{item.name}</td><td>{item.planId}</td><td>{item.status}</td></>}</tr>)}</tbody>
+        </ScrollTable>
+      </>}
+    {results.data && <Pagination page={page} more={results.data.hasMore} onChange={setPage} />}
+  </Card>
+}
+
+function Pagination({ page, more, onChange }: { page: number; more: boolean; onChange: (page: number) => void }) {
+  if (page === 1 && !more) return null
+  return <div className="connect-actions">
+    <Button variant="light" disabled={page === 1} onClick={() => onChange(page - 1)}>Previous</Button>
+    <span>Page {page}</span><Button variant="light" disabled={!more} onClick={() => onChange(page + 1)}>Next</Button>
+  </div>
+}
+
+type Grant = { id: string; userId: string; branchId?: string; rdoCode?: string; categories: string[]; reference: string;
+  startsAt: string; expiresAt: string; createdAt: string; revokedAt?: string }
+type Access = Page<Grant> & { companyName: string; branches: { id: string; code: string; name: string }[];
+  users: { userId: string; email: string; fullName: string; status: string }[]; categories: string[] }
+
+export function VendorBirAccess() {
+  const [params] = useSearchParams()
+  const subscriber = params.get('subscriber')
+  const company = params.get('company')
+  if (!subscriber || !company) return <Card className="workspace-card">
+    <h2>BIR Access Management</h2><p>Choose a company to manage its fictional regulator assignments.</p>
+    <Link className="text-link" to="/portal/vendor/companies">Find a company</Link>
+  </Card>
+  return <CompanyBirAccess key={subscriber + company} base={`/vendor/companies/${encodeURIComponent(subscriber)}/${encodeURIComponent(company)}/bir-access`} />
+}
+
+function CompanyBirAccess({ base }: { base: string }) {
+  const client = useQueryClient()
+  const [page, setPage] = useState(1)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const query = useQuery({ queryKey: ['vendor-bir-access', base, page], queryFn: () => api<Access>(base + '?page=' + page), retry: false })
+  async function run(operation: () => Promise<unknown>, success: string) {
+    setBusy(true); setError(''); setMessage('')
+    try {
+      await operation()
+      await client.invalidateQueries({ queryKey: ['vendor-bir-access', base] })
+      setMessage(success)
+    } catch (failure) { setError(errorMessage(failure)) }
+    finally { setBusy(false) }
+  }
+  function provision(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const data = new FormData(form)
+    void run(async () => { await api(base + '/identities', 'POST', Object.fromEntries(data)); form.reset() }, 'Fictional identity created.')
+  }
+  function assign(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const data = new FormData(form)
+    const expiresAt = new Date(String(data.get('expiresAt')))
+    const startsAt = data.get('startsAt') ? new Date(String(data.get('startsAt'))) : new Date()
+    void run(async () => {
+      await api(base + '/grants', 'POST', { userId: data.get('userId'), branchId: data.get('branchId') || null,
+        rdoCode: data.get('rdoCode') || null, reference: data.get('reference'), categories: data.getAll('categories'),
+        canExport: data.has('canExport'), startsAt: startsAt.toISOString(), expiresAt: expiresAt.toISOString() })
+      form.reset()
+    }, 'Company assignment recorded.')
+  }
+  if (query.isPending) return <LoadingState />
+  if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
+  const { branches, users, categories, items, hasMore, companyName } = query.data
+  return <Card className="workspace-card">
+    <Link className="text-link" to="/portal/vendor/companies">Companies</Link>
+    <h2>BIR Access · {companyName}</h2><p>Development only. Assign a fictional regulator to this taxpayer and company file.</p>
+    {error && <ErrorState>{error}</ErrorState>}{message && <p role="status">{message}</p>}
+    <details>
+      <summary>Provision fictional regulator identity</summary>
+      <form className="workspace-form" onSubmit={provision}><fieldset className="connect-grid" disabled={busy}>
+        <Field id="bir-fixture-name" label="Fictional name"><Input id="bir-fixture-name" name="fullName" required maxLength={100} /></Field>
+        <Field id="bir-fixture-email" label="Fictional email"><Input id="bir-fixture-email" name="email" type="email" required /></Field>
+        <Field id="bir-fixture-password" label="Fixture password"><Input id="bir-fixture-password" name="password" type="password" autoComplete="new-password" required /></Field>
+        <div><Button type="submit">Create identity</Button></div>
+      </fieldset></form>
+    </details>
+    <form className="workspace-form" onSubmit={assign}><fieldset disabled={busy} className="connect-grid">
+      <Field id="bir-grant-user" label="Regulator identity"><Select name="userId" id="bir-grant-user" required>
+        <option value="">Select verified identity</option>
+        {users.filter(user => user.status === 'Verified').map(user => <option key={user.userId} value={user.userId}>{user.fullName} · {user.email}</option>)}
+      </Select></Field>
+      <Field id="bir-grant-branch" label="Registered branch"><Select name="branchId" id="bir-grant-branch">
+        <option value="">All branches in this company</option>
+        {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.code} · {branch.name}</option>)}
+      </Select></Field>
+      <Field id="bir-grant-rdo" label="RDO scope (optional)"><Input id="bir-grant-rdo" name="rdoCode" maxLength={4} /></Field>
+      <Field id="bir-grant-reference" label="Authorization reference"><Input id="bir-grant-reference" name="reference" required maxLength={160} /></Field>
+      <Field id="bir-grant-start" label="Effective from (defaults to now)"><Input id="bir-grant-start" name="startsAt" type="datetime-local" /></Field>
+      <Field id="bir-grant-expiration" label="Expires at"><Input id="bir-grant-expiration" name="expiresAt" type="datetime-local" required /></Field>
+      <fieldset className="company-checks"><legend>Read-only record categories</legend>{categories.map(category =>
+        <label key={category}><input type="checkbox" name="categories" value={category} /> {category.replaceAll('-', ' ')}</label>)}
+        <label><input type="checkbox" name="canExport" /> Allow scoped JSON export</label>
+      </fieldset>
+      <div><Button type="submit">Assign access</Button></div>
+    </fieldset></form>
+    <h3>Assignment history</h3>
+    {items.length === 0 ? <p>No assignments recorded.</p> : <ScrollTable name="BIR assignment history">
+      <thead><tr>{['Identity', 'Scope', 'Reference', 'Effective', 'Expires', 'Status', 'Action'].map(text => <th key={text} scope="col">{text}</th>)}</tr></thead>
+      <tbody>{items.map(item => <tr key={item.id}>
+        <td>{users.find(user => user.userId === item.userId)?.email ?? item.userId}</td>
+        <td>{branches.find(branch => branch.id === item.branchId)?.name ?? 'Company'}{item.rdoCode ? ' · RDO ' + item.rdoCode : ''}</td>
+        <td>{item.reference}</td><td>{dateTime(item.startsAt)}</td><td>{dateTime(item.expiresAt)}</td>
+        <td>{item.revokedAt ? 'Revoked · ' + dateTime(item.revokedAt) : new Date(item.expiresAt) <= new Date() ? 'Expired'
+          : new Date(item.startsAt) > new Date() ? 'Scheduled' : 'Active'}</td>
+        <td>{!item.revokedAt && <Button variant="light" disabled={busy} onClick={() =>
+          void run(() => api(base + '/grants/' + item.id + '/revoke', 'POST'), 'Assignment revoked.')}>Revoke assignment</Button>}</td>
+      </tr>)}</tbody>
+    </ScrollTable>}
+    <Pagination page={page} more={hasMore} onChange={setPage} />
+  </Card>
+}

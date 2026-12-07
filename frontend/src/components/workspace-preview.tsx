@@ -26,7 +26,7 @@ const navigation = [
 
 export function WorkspacePreview() {
   const table = useReactTable({ data: documents, columns, getCoreRowModel: getCoreRowModel() })
-  return <div className="workspace" aria-label="Sample EMBM eFiscal workspace">
+  return <div className="workspace" aria-label="Sample EMBM EFiscal workspace">
     <div className="workspace-bar"><span><PanelLeft size={13} /> e-Invoicing workspace</span><Badge>Sample data</Badge></div>
     <div className="workspace-body">
       <aside className="workspace-nav" aria-label="Sample workspace sections">

@@ -14,14 +14,25 @@ internal record WalletAdjustment(int Quantity, string Reference, string Reason);
 
 internal static class VendorBillingEndpoints
 {
+    internal const string Manage = "Billing.ManagePlatform";
+
     public static void MapVendorBilling(this WebApplication app)
     {
         var vendor = app.MapGroup("/api/vendor/billing").RequireAuthorization("vendor").AddEndpointFilter(ApiSupport.Protect);
         vendor.MapGet("/catalog", Catalog);
-        vendor.MapPost("/plans", Plan);
-        vendor.MapPost("/packages", Package);
         vendor.MapGet("/monitor", Monitor);
-        vendor.MapPost("/wallets/{subscriber:guid}/adjustments", Adjust);
+        vendor.MapPost("/plans", Plan).AddEndpointFilter(RequireManagement);
+        vendor.MapPost("/packages", Package).AddEndpointFilter(RequireManagement);
+        vendor.MapPost("/wallets/{subscriber:guid}/adjustments", Adjust).AddEndpointFilter(RequireManagement);
+    }
+
+    private static async ValueTask<object?> RequireManagement(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        var db = http.RequestServices.GetRequiredService<EfiscalDbContext>();
+        return await db.VendorConnectorGrants.AnyAsync(x => x.UserId == http.UserId() && x.Permission == Manage, http.RequestAborted)
+            ? await next(context)
+            : ApiSupport.Problem(403, "Platform billing management permission is required.");
     }
 
     private static async Task<IResult> Catalog(EfiscalDbContext db, CancellationToken ct) =>
@@ -104,7 +115,7 @@ internal static class VendorBillingEndpoints
             subscriptions = subscriptions.Select(x => new { x.sub.SubscriberId, x.Name, plan = x.plan.Name, x.sub.PeriodEnd,
                 status = CreditEngine.Status(x.sub, x.plan, now) }),
             payments = orders.Select(x => new { x.Id, x.SubscriberId, x.Purpose, x.Amount, x.Currency, x.CreatedAt, x.Payment.Provider,
-                x.Payment.ProviderPaymentId, x.Payment.FailureReason, status = CheckoutService.DisplayStatus(x, now).ToString() }) });
+                x.Payment.ProviderPaymentId, status = CheckoutService.DisplayStatus(x, now).ToString() }) });
     }
 
     private static async Task<IResult> Adjust(Guid subscriber, WalletAdjustment input, HttpContext http, CreditEngine engine, CancellationToken ct)

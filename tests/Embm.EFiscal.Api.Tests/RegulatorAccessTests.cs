@@ -1,0 +1,88 @@
+using System.Net;
+using Embm.EFiscal.Api.Modules.Connect;
+using Embm.EFiscal.Api.Modules.Reporting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Embm.EFiscal.Api.Tests;
+
+public sealed partial class IdentityTenantTests
+{
+    [PostgresFact]
+    public async Task VendorAssignsExplicitCompanyGrantAndReaderLosesAccessOnRevocation()
+    {
+        using var owner = await BillingBuyer();
+        var first = await PaidCompany(owner, "BIRFIRST");
+        var second = await CreateCompany(owner, first.Subscriber, "BIRSECOND");
+        var otherBranch = (await Json(owner, $"/api/workspace/{first.Subscriber}/companies/{second}/branches"))
+            .EnumerateArray().First().GetProperty("id").GetGuid();
+        var invoice = Input(first, "SalesInvoice");
+        var document = await CommitDocument(owner, first, "SalesInvoice", invoice, await DocPreview(owner, first, "SalesInvoice", invoice));
+        var order = Input(first, "SalesOrder");
+        await CommitDocument(owner, first, "SalesOrder", order, await DocPreview(owner, first, "SalesOrder", order));
+
+        using var admin = await ConnectorVendor(VendorRegulatorAccess.Manage);
+        using var monitor = await ConnectorVendor(ConnectorRules.View);
+        var root = $"/api/vendor/companies/{first.Subscriber}";
+        var access = $"{root}/{first.Company}/bir-access";
+        var email = Email("bir-synthetic");
+        var profile = new { email, fullName = "Fictional regulator", password = _password };
+        await Expect(Mutate(monitor, access + "/identities", profile), HttpStatusCode.Forbidden);
+        await Expect(Mutate(owner, access + "/identities", profile), HttpStatusCode.Forbidden);
+        var user = (await RequestJson(admin, access + "/identities", profile)).GetProperty("userId").GetGuid();
+
+        object Grant(Guid branch) => new { userId = user, branchId = branch, categories = new[] { "company", "documents", "tax-summary", "structured" },
+            canExport = true, reference = "Fictional authorization", startsAt = DateTimeOffset.UtcNow.AddMinutes(-2),
+            expiresAt = DateTimeOffset.UtcNow.AddDays(1) };
+        await Expect(Mutate(admin, access + "/grants", Grant(otherBranch)), HttpStatusCode.BadRequest);
+        var grant = (await RequestJson(admin, access + "/grants", Grant(first.Branch))).GetProperty("id").GetGuid();
+
+        using var reader = Browser();
+        await Expect(Mutate(reader, "/api/auth/login", profile), HttpStatusCode.Unauthorized);
+        await Expect(Mutate(reader, "/api/auth/bir/login", profile), HttpStatusCode.NoContent);
+        Assert.Single((await Json(reader, "/api/bir/grants")).GetProperty("items").EnumerateArray());
+        await Expect(reader.GetAsync("/api/vendor/monitoring/overview"), HttpStatusCode.Forbidden);
+        await Expect(Mutate(reader, $"/api/workspace/{first.Subscriber}/companies/{first.Company}/reporting/settings", new { }, HttpMethod.Put),
+            HttpStatusCode.Forbidden);
+
+        string Path(Guid company, Guid? branch = null) => "/api/bir/records/documents?grantId=" + grant +
+            $"&subscriberId={first.Subscriber}&companyId={company}&from={invoice.Date:yyyy-MM-dd}&through={invoice.Date:yyyy-MM-dd}" +
+            (branch is null ? "" : "&branchId=" + branch);
+        var result = Assert.Single((await Json(reader, Path(first.Company))).GetProperty("items").EnumerateArray());
+        Assert.Equal(document.GetProperty("id").GetGuid(), result.GetProperty("id").GetGuid());
+        var companyRows = (await Json(reader, Path(first.Company).Replace("/records/documents", "/records/company"))).GetProperty("items");
+        Assert.Equal("BIRFIRST Synthetic Company", Assert.Single(companyRows.EnumerateArray()).GetProperty("company").GetString());
+        var structure = (await Json(reader, Path(first.Company).Replace("/records/documents", "/records/structured"))).GetProperty("items");
+        Assert.Equal(document.GetProperty("id").GetGuid(), Assert.Single(structure.EnumerateArray()).GetProperty("documentId").GetGuid());
+        await Expect(reader.GetAsync(Path(second)), HttpStatusCode.NotFound);
+        await Expect(reader.GetAsync(Path(first.Company, otherBranch)), HttpStatusCode.NotFound);
+        await Expect(reader.GetAsync(Path(first.Company) + "&export=true"), HttpStatusCode.OK);
+        await Expect(Mutate(admin, $"{root}/{second}/bir-access/grants/{grant}/revoke"), HttpStatusCode.NotFound);
+        await Expect(Mutate(admin, $"{access}/grants/{grant}/revoke"), HttpStatusCode.NoContent);
+        await Expect(reader.GetAsync(Path(first.Company)), HttpStatusCode.NotFound);
+        Assert.Empty((await Json(reader, "/api/bir/grants")).GetProperty("items").EnumerateArray());
+        await Db(async db => Assert.True(await db.Set<RegulatorReadAudit>().AnyAsync(x => x.GrantId == grant && x.Export && x.Count == 1)));
+    }
+
+    [PostgresFact]
+    public async Task ReportingSettingsAreCompanyOwnedAndProductionRegulatorSignInIsDisabled()
+    {
+        using var owner = await BillingBuyer();
+        var first = await PaidCompany(owner, "BIRSETTINGS");
+        var second = await CreateCompany(owner, first.Subscriber, "BIROTHER");
+        using var vendor = await ConnectorVendor(VendorRegulatorAccess.Manage);
+        string Settings(Guid company) => $"/api/workspace/{first.Subscriber}/companies/{company}/reporting/settings";
+        await Expect(vendor.GetAsync(Settings(first.Company)), HttpStatusCode.Forbidden);
+        await Expect(Mutate(owner, Settings(first.Company), new { connectorVersion = -1 }, HttpMethod.Put), HttpStatusCode.BadRequest);
+        await Expect(Mutate(owner, Settings(first.Company), new { connectorVersion = (int?)null }, HttpMethod.Put), HttpStatusCode.OK);
+        var settings = await Json(owner, Settings(first.Company));
+        Assert.Equal(first.Company, settings.GetProperty("setting").GetProperty("companyId").GetGuid());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, (await Json(owner, Settings(second))).GetProperty("setting").ValueKind);
+
+        using var app = Host("Production");
+        using var production = app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        Assert.False((await Json(production, "/api/auth/bir/availability")).GetProperty("enabled").GetBoolean());
+        await Expect(production.PostAsync("/api/auth/bir/login", null), HttpStatusCode.Forbidden);
+    }
+}

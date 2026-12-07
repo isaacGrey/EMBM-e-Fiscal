@@ -137,7 +137,7 @@ export function GetStarted() {
   const offer = selected?.billing[billing]
   const invalid = (planId !== null && !selected) || (requested !== null && !isBilling(requested))
   return <main id="main-content">
-    <PageIntro label="SUBSCRIPTION REGISTRATION" title="Get started with EMBM eFiscal">
+    <PageIntro label="SUBSCRIPTION REGISTRATION" title="Get started with EMBM EFiscal">
       Choose a subscription and verify your email to continue.
     </PageIntro>
     <section className="section section-tint"><div className="container">

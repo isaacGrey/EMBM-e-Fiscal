@@ -90,6 +90,9 @@ internal static class ReportingOperations
         var canSimulate = env.IsDevelopment() && access.Grant.Subscriber.DevelopmentFixture && access.Grant.Grants.Contains(Permissions.CompanyManage);
         var active = canSimulate ? await RegulatoryConnector.LatestEvents(db).Where(x => x.State == "Active")
             .Select(x => (int?)x.Version).SingleOrDefaultAsync(ct) : null;
+        if (active.HasValue && await db.Set<CompanyReportingSetting>().FindAsync([subscriber, company], ct) is { } setting &&
+            setting.ConnectorVersion != active)
+            active = null;
         return Results.Ok(new { items = rows, activeConnector = active, scenarios = canSimulate ? RegulatoryConnector.Scenarios : [],
             canPrepare = access.Grant.Grants.Contains(Permissions.CompanyManage), governmentStatus = "NotSubmitted" });
     }
@@ -125,6 +128,9 @@ internal static class ReportingOperations
         RegulatoryConnectorVersion? connector = null;
         if (simulation)
         {
+            var setting = await db.Set<CompanyReportingSetting>().FindAsync([subscriber, company], ct);
+            if (setting is not null && (setting.ConnectorVersion is null || setting.ConnectorVersion != version))
+                return ApiSupport.Problem(409, "The selected company has not enabled this simulator version.");
             connector = await db.Set<RegulatoryConnectorVersion>().AsNoTracking().SingleOrDefaultAsync(x => x.Number == version &&
                 x.Environment == "DevelopmentSimulation" && RegulatoryConnector.LatestEvents(db).Any(y => y.Version == x.Number && y.State == "Active"), ct);
             if (connector is null || (docs.Length > 1 || scenario == "PartialBatch") && !connector.Batch ||

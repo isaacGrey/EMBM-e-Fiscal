@@ -1,0 +1,122 @@
+using Embm.EFiscal.Api.Infrastructure;
+using Embm.EFiscal.Api.Modules.Identity;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace Embm.EFiscal.Api.Modules.Reporting;
+
+internal static class VendorRegulatorAccess
+{
+    internal const string Manage = "Regulator.ManageDevelopmentAccess";
+
+    private sealed record ProvisionInput(string Email, string FullName, string Password);
+    private sealed record GrantInput(Guid UserId, Guid? BranchId, string? RdoCode,
+        string[] Categories, bool CanExport, string Reference, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt);
+
+    internal static void MapVendorRegulatorAccess(this WebApplication app)
+    {
+        if (!RegulatorAccess.Enabled(app.Environment, app.Configuration)) return;
+        var group = app.MapGroup("/api/vendor/companies/{subscriber:guid}/{company:guid}/bir-access")
+            .RequireAuthorization("vendor").AddEndpointFilter(ApiSupport.Protect)
+            .RequireRateLimiting("connector-operation").WithTags("Development regulator administration");
+        group.AddEndpointFilter(async (context, next) =>
+        {
+            var http = context.HttpContext;
+            var db = http.RequestServices.GetRequiredService<EfiscalDbContext>();
+            var ct = http.RequestAborted;
+            if (!await db.VendorConnectorGrants.AnyAsync(x => x.UserId == http.UserId() && x.Permission == Manage, ct))
+                return ApiSupport.Problem(403, "Regulator access administration permission is required.");
+            if (!Guid.TryParse(http.Request.RouteValues["subscriber"]?.ToString(), out var subscriber) ||
+                !Guid.TryParse(http.Request.RouteValues["company"]?.ToString(), out var company) ||
+                !await db.Subscribers.AnyAsync(x => x.Id == subscriber && x.DevelopmentFixture, ct) ||
+                !await db.TaxpayerProfiles.AnyAsync(x => x.SubscriberId == subscriber && x.CompanyId == company, ct))
+                return Results.NotFound();
+            return await next(context);
+        });
+        group.MapGet("", List);
+        group.MapPost("/identities", Provision);
+        group.MapPost("/grants", Grant);
+        group.MapPost("/grants/{id:guid}/revoke", Revoke);
+    }
+
+    private static async Task<IResult> List(Guid subscriber, Guid company, int? page, EfiscalDbContext db, CancellationToken ct)
+    {
+        var number = Math.Clamp(page ?? 1, 1, 10000);
+        var branches = await db.Branches.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company)
+            .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name }).ToArrayAsync(ct);
+        var users = await db.UserIdentities.AsNoTracking().Where(x => x.User.Kind == IdentityKind.Regulator &&
+                x.User.DevelopmentFixture).OrderBy(x => x.NormalizedEmail)
+            .Select(x => new { x.UserId, x.Email, x.User.FullName, status = x.User.Status.ToString() }).ToArrayAsync(ct);
+        var items = await db.Set<RegulatorGrant>().AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company)
+            .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Skip((number - 1) * 25).Take(26).ToArrayAsync(ct);
+        var companyName = await db.Companies.Where(x => x.SubscriberId == subscriber && x.Id == company)
+            .Select(x => x.RegisteredName).SingleAsync(ct);
+        return Results.Ok(new { companyName, branches, users, categories = RegulatorAccess.Categories,
+            items = items.Take(25), page = number, hasMore = items.Length > 25 });
+    }
+
+    private static async Task<IResult> Provision(Guid subscriber, ProvisionInput input, EfiscalDbContext db,
+        IPasswordHasher<User> hasher, HttpContext http, CancellationToken ct)
+    {
+        if (!ApiSupport.Email(input.Email) || !input.Email.Trim().EndsWith("@example.test", StringComparison.OrdinalIgnoreCase) ||
+            !ApiSupport.Text(input.FullName, 100) || !IdentitySecurity.ValidPassword(input.Password))
+            return ApiSupport.Invalid("identity", "Use an example.test address, a fictional name and a valid password.");
+
+        var user = IdentitySecurity.CreateUser(hasher, input.Email.Trim(), input.FullName.Trim(), "", input.Password, verified: true);
+        user.Kind = IdentityKind.Regulator;
+        user.DevelopmentFixture = true;
+        db.Users.Add(user);
+        db.Audit("Regulator.FixtureBootstrapped", http.UserId(), subscriber, user.Id);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException error) when (ApiSupport.IsUniqueViolation(error))
+        {
+            return ApiSupport.Problem(409, "This address is already registered.");
+        }
+        return Results.Ok(new { userId = user.Id });
+    }
+
+    private static async Task<IResult> Grant(Guid subscriber, Guid company, GrantInput input, EfiscalDbContext db,
+        HttpContext http, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (input.Categories is not { Length: > 0 } || input.Categories.Length > RegulatorAccess.Categories.Length ||
+            input.Categories.Distinct().Count() != input.Categories.Length || !input.Categories.All(RegulatorAccess.Categories.Contains) ||
+            !ApiSupport.Text(input.Reference, 160) || input.StartsAt >= input.ExpiresAt ||
+            input.ExpiresAt <= now || input.ExpiresAt > now.AddDays(90))
+            return ApiSupport.Invalid("grant", "Choose categories, an authorization reference and an expiration within 90 days.");
+
+        if (!await db.Users.AnyAsync(x => x.Id == input.UserId && x.Kind == IdentityKind.Regulator &&
+            x.DevelopmentFixture && x.Status == IdentityStatus.Verified, ct))
+            return Results.NotFound();
+        if (input.BranchId.HasValue && !await db.Branches.AnyAsync(x => x.SubscriberId == subscriber &&
+            x.CompanyId == company && x.Id == input.BranchId, ct))
+            return ApiSupport.Invalid("branchId", "Choose a branch in the selected company.");
+        var rdo = string.IsNullOrWhiteSpace(input.RdoCode) ? null : input.RdoCode.Trim().ToUpperInvariant();
+        if (rdo is not null && !await db.RdoAssignments.AnyAsync(x => x.SubscriberId == subscriber &&
+            x.CompanyId == company && x.Code == rdo && (x.BranchId == null || input.BranchId == null || x.BranchId == input.BranchId), ct))
+            return ApiSupport.Invalid("rdoCode", "Choose a registered RDO for the selected company or branch.");
+
+        var grant = new RegulatorGrant { UserId = input.UserId, SubscriberId = subscriber, CompanyId = company,
+            BranchId = input.BranchId, RdoCode = rdo, StartsAt = input.StartsAt.ToUniversalTime(),
+            ExpiresAt = input.ExpiresAt.ToUniversalTime(), Reference = input.Reference.Trim(),
+            Categories = input.Categories, CanExport = input.CanExport, CreatedBy = http.UserId(), CreatedAt = now };
+        db.Add(grant);
+        db.Audit("Regulator.FixtureGrantIssued", http.UserId(), subscriber, grant.Id);
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { grant.Id });
+    }
+
+    private static async Task<IResult> Revoke(Guid subscriber, Guid company, Guid id, EfiscalDbContext db,
+        HttpContext http, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var now = DateTimeOffset.UtcNow;
+        var updated = await db.Set<RegulatorGrant>().Where(x => x.Id == id && x.SubscriberId == subscriber &&
+            x.CompanyId == company && x.RevokedAt == null).ExecuteUpdateAsync(change => change.SetProperty(x => x.RevokedAt, now), ct);
+        if (updated == 0) return Results.NotFound();
+        db.Audit("Regulator.FixtureGrantRevoked", http.UserId(), subscriber, id);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.NoContent();
+    }
+}

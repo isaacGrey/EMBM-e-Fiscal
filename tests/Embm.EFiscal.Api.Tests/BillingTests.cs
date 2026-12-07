@@ -217,6 +217,10 @@ public sealed partial class IdentityTenantTests
             var vendor = NewIdentity(email);
             vendor.Kind = IdentityKind.Vendor;
             db.Users.Add(vendor);
+            db.VendorConnectorGrants.Add(new Embm.EFiscal.Api.Modules.Connect.VendorConnectorGrant
+            {
+                UserId = vendor.Id, Permission = VendorBillingEndpoints.Manage
+            });
             await db.SaveChangesAsync();
         });
         using var vendorBrowser = Browser();
@@ -225,6 +229,8 @@ public sealed partial class IdentityTenantTests
         var code = "annual-" + Guid.NewGuid().ToString("N")[..12];
         var plan = new PublishPlan(code, "Annual allocation test", "Synthetic plan for monthly allocation.", 20.01m, 199.99m, 10, 125,
             "monthly", 2, 3, 1, ["autocount"], ["Accounting"], ["Invoice"], 40, true, true, false, 5, true, DateTimeOffset.UtcNow);
+        using var monitor = await ConnectorVendor(Embm.EFiscal.Api.Modules.Connect.ConnectorRules.View);
+        await Expect(Mutate(monitor, "/api/vendor/billing/plans", plan), HttpStatusCode.Forbidden);
         using var published = await Mutate(vendorBrowser, "/api/vendor/billing/plans", plan);
         Assert.Equal(HttpStatusCode.OK, published.StatusCode);
         var v1 = (await published.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();

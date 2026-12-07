@@ -26,6 +26,7 @@ const Invitation = lazy(() => import('@/pages/identity').then(module => ({ defau
 const VendorWorkspace = lazy(() => import('@/pages/identity').then(module => ({ default: module.VendorWorkspace })))
 const ClientWorkspace = lazy(() => import('@/pages/workspace').then(module => ({ default: module.ClientWorkspace })))
 const BirSignIn = lazy(() => import('@/pages/portals').then(module => ({ default: module.BirSignIn })))
+const BirWorkspace = lazy(() => import('@/pages/regulator').then(module => ({ default: module.BirWorkspace })))
 const PortalLayout = lazy(() => import('@/pages/portals').then(module => ({ default: module.PortalLayout })))
 const queryClient = new QueryClient()
 
@@ -74,6 +75,8 @@ function App() {
         <Route path="/portal/client/*" element={<ClientWorkspace />} />
         <Route path="/preview/client" element={<PortalLayout role="client" />} />
         <Route path="/portal/vendor" element={<VendorWorkspace />} />
+        {['subscribers', 'companies', 'subscriptions', 'credits', 'bir-access', 'system', 'security', 'platform'].map(section =>
+          <Route key={section} path={'/portal/vendor/' + section} element={<VendorWorkspace />} />)}
         <Route path="/portal/vendor/access" element={<VendorWorkspace />} />
         <Route path="/portal/vendor/bir-connector" element={<VendorWorkspace />} />
         <Route path="/portal/vendor/taxpayer-review" element={<VendorWorkspace />} />
@@ -81,8 +84,8 @@ function App() {
         <Route path="/portal/vendor/regulatory-schemas" element={<VendorWorkspace />} />
         <Route path="/portal/vendor/connectors" element={<VendorWorkspace />} />
         <Route path="/portal/vendor/connectors/:connectorId" element={<VendorWorkspace />} />
-        <Route path="/portal/bir" element={<PortalLayout role="bir" />} />
-        <Route path="*" element={<main className="container section" id="main-content"><h1>Page not found</h1><Link className="text-link" to="/">Back to EMBM eFiscal</Link></main>} />
+        <Route path="/portal/bir" element={<BirWorkspace />} />
+        <Route path="*" element={<main className="container section" id="main-content"><h1>Page not found</h1><Link className="text-link" to="/">Back to EMBM EFiscal</Link></main>} />
       </Routes>
     </Suspense>
   </>

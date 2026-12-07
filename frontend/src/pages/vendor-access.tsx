@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Badge, Button, Card, Dialog, DialogContent, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
+import { Badge, Button, Card, Dialog, DialogContent, ErrorState, Field, Input, LoadingState, Table } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
 import './documents.css'
 import './workspace.css'
@@ -11,17 +11,12 @@ type UserAccess = {
   user: AccessUser
   canManage: boolean
   sessions: { id: string; createdAt: string; expiresAt: string }[]
-  memberships: Membership[]
-  companyChoices: { id: string; subscriberId: string; code: string; registeredName: string }[]
-  roles: { id: string; name: string; grants: string[] }[]
-  companies: { subscriberId: string; companyId: string }[]
   permissions: string[]
   audit: { actorId: string; action: string; at: string }[]
 }
-type Membership = { subscriberId: string; name: string; roleId: string; editable: boolean }
 type FinancialRule = { id: string; label: string; authority: string; source: string; supportedFrom: string
   version: string; verificationStatus: string; restrictions: string }
-type Change = { label: string; endpoint: string; method?: 'PUT'; data?: { status: string } | { roleId: string; companyIds: string[] } }
+type Change = { label: string; endpoint: string; data?: { status: string } }
 const base = '/vendor/access/users'
 const key = ['vendor-access']
 
@@ -56,7 +51,7 @@ export function VendorAccess() {
     setFailure('')
     setNotice('')
     try {
-      await api(action.endpoint, action.method ?? 'POST', action.data)
+      await api(action.endpoint, 'POST', action.data)
       await client.invalidateQueries({ queryKey: key })
       setAction(undefined)
       setNotice('Access change saved.')
@@ -105,18 +100,9 @@ export function VendorAccess() {
               {account.canManage && <Button type="button" variant="light" onClick={() => setAction({
                 endpoint: path + '/sessions/' + session.id + '/revoke', label: 'Revoke session',
               })}>Revoke session</Button>}</dd></div>)}</dl> : <p>No active sessions.</p>}
-        <details><summary>Memberships and grants</summary>
-          {!account.memberships.length && !account.companies.length && !account.permissions.length && <p>No direct assignments.</p>}
-          <dl className="workspace-definitions">
-            {account.memberships.map(membership => <div key={membership.subscriberId}><dt>{membership.name}</dt><dd>{membership.roleId}</dd></div>)}
-            {account.permissions.map(permission => <div key={permission}><dt>Vendor permission</dt><dd>{permission}</dd></div>)}
-          </dl>
-          {account.canManage && account.memberships.filter(membership => membership.editable).map(membership =>
-            <MembershipEditor key={membership.subscriberId + ':' + membership.roleId + ':' + account.companies.map(x => x.companyId).join(',')}
-              account={account} membership={membership} stage={(roleId, companyIds) => setAction({
-                label: 'Update role and company access', endpoint: path + '/memberships/' + membership.subscriberId,
-                method: 'PUT', data: { roleId, companyIds },
-              })} />)}
+        <details><summary>Platform permissions</summary>
+          {account.permissions.length ? <ul className="grants-grid">{account.permissions.map(permission =>
+            <li key={permission}>{permission}</li>)}</ul> : <p>No direct platform permissions.</p>}
         </details>
         <details><summary>Access change history</summary>
           {account.audit.length ? <dl className="workspace-definitions">{account.audit.map((event, index) =>
@@ -147,28 +133,4 @@ export function VendorAccess() {
       </DialogContent>}
     </Dialog>
   </div>
-}
-
-function MembershipEditor({ account, membership, stage }: {
-  account: UserAccess; membership: Membership; stage: (roleId: string, companyIds: string[]) => void
-}) {
-  const [role, setRole] = useState(membership.roleId)
-  const [companies, setCompanies] = useState(account.companies.filter(x => x.subscriberId === membership.subscriberId).map(x => x.companyId))
-  const key = 'membership-role-' + membership.subscriberId
-  const choices = account.companyChoices.filter(x => x.subscriberId === membership.subscriberId)
-  return <fieldset className="access-rule company-checks">
-    <legend>{membership.name}</legend>
-    <Field id={key} label="Client team role"><Select id={key} value={role} onChange={event => setRole(event.target.value)}>
-      {account.roles.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
-    </Select></Field>
-    {choices.map(company => <label className="doc-check" key={company.id}>
-      <input type="checkbox" checked={companies.includes(company.id)} onChange={event => setCompanies(current =>
-        event.target.checked ? [...current, company.id] : current.filter(id => id !== company.id))} />
-      {company.code} · {company.registeredName}
-    </label>)}
-    <details><summary>Permissions for selected role</summary>
-      <ul className="grants-grid">{account.roles.find(option => option.id === role)?.grants.map(grant => <li key={grant}>{grant}</li>)}</ul>
-    </details>
-    <Button type="button" variant="light" disabled={!companies.length} onClick={() => stage(role, companies)}>Review assignment</Button>
-  </fieldset>
 }

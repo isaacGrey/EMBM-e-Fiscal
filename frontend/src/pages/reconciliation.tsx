@@ -193,7 +193,7 @@ function ComparisonPanel({ base, id }: { base: string; id: string }) {
   return <>
     <Card className="workspace-card connect-stack"><h2>Side-by-side comparison</h2>
       <dl className="workspace-definitions">
-        <div><dt>Original EMBM eFiscal document</dt><dd>{check.number ?? 'No corresponding eFiscal document'}</dd></div>
+        <div><dt>Original EMBM EFiscal document</dt><dd>{check.number ?? 'No corresponding eFiscal document'}</dd></div>
         <div><dt>Actual accounting record</dt><dd>{check.externalNumber ?? 'No accounting record in this verification'}</dd></div>
         <div><dt>Financial result</dt><dd>{status(check.status)}</dd></div><div><dt>Verification completeness</dt><dd>{status(check.completeness)}</dd></div>
         <div><dt>Coverage and comparison policy</dt><dd>{coverage ? 'v' + coverage.number + ' · ' + status(coverage.mode) : 'Default exact comparison'}</dd></div>

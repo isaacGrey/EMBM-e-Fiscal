@@ -89,7 +89,8 @@ internal static class ConnectorRules
     {
         var current = await db.VendorConnectorGrants.Where(x => x.UserId == user).Select(x => x.Permission).ToListAsync();
         db.VendorConnectorGrants.AddRange(VendorGrants.Concat(Reporting.VendorAccreditation.Grants).Append(Reporting.VendorRegulatoryReview.Manage).Concat(Reporting.RegulatoryConnector.Grants)
-            .Append(Identity.VendorAccessEndpoints.Manage).Except(current)
+            .Append(Identity.VendorAccessEndpoints.Manage).Append(Reporting.VendorRegulatorAccess.Manage)
+            .Append(Billing.VendorBillingEndpoints.Manage).Except(current)
             .Select(permission => new VendorConnectorGrant { UserId = user, Permission = permission }));
     }
 }

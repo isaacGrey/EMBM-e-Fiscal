@@ -13,7 +13,7 @@ type PackageVersion = Version & { credits: number; price: number; validityDays: 
 type Catalog = { plans: PlanVersion[]; packages: PackageVersion[] }
 type Monitor = {
   total: number; subscriptions: { subscriberId: string; name: string; plan: string; status: string; periodEnd: string }[]
-  payments: { id: string; purpose: string; status: string; amount: number; providerPaymentId: string; failureReason: string | null }[]
+  payments: { id: string; purpose: string; status: string; amount: number; providerPaymentId: string }[]
   wallets: { id: string; subscriberId: string; available: number; projectionMismatch: boolean }[]
 }
 const money = (raw: FormData, field: string) => raw.get(field)
@@ -24,13 +24,13 @@ const flag = (raw: FormData, field: string) => raw.get(field) === 'on'
 const date = (value: string) => manilaTimestamp.format(new Date(value))
 const catalogKey = ['vendor-commercial', 'catalog']
 
-export function VendorBilling() {
-  const catalog = useQuery({ queryKey: catalogKey, queryFn: () => api<Catalog>('/vendor/billing/catalog'), retry: false })
+export function VendorBilling({ monitoring = false }: { monitoring?: boolean }) {
+  const catalog = useQuery({ queryKey: catalogKey, queryFn: () => api<Catalog>('/vendor/billing/catalog'), enabled: !monitoring, retry: false })
   const [page, setPage] = useState(1)
   const monitor = useQuery({ queryKey: ['vendor-commercial', 'monitor', page],
     queryFn: () => api<Monitor>('/vendor/billing/monitor?page=' + page), retry: false })
   return <section className="workspace-stack vendor-commercial" aria-label="Commercial management">
-    {catalog.isPending ? <LoadingState /> : catalog.isError ? <ErrorState>{errorMessage(catalog.error)}</ErrorState> : <>
+    {monitoring ? null : catalog.isPending ? <LoadingState /> : catalog.isError ? <ErrorState>{errorMessage(catalog.error)}</ErrorState> : <>
       <Card className="workspace-card billing-card"><h2>Plan and credit package versions</h2>
         <VersionTable items={catalog.data.plans} />
         <VersionTable items={catalog.data.packages} />
@@ -49,9 +49,9 @@ export function VendorBilling() {
         {monitor.data.wallets.some(wallet => wallet.projectionMismatch) && <ErrorState>A wallet projection needs reconciliation.</ErrorState>}
         <h3>Payments and renewal attempts</h3>
         <div className="billing-table" role="region" aria-label="Payments and renewal attempts" tabIndex={0}><Table>
-          <thead><tr>{['Reference', 'Purpose', 'Amount', 'Status', 'Exception'].map(item => <th key={item} scope="col">{item}</th>)}</tr></thead>
+          <thead><tr>{['Reference', 'Purpose', 'Amount', 'Status'].map(item => <th key={item} scope="col">{item}</th>)}</tr></thead>
           <tbody>{monitor.data.payments.map(item => <tr key={item.id}><td>{item.providerPaymentId}</td><td>{item.purpose}</td>
-            <td><Money amount={item.amount} /></td><td>{item.status}</td><td>{item.failureReason ?? '—'}</td></tr>)}</tbody>
+            <td><Money amount={item.amount} /></td><td>{item.status}</td></tr>)}</tbody>
         </Table></div>
         {monitor.data.total > 25 && <div className="access-actions">
           <Button variant="light" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous page</Button>
@@ -59,7 +59,7 @@ export function VendorBilling() {
         </div>}
       </>}
     </Card>
-    {monitor.data && <WalletAdjustmentForm subscribers={monitor.data.subscriptions} />}
+    {!monitoring && monitor.data && <WalletAdjustmentForm subscribers={monitor.data.subscriptions} />}
   </section>
 }
 function WalletAdjustmentForm({ subscribers }: { subscribers: Monitor['subscriptions'] }) {

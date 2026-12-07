@@ -70,7 +70,7 @@ test('homepage renders, and section navigation and FAQs work', async ({ page }, 
 test('onboarding leads to the sample client portal and the real health endpoint', async ({ page }) => {
   await page.goto('/')
   await page.locator('.hero').getByRole('link', { name: 'Get Started' }).click()
-  await expect(page.getByRole('heading', { name: 'Get started with EMBM eFiscal' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Get started with EMBM EFiscal' })).toBeVisible()
   await page.getByRole('link', { name: 'Explore sample workspace' }).click()
   await expect(page.getByText('Local API healthy')).toBeVisible()
   await page.getByRole('button', { name: 'About this preview' }).click()
@@ -85,7 +85,7 @@ test('onboarding leads to the sample client portal and the real health endpoint'
   await expect(page.getByRole('heading', { name: 'Forgot Password' })).toBeVisible()
 })
 
-test('privileged previews expose no records or usable account sign-in', async ({ page }) => {
+test('privileged previews expose no records and government sign-in remains gated', async ({ page }) => {
   await page.goto('/portal/vendor')
   await expect(page.getByRole('table')).toHaveCount(0)
   await page.getByRole('link', { name: 'Sign In', exact: true }).click()
@@ -97,8 +97,10 @@ test('privileged previews expose no records or usable account sign-in', async ({
   await page.goto('/portal/bir')
   await expect(page.getByRole('heading', { name: 'Access unavailable' })).toBeVisible()
   await page.getByRole('link', { name: 'Sign In' }).click()
-  await expect(page.getByLabel('Authorized government email or user ID')).toBeVisible()
+  const localFixture = process.env.EFISCAL_LOCAL_BIR === '1'
+  await expect(page.getByLabel(localFixture ? 'Synthetic regulator email' : 'Authorized government email or user ID')).toBeVisible()
   await page.getByLabel('Requested RDO context (optional)').fill('039')
-  await expect(page.getByRole('button', { name: 'Sign In' })).toBeDisabled()
+  if (localFixture) await expect(page.getByRole('button', { name: 'Sign In' })).toBeEnabled()
+  else await expect(page.getByRole('button', { name: 'Sign In' })).toBeDisabled()
   await expect(page.getByText('An RDO request never grants access.', { exact: false })).toBeVisible()
 })

@@ -212,7 +212,7 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
             await db.SaveChangesAsync();
         });
         using var development = Browser();
-        await Expect(development.PostAsJsonAsync("/api/auth/bir/login", new { email, password = _password, rdo = "001" }), HttpStatusCode.Forbidden);
+        await Expect(development.PostAsJsonAsync("/api/auth/bir/login", new { email, password = _password, rdo = "001" }), HttpStatusCode.BadRequest);
         await Expect(Mutate(development, "/api/auth/vendor/login", new { email = vendor, password = _password }), HttpStatusCode.NoContent);
         await Expect(development.GetAsync("/api/workspace"), HttpStatusCode.Forbidden);
         using var production = Host("Production");
@@ -328,7 +328,7 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
     private WebApplicationFactory<Program> Host(string environment) => _host.WithWebHostBuilder(builder => builder.UseEnvironment(environment)
         .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?> {
             ["ConnectionStrings:Efiscal"] = _database, ["Identity:DevelopmentMailbox"] = _mail,
-            ["Identity:EnableLocalVendorLogin"] = "true"
+            ["Identity:EnableLocalVendorLogin"] = "true", ["Identity:EnableLocalRegulatorLogin"] = "true"
         })).ConfigureServices(services =>
         {
             services.AddSingleton<IDocumentDeliveryAdapter>(provider => new FaultInjectingDelivery(

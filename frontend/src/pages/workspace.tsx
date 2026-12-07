@@ -12,6 +12,7 @@ import { api, errorMessage, sessionQuery, type ActiveContext, type Branch, type 
 import { billingPeriods, catalogQuery } from '@/lib/subscriptions'
 import { BillingWorkspace, CheckoutButton, HostedCheckout } from './billing'
 import { MasterData } from './master-data'
+import { CompanyBirIntegration } from './company-bir-integration'
 import { ConnectWorkspace } from './connect'
 import { FieldMapping, ReferenceMapping } from './field-mapping'
 import { Synchronization } from './accounting-sync'
@@ -31,7 +32,7 @@ const links = [
   { path: 'credits', label: 'Save & Send Credits', icon: Wallet, billing: true },
   { path: 'billing-history', label: 'Billing History', icon: FileText, billing: true },
   { path: 'provider-billing', label: 'Provider Billing Records', icon: FileText, billing: true, more: true },
-  { path: 'company', label: 'Company Information', icon: FileText, grant: 'Company.Manage' },
+  { path: 'company', label: 'Company Profile', icon: FileText, grant: 'Company.Manage' },
   { path: 'workstations', label: 'Invoicing Workstations', icon: FileText },
   { path: 'documents/SalesInvoice', label: 'Sales Invoices', icon: FileText, grant: 'Invoice.View' },
   { path: 'documents/CreditMemo', label: 'Credit Memos', icon: FileText, grant: 'CreditMemo.View' },
@@ -41,13 +42,14 @@ const links = [
   { path: 'master-data', label: 'Master Data', icon: Database, grant: 'MasterData.View' },
   { path: 'integrations/marketplace', label: 'Integration Marketplace', icon: Settings, integration: true },
   { path: 'integrations/connections', label: 'My Connections', icon: Database, integration: true },
-  { path: 'integrations/company-files', label: 'External Company Files', icon: Building2, hidden: true },
-  { path: 'integrations/stores', label: 'Connected Stores', icon: Store, hidden: true },
+  { path: 'integrations/company-files', label: 'Accounting Software', icon: Building2, integration: true, grant: 'Company.View' },
+  { path: 'integrations/bir', label: 'BIR', icon: ShieldCheck, integration: true, grant: 'Company.Manage' },
+  { path: 'integrations/stores', label: 'E-commerce', icon: Store, integration: true, grant: 'Company.View' },
   { path: 'integrations/field-mapping', label: 'Field Mapping', icon: Settings, integration: true, grant: 'Mapping.Manage', fixture: true, more: true },
   { path: 'integrations/reference-mapping', label: 'Reference Mapping', icon: Database, integration: true, grant: 'Mapping.Manage', fixture: true, more: true },
   { path: 'integrations/synchronization', label: 'Synchronization Center', icon: FileText, integration: true, grant: 'Integration.Manage', fixture: true },
   { path: 'integrations/source-orders', label: 'Source Orders', icon: FileText, integration: true, grant: 'Integration.Manage', more: true },
-  { path: 'integrations/history', label: 'Connection History', icon: FileText, integration: true, grant: 'Integration.Manage', more: true },
+  { path: 'integrations/history', label: 'Connection Activity', icon: FileText, integration: true, grant: 'Integration.Manage', more: true },
   { path: 'integrations/reconciliation-settings', label: 'Reconciliation Settings', icon: Settings, integration: true, grant: 'Reconciliation.ManageCoverage', fixture: true, more: true },
   { path: 'reconciliation', label: 'Reconciliation', icon: ShieldCheck, grant: 'Reconciliation.View', fixture: true },
   { path: 'reporting', label: 'BIR Reporting Preparation', icon: ShieldCheck, compliance: true, grant: 'Reports.View' },
@@ -55,11 +57,11 @@ const links = [
   { path: 'continuity', label: 'Reporting Continuity', icon: ShieldCheck, compliance: true, grant: 'Reports.View', more: true },
   { path: 'preservation', label: 'Record Preservation', icon: ShieldCheck, compliance: true, grant: 'Reports.View', more: true },
   { path: 'regulatory-authorizations', label: 'Regulatory Authorizations', icon: ShieldCheck, compliance: true, grant: 'Regulatory.Evidence.View' },
-  { path: 'delivery', label: 'Delivery & Templates', icon: Settings, grant: 'Company.Manage' },
+  { path: 'delivery', label: 'Email & Templates', icon: Settings, grant: 'Company.Manage' },
   { path: 'taxpayer', label: 'Taxpayer Registration', icon: FileText, grant: 'Company.Manage', more: true },
   { path: 'rdo', label: 'Registered RDO', icon: FileText, grant: 'Company.View', more: true },
-  { path: 'branches', label: 'Branch Management', icon: Building2, grant: 'Branch.View' },
-  { path: 'team', label: 'Team Members', icon: Users, grant: 'Users.Invite' },
+  { path: 'branches', label: 'Branches', icon: Building2, grant: 'Branch.View' },
+  { path: 'team', label: 'Users & Access', icon: Users, grant: 'Users.Invite' },
   { path: 'roles', label: 'Roles and Permissions', icon: ShieldCheck, more: true },
   { path: 'profile', label: 'User Profile', icon: Settings },
   { path: 'security', label: 'Password and Security', icon: ShieldCheck },
@@ -68,20 +70,18 @@ const root = '/portal/client'
 const workspaceKey = (id: string) => ['workspace', id]
 
 const navigationGroups = [
-  { id: 'accounting', label: 'Accounting', icon: Database, paths: ['master-data', 'reconciliation'] },
+  { id: 'sales', label: 'Sales', icon: FileText, paths: ['workstations', 'documents/SalesInvoice', 'documents/CreditMemo', 'documents/SalesOrder'] },
   { id: 'connections', label: 'Integrations', icon: Settings, paths: [] as string[] },
-  { id: 'compliance', label: 'Compliance', icon: ShieldCheck, paths: [] as string[] },
-  { id: 'billing', label: 'Billing', icon: Wallet, paths: [] as string[] },
+  { id: 'compliance', label: 'BIR Compliance', icon: ShieldCheck, paths: [] as string[] },
+  { id: 'billing', label: 'Subscription & Billing', icon: Wallet, paths: [] as string[] },
   { id: 'settings', label: 'Settings', icon: Users, paths: ['subscriber', 'company', 'documents/numbering', 'documents/delivery', 'delivery', 'taxpayer', 'rdo', 'branches', 'team', 'roles', 'profile', 'security'] },
 ]
-const mainPaths = ['', 'documents/SalesInvoice', 'documents/CreditMemo', 'documents/SalesOrder']
 type WorkspaceLink = typeof links[number]
 const matchesSection = (path: string, section: string) => path === section || (!!path && section.startsWith(path + '/'))
 
 function WorkspaceNavigation({ subscriber, grants, section, onNavigate }: { subscriber?: Subscriber; grants: string[]; section: string; onNavigate: () => void }) {
   const [expanded, setExpanded] = useState<string>()
   const visible = links.filter(link => {
-    if (link.hidden) return false
     if (link.path === '' || ['profile', 'security'].includes(link.path)) return true
     if (!subscriber || link.billing && subscriber.roleId !== 'owner') return false
     return (!link.grant || grants.includes(link.grant)) && (!link.fixture || subscriber.developmentFixture)
@@ -98,10 +98,10 @@ function WorkspaceNavigation({ subscriber, grants, section, onNavigate }: { subs
     to={root + (path ? '/' + path : '')} onClick={onNavigate}><Icon aria-hidden="true" size={16} />{label}</NavLink>
 
   return <nav aria-label="Client workspace" className="workspace-navigation">
-    <div className="workspace-primary-links">
-      {visible.filter(link => mainPaths.includes(link.path)).map(renderLink)}
-    </div>
+    <div className="workspace-primary-links">{visible.filter(link => link.path === '').map(renderLink)}</div>
     <div className="workspace-navigation-groups">{groups.map(({ id, label, icon: Icon, entries }) => <div key={id}>
+      {id === 'connections' && visible.filter(link => link.path === 'master-data').map(renderLink)}
+      {id === 'compliance' && visible.filter(link => link.path === 'reconciliation').map(renderLink)}
       <button type="button" className="workspace-nav-group" aria-expanded={open === id} aria-controls={'workspace-nav-' + id}
         onClick={() => setExpanded(open === id ? '' : id)}>
         <Icon aria-hidden="true" size={16} /><span>{label}</span><ChevronDown aria-hidden="true" size={15} />
@@ -260,6 +260,9 @@ function SubscriberWorkspace({ subscriber, user, active, section }: { subscriber
       content = <ReferenceMapping base={companyPath + '/connect'} />
     else if (section.startsWith('integrations/synchronization'))
       content = <Synchronization base={companyPath + '/connect'} id={section.split('/')[2]} branches={branches.data ?? []} />
+    else if (section === 'integrations/bir') content = canEdit
+      ? <CompanyBirIntegration key={companyPath} base={companyPath + '/reporting'} />
+      : <ErrorState>Managing reporting settings requires Company.Manage permission.</ErrorState>
     else if (section === 'integrations' || section.startsWith('integrations/'))
       content = <ConnectWorkspace key={companyPath} base={companyPath + '/connect'} master={companyPath + '/master-data'}
         section={section} branches={branches.data ?? []} branch={active.branchId ?? undefined} />
