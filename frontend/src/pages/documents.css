@@ -20,6 +20,9 @@
 .doc-panel dd { overflow-wrap:anywhere; }
 .doc-warning { color:#7d4f14; background:#fff5df; border-radius:8px; padding:.7rem; }
 .doc-amount { font-variant-numeric:tabular-nums; }
+.doc-series-example { display:grid; gap:.35rem; align-content:start; padding:.65rem .75rem; background:var(--desk-stone); border-radius:.35rem; }
+.doc-series-example label { font-size:.85rem; }
+.doc-series-example output { font-size:1.1rem; font-weight:700; overflow-wrap:anywhere; }
 .doc-template-selector { min-width:0; }
 
 

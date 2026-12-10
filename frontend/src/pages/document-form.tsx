@@ -18,8 +18,9 @@ export const mayChangeDocumentContext = () => window.dispatchEvent(new Event('ef
 const emptyHeader = { remarks: '', adjustmentReason: '', adjustmentKind: 'Return', requestedDeliveryDate: '', shippingAddress: '',
   salesperson: '', purchaseOrderReference: '', externalReference: '', warehouseReference: '' }
 
-export function DocumentForm({ base, master, type, options, branch, source, externalKey, historicalReference, onCommitted }: {
+export function DocumentForm({ base, master, type, options, branch, canManageNumbering, source, externalKey, historicalReference, onCommitted }: {
   base: string; master: string; type: DocumentType; options: DocumentOptions; branch?: string; source: string; externalKey: string; historicalReference: string
+  canManageNumbering: boolean
   onCommitted: (result: DocumentReceipt) => void
 }) {
   const order = type === 'SalesOrder'
@@ -34,6 +35,7 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
   const [sourceSearch, setSourceSearch] = useState('')
   const [date, setDate] = useState(manilaDate)
   const [branchId, setBranchId] = useState(branch ?? options.branches[0]?.id ?? '')
+  const numberingPath = documentsRoot + '/numbering?' + new URLSearchParams({ type, branch: branchId, date })
   const [customerId, setCustomerId] = useState('')
   const [currency, setCurrency] = useState('')
   const [priceListId, setPriceListId] = useState('')
@@ -297,6 +299,7 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
               ].filter(([section]) => menu.data?.definitions.some(definition => definition.key === (section === 'withholding-reference' ? 'tax-groups' : section)))
                 .map(([section, title]) => <Link className="text-link" key={section} to={masterRoot + '/' + section}
                   target="_blank" rel="noreferrer">{title}</Link>)}
+              {canManageNumbering && <Link className="text-link" to={numberingPath} target="_blank" rel="noreferrer">Document numbering</Link>}
             </nav>
             <p className="doc-note">{credit ? 'Credit Memos use the original invoice’s eligible amounts.' :
               'Use the line grid for tax and discounts. Withholding rates are available for reference.'}</p>
@@ -347,8 +350,13 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
             {review && <div className="doc-stack">
               <h3>Calculated document totals</h3><p>{review.customerName} · {review.currency} · Due {review.dueDate} · Rate {review.exchangeRate}</p>
               <DocumentTotals totals={review.totals} currency={review.currency} />
-              {!review.seriesConfigured && <p className="doc-warning">This type needs an effective numbering series. <Link className="text-link" to={documentsRoot + '/numbering'} target="_blank">
-                Open numbering in a new tab</Link></p>}
+              {!review.seriesConfigured && <div className="doc-warning doc-stack">
+                <p>This transaction needs an effective numbering series.</p>
+                {canManageNumbering
+                  ? <Link className="text-link" to={numberingPath} target="_blank" rel="noreferrer">Open numbering in a new tab</Link>
+                  : <p>Ask a company administrator to set up document numbering.</p>}
+                <Button type="button" variant="light" onClick={() => void preview('totals')}>Recheck numbering</Button>
+              </div>}
               {!order && !review.senderConfigured && <p className="doc-warning">Configure a platform sender under Delivery &amp; Templates.</p>}
               {!order && !review.recipient && <p className="doc-warning">Choose an authorized recipient in Delivery options or add an email to the customer record.</p>}
               {!order && (review.availableCredits ?? 0) < 1 && <p className="doc-warning">Available credits are insufficient. The form stays open while you buy credits in another tab.</p>}

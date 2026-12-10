@@ -30,6 +30,8 @@ The shared editor starts with customer or source, date, and document branch. On 
 
 Keep the transaction header and item grid full width. On wider workstations, place transaction settings and the review panel side by side below the grid. Fiscal setup links open in a separate tab so the entry stays available. Show remaining quantity and creditable amount next to each source line. Put related committed documents directly above the stored line values so users can follow the order, invoice and memo.
 
+Document numbering setup shows a live example based on the selected prefix, digit count and starting sequence. The transaction link opens setup with the current document type, branch and date. After publishing, recheck numbering from the review panel to update the open transaction. The example is illustrative and the server assigns the actual number at commitment.
+
 
 ## Platform and regulator navigation
 

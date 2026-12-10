@@ -434,16 +434,13 @@ test.describe('PostgreSQL identity and onboarding', () => {
     } }, 'PUT')
 
     const root = '/portal/client/documents'
-    await page.goto(root + '/numbering')
-    await page.getByLabel('Document type', { exact: true }).selectOption('SalesOrder')
-    await page.getByLabel('Prefix', { exact: true }).fill('SO-')
-    await page.getByLabel('Effective from', { exact: true }).fill('2026-01-01')
-    await page.locator('form').filter({ has: page.getByLabel('Prefix', { exact: true }) }).getByRole('button', { name: /publish/i }).click()
-    await expect(page.getByRole('region', { name: 'Series revisions' })).toContainText('SO-')
+    await page.goto(root + '/numbering?type=SalesInvoice&date=2026-01-01')
+    await expect(page.getByLabel('Document type', { exact: true })).toHaveValue('SalesInvoice')
     for (const [type, prefix] of [['SalesInvoice', 'SI-'], ['CreditMemo', 'CM-']]) {
-      await mutate(company + '/documents/numbering/' + type, {
-        effectiveFrom: '2026-01-01', prefix, digits: 6, initialNumber: 1, expectedRevision: 0,
-      })
+      await page.getByLabel('Document type', { exact: true }).selectOption(type)
+      await expect(page.getByLabel('Example document number')).toHaveText(prefix + '000001')
+      await page.getByRole('button', { name: 'Publish numbering revision' }).click()
+      await expect(page.getByRole('region', { name: 'Series revisions' })).toContainText(prefix + '000001')
     }
     async function balance() {
       return (await (await page.request.get('/api/billing/subscribers/' + subscriberId + '/summary')).json()).wallet.available
@@ -474,7 +471,20 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(page.getByRole('heading', { name: 'Calculated document totals' })).toBeVisible()
     await expect(page.getByLabel('Financial totals')).toContainText('319.2')
     await expect(page.getByRole('button', { name: 'Save & Send', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    const popup = page.waitForEvent('popup')
+    await page.getByRole('link', { name: 'Open numbering in a new tab' }).click()
+    const numbering = await popup
+    await expect(numbering.getByLabel('Document type', { exact: true })).toHaveValue('SalesOrder')
+    await expect(numbering.getByLabel('Branch scope')).not.toHaveValue('')
+    await numbering.getByLabel('Branch scope').selectOption('')
+    await expect(numbering.getByLabel('Example document number')).toHaveText('SO-000001')
+    await numbering.getByRole('button', { name: 'Publish numbering revision' }).click()
+    await expect(numbering.getByRole('region', { name: 'Series revisions' })).toContainText('SO-000001')
+    await numbering.close()
+    await page.getByRole('button', { name: 'Recheck numbering' }).click()
     await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'SO-000001', exact: true })).toBeVisible()
     await expect(page.getByText('Committed · Read-only')).toBeVisible()
     expect(await balance()).toBe(starting)
     await page.getByRole('link', { name: 'Create invoice from order' }).click()
@@ -482,6 +492,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(fiscalSetup.getByRole('link', { name: 'Withholding tax' })).toHaveAttribute('target', '_blank')
     await expect(fiscalSetup.getByRole('link', { name: 'Tax groups' })).toBeVisible()
     await expect(fiscalSetup.getByRole('link', { name: 'Discount groups' })).toBeVisible()
+    await expect(fiscalSetup.getByRole('link', { name: 'Document numbering' })).toHaveAttribute('href', /numbering\?type=SalesInvoice&branch=/)
     await page.getByRole('button', { name: 'Add SERVICE from source' }).click()
     await page.getByLabel('Quantity for line 1', { exact: true }).fill('2')
     await expect(page.getByLabel('Discount for line 1', { exact: true })).toHaveValue(discount)

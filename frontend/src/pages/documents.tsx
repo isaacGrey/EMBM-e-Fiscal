@@ -32,7 +32,10 @@ export function DocumentsWorkspace({ base, companyPath, section, branch, grants,
   const type = documentTypes.find(item => item === view)
   const options = useQuery({ queryKey: [...queryRoot(base), 'options', type],
     queryFn: () => api<DocumentOptions>(base + '/' + type + '/options'), enabled: !!type, retry: false })
-  if (view === 'numbering') return <Numbering base={base} />
+  if (view === 'numbering') return grants.includes('Company.Manage')
+    ? <Numbering key={base + params.toString()} base={base} initialType={documentTypes.find(value => value === params.get('type'))}
+      initialBranch={params.get('branch') ?? ''} initialDate={params.get('date') ?? ''} />
+    : <ErrorState>Ask a company administrator to configure document numbering.</ErrorState>
   if (view === 'delivery') return <DeliveryHistory base={base} />
   if (!type) {
     const choices = transactionChoices.filter(choice => grants.includes(choice.permission + '.View'))
@@ -53,7 +56,7 @@ export function DocumentsWorkspace({ base, companyPath, section, branch, grants,
   if (options.isError) return <ErrorState>{errorMessage(options.error)}</ErrorState>
   if (selected === 'new') return options.data.canWrite
     ? <DocumentForm key={base + type + (branch ?? '') + (params.get('externalSource') ?? '') + (params.get('historicalInvoice') ?? '')} base={base} master={companyPath + '/master-data'} type={type} options={options.data}
-      branch={branch} source={params.get('source') ?? ''} externalKey={params.get('externalSource') ?? ''} historicalReference={params.get('historicalInvoice') ?? ''} onCommitted={doc => navigate(documentsRoot + '/' + doc.type + '/' + doc.id, { replace: true })} />
+      branch={branch} canManageNumbering={grants.includes('Company.Manage')} source={params.get('source') ?? ''} externalKey={params.get('externalSource') ?? ''} historicalReference={params.get('historicalInvoice') ?? ''} onCommitted={doc => navigate(documentsRoot + '/' + doc.type + '/' + doc.id, { replace: true })} />
     : <ErrorState>Document creation is unavailable for this role.</ErrorState>
   if (selected) return <DocumentViewer key={selected} base={base} type={type} id={selected} options={options.data} />
   return <Register key={base + type} base={base} master={companyPath + '/master-data'} type={type} options={options.data} />
@@ -125,17 +128,29 @@ export function Pages({ page, total, size, change }: { page: number; total: numb
 
 type Series = { id: string; type: DocumentType; branchId: string | null; effectiveFrom: string; prefix: string; digits: number; revision: number; nextNumber: number; initialNumber: number }
 type SeriesList = { series: Series[]; branches: Choice[] }
-function Numbering({ base }: { base: string }) {
+const seriesPrefixes = { SalesInvoice: 'SI-', CreditMemo: 'CM-', SalesOrder: 'SO-' }
+const formatSequence = (prefix: string, digits: number, number: number) => prefix + String(number).padStart(digits, '0')
+
+function Numbering({ base, initialType, initialBranch, initialDate }: {
+  base: string; initialType?: DocumentType; initialBranch: string; initialDate: string
+}) {
   const client = useQueryClient()
-  const [type, setType] = useState<DocumentType>('SalesInvoice')
-  const [branch, setBranch] = useState('')
+  const [type, setType] = useState<DocumentType>(initialType ?? 'SalesInvoice')
+  const [selectedBranch, setBranch] = useState(initialBranch)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const query = useQuery({ queryKey: [...queryRoot(base), 'numbering'], queryFn: () => api<SeriesList>(base + '/numbering'), retry: false })
   if (query.isPending) return <LoadingState label="Loading numbering revisions…" />
   if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
+  const branchChoice = query.data.branches.find(item => item.id === selectedBranch)
+  const branch = branchChoice?.id ?? ''
   const latest = query.data.series.find(x => x.type === type && (x.branchId ?? '') === branch)
+  const suggestedPrefix = (branchChoice ? branchChoice.code + '-' : '') + seriesPrefixes[type]
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? initialDate : manilaDate()
+  const effectiveFrom = latest && latest.effectiveFrom > date ? latest.effectiveFrom : date
+  const sequence = latest ? Math.max(latest.nextNumber, ...query.data.series
+    .filter(row => row.type === type && row.prefix === latest.prefix).map(row => row.nextNumber)) : 1
   const save = async (fields: FormData) => {
     setBusy(true); setError(''); setMessage('')
     try {
@@ -147,34 +162,53 @@ function Numbering({ base }: { base: string }) {
     finally { setBusy(false) }
   }
   return <Card className="workspace-card doc-panel">
-    <h2>Document numbering</h2>
-    <p className="doc-note">Select a company or branch series. Numbers are assigned during commitment. Local invoice series are for development use.</p>
+    <h2>Automatic document numbering</h2>
+    <p>Set a sequence for each document type. eFiscal assigns the number when you save a Sales Order or confirm Save &amp; Send.</p>
     <form className="doc-form" onSubmit={e => { e.preventDefault(); void save(new FormData(e.currentTarget)) }}>
       <fieldset className="doc-grid" disabled={busy}>
         <Field id="series-type" label="Document type"><Select id="series-type" value={type} onChange={e => setType(e.target.value as DocumentType)}>
           {documentTypes.map(x => <option key={x} value={x}>{documentLabels[x]}</option>)}</Select></Field>
         <Field id="series-branch" label="Branch scope"><Select id="series-branch" value={branch} onChange={e => setBranch(e.target.value)}>
           <option value="">Company-wide</option>{query.data.branches.map(x => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}</Select></Field>
-        <Field id="series-prefix" label="Prefix"><Input key={type + branch + (latest?.revision ?? 0)} id="series-prefix" name="prefix" required maxLength={24}
-          defaultValue={latest?.prefix ?? ({ SalesInvoice: 'SI-', SalesOrder: 'SO-', CreditMemo: 'CM-' })[type]} /></Field>
-        <Field id="series-length" label="Number length"><Input key={'digits' + type + branch + latest?.revision} id="series-length" name="digits" type="number"
-          min="3" max="12" defaultValue={latest?.digits ?? 6} required /></Field>
-        <Field id="series-number" label="Starting sequence"><Input key={'sequence' + type + branch + latest?.revision} id="series-number" name="number"
-          type="number" min="1" defaultValue={latest?.nextNumber ?? 1} required /></Field>
-        <Field id="series-effective" label="Effective from"><Input id="series-effective" name="effective" type="date" defaultValue={manilaDate()} required /></Field>
+        <SeriesFields key={type + ':' + branch + ':' + (latest?.revision ?? 0)} prefix={latest?.prefix ?? suggestedPrefix}
+          digits={latest?.digits ?? 6} number={sequence} effectiveFrom={effectiveFrom} />
       </fieldset>
+      <p className="doc-note">An effective branch sequence takes priority over the company-wide sequence. Publish only series authorized for your company.</p>
       {error && <ErrorState>{error}</ErrorState>}
       {message && <p role="status">{message}</p>}
       <div><Button type="submit" disabled={busy}>Publish numbering revision</Button></div>
     </form>
     <h3>Numbering history</h3>
     <div className="doc-table" role="region" aria-label="Series revisions" tabIndex={0}><Table>
-      <thead><tr>{['Type', 'Scope', 'Prefix', 'Revision', 'Effective', 'Next sequence'].map(x => <th scope="col" key={x}>{x}</th>)}</tr></thead>
+      <thead><tr>{['Type', 'Scope', 'Prefix', 'Revision', 'Effective', 'Next sequence on revision'].map(x => <th scope="col" key={x}>{x}</th>)}</tr></thead>
       <tbody>{query.data.series.map(row => <tr key={row.id}><td>{documentLabels[row.type]}</td>
         <td>{query.data.branches.find(x => x.id === row.branchId)?.code ?? 'Company-wide'}</td><td>{row.prefix}</td>
-        <td>{row.revision}</td><td>{row.effectiveFrom}</td><td>{row.nextNumber}</td></tr>)}</tbody>
+        <td>{row.revision}</td><td>{row.effectiveFrom}</td><td>{row.nextNumber >= 10 ** row.digits ? 'Exhausted' : formatSequence(row.prefix, row.digits, row.nextNumber)}</td></tr>)}</tbody>
     </Table></div>
   </Card>
+}
+
+function SeriesFields({ prefix, digits, number, effectiveFrom }: { prefix: string; digits: number; number: number; effectiveFrom: string }) {
+  const [prefixInput, setPrefix] = useState(prefix)
+  const [lengthInput, setLength] = useState(String(digits))
+  const [numberInput, setNumber] = useState(String(number))
+  const length = Number(lengthInput)
+  const sequence = Number(numberInput)
+  const maximum = length >= 3 && length <= 12 && Number.isInteger(length) ? 10 ** length - 1 : 0
+  const normalized = prefixInput.trim().toUpperCase()
+  const example = /^[A-Z0-9/-]{1,24}$/.test(normalized) && Number.isInteger(sequence) && sequence > 0 && sequence <= maximum
+    ? formatSequence(normalized, length, sequence) : '—'
+  return <>
+    <Field id="series-prefix" label="Prefix"><Input id="series-prefix" name="prefix" required maxLength={24}
+      value={prefixInput} onChange={event => setPrefix(event.target.value)} /></Field>
+    <Field id="series-length" label="Number length"><Input id="series-length" name="digits" type="number" min="3" max="12"
+      value={lengthInput} onChange={event => setLength(event.target.value)} required /></Field>
+    <Field id="series-number" label="Starting sequence"><Input id="series-number" name="number" type="number" min="1"
+      max={maximum || undefined} value={numberInput} onChange={event => setNumber(event.target.value)} required /></Field>
+    <Field id="series-effective" label="Effective from"><Input id="series-effective" name="effective" type="date" defaultValue={effectiveFrom} required /></Field>
+    <div className="doc-series-example"><label htmlFor="series-example">Example document number</label>
+      <output id="series-example" htmlFor="series-prefix series-length series-number" className="doc-amount">{example}</output></div>
+  </>
 }
 
 type HistoryPage = { page: number; pageSize: number; total: number; items: { document: Pick<DocumentReceipt, 'id' | 'type' | 'number'>; attempt: DeliveryAttempt }[] }
