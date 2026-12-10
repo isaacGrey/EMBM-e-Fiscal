@@ -53,12 +53,12 @@ internal static partial class DocumentEndpoints
         }, ct);
     }
 
-    private static async Task<IResult> PreviewLayout(Guid subscriber, Guid company, string type, PdfLayout layout, HttpContext http,
+    private static async Task<IResult> PreviewLayout(Guid subscriber, Guid company, string type, HttpContext http,
         EfiscalDbContext db, DocumentPdf renderer, CancellationToken ct)
     {
         if (type is not ("SalesInvoice" or "CreditMemo") || await Access(subscriber, company, Permissions.CompanyManage, http, db, ct) is null)
             return TenantAccess.Missing();
-        if (!TemplateRules.ValidLayout(layout)) return ApiSupport.Invalid("layout", "Review the document layout and required fields.");
+        var layout = TemplateRules.Defaults(TemplateType(type)).Layout;
         var seller = new PartySnapshot("SAMPLE", "Harbor Supply · Sample", null, "000000000", null, "Fictional company address", null, null, null,
             "office@example.test", "VAT");
         var buyer = new PartySnapshot("SAMPLE", "Sample customer", null, null, null, "Fictional buyer address", null, null, null, null, null);

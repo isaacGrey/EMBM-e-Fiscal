@@ -46,7 +46,7 @@ Routes are relative to `/api/workspace/{subscriberId}/companies/{companyId}/conf
 | GET or PUT /sender | Read or save sender and provider preferences with an expected revision. Returns unverified/pending status and local test history. Provider secrets are excluded and rejected. |
 | POST /sender/validate | Validate the same non-secret settings. Reports explicitly that no connection or sender verification was attempted. |
 | POST /sender/test | Write an audited sample to the development mailbox using a saved local platform sender preference. The sender read exposes the last successful local test and independent verification and connection status. |
-| GET or POST /templates/{kind}/{documentType} | List saved configurations and built-in content or create a company template. Kinds are email and pdf. Types are invoice and credit-memo. |
+| GET or POST /templates/{kind}/{documentType} | Read the built-in PDF layout or manage email templates for invoices and credit memos. PDF writes are forbidden. |
 | GET or PUT /templates/{templateId} | Read current version and history or append a validated version with an expected version. |
 | POST /templates/{templateId}/duplicate | Copy the current saved version to a new template in the same company and type. |
 | POST /templates/{templateId}/restore | Append the selected historical content as a new version; preserve older rows. |
@@ -110,6 +110,10 @@ Calculation results distinguish a Credit Memo reversal direction from its amount
 ## Company document API
 
 Routes are relative to `/api/workspace/{subscriber}/companies/{company}/documents`. Existing CSRF and scoped roles apply. Use `GET /{type}/options` for supported settings and options, `GET /numbering` to read authorized branch series, and `POST /numbering/{type}` to publish a series revision. `POST /{type}/preview`, `/pdf-preview` and `/email-preview` are read-only. The financial preview supplies the confirmation token for `POST /{type}/commit`, which requires a unique operation key and the same approved document input. Recover a committed response with `GET /commit-result/{key}`. The supported types are `SalesInvoice`, `CreditMemo` and `SalesOrder`. The company register (`GET /{type}/register`), its CSV export (`?export=true`), immutable detail (`GET /{type}/{id}`), issued PDF (`/{type}/{id}/pdf`), source lines (`/{type}/{id}/source-lines`), related links in the detail response, and `GET /delivery-history` are scoped reads. Resend and retry require an allowed operation and independently authorized recipient or existing delivery job. The development external-order fixture exercises the source interface without a live connection.
+
+Sales Order source lines include the recorded unit price and the IDs of the pinned tax group and applied commercial line discounts. The client uses these to populate invoice entry. The invoice preview and commitment resolve the selected groups for the new date and validate eligible quantity. Document-wide discounts and statutory eligibility are reviewed on the new invoice. Credit Memo lines use the original invoice amounts and prior adjustments.
+
+`POST /template-preview/{type}` renders the shared PDF with fictional values. It takes no layout input and uses no credits. New commitment rejects a custom `pdfTemplateId`. The server pins the current shared version and preserves the original bytes after rendering. The layout draws on the [BIR RMC 77-2024 annex](https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%2077-2024%20Annex%20A1-B6.pdf) and separately shows creditable withholding in line with [BIR guidance on RR 6-2026](https://bir-cdn.bir.gov.ph/BIR/pdf/PR114OCT1026.pdf).
 
 ## Connector API contract requirements
 

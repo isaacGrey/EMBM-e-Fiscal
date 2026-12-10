@@ -3,9 +3,9 @@ import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileText, Mail, PanelTop } from 'lucide-react'
 import { Button, Badge, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
-import { EmailSampleCard, EmailTemplateFields, LayoutSampleCard, LayoutTemplateFields } from '@/components/company-template-fields'
+import { EmailSampleCard, EmailTemplateFields, LayoutSampleCard } from '@/components/company-template-fields'
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
-import type { DocumentType, EmailSample, EmailTemplate, PdfLayout, SenderData, SenderProfile, TemplateContent, TemplateDetails, TemplateInfo, TemplateKind, TemplateList } from '@/lib/company-configuration'
+import type { DocumentType, EmailSample, EmailTemplate, SenderData, SenderProfile, TemplateDetails, TemplateInfo, TemplateKind, TemplateList } from '@/lib/company-configuration'
 import './company-delivery.css'
 
 const emptySender: SenderProfile = {
@@ -119,23 +119,23 @@ function SenderSettings({ base, input, refetch }: { base: string; input: SenderD
   </>
 }
 
-function TemplateEditor({ base, kind, type, list, detail, mailbox, refresh }: {
-  base: string; kind: TemplateKind; type: DocumentType; list: TemplateList; detail?: TemplateDetails
+function TemplateEditor({ base, type, list, detail, mailbox, refresh }: {
+  base: string; type: DocumentType; list: TemplateList; detail?: TemplateDetails
   mailbox: boolean; refresh: (selected: string) => Promise<void>
 }) {
   const operation = useOperation()
-  const [name, setName] = useState(detail?.template.name ?? labels[type] + (kind === 'email' ? ' email' : ' layout'))
-  const [content, setContent] = useState<TemplateContent>(detail?.content ?? list.defaultContent)
+  const [name, setName] = useState(detail?.template.name ?? labels[type] + ' email')
+  const [content, setContent] = useState((detail?.content ?? list.defaultContent) as EmailTemplate)
   const [sample, setSample] = useState<EmailSample>()
   const root = base + '/templates'
-  const group = root + '/' + kind + '/' + type
+  const group = root + '/email/' + type
   const template = detail?.template
   const selectedPath = root + '/' + template?.id
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     void operation.run(async () => {
-      const payload = { name, expectedVersion: template?.currentVersion ?? 0, email: kind === 'email' ? content : null, layout: kind === 'pdf' ? content : null }
+      const payload = { name, expectedVersion: template?.currentVersion ?? 0, email: content, layout: null }
       const saved = await api<TemplateInfo>(template ? selectedPath : group, template ? 'PUT' : 'POST', payload)
       await refresh(saved.id)
     })
@@ -155,19 +155,17 @@ function TemplateEditor({ base, kind, type, list, detail, mailbox, refresh }: {
   return <div className="template-designer-grid">
     <div className="workspace-stack">
       <Card className="workspace-card">
-        <h2>{kind === 'email' ? 'Email template editor' : 'PDF template layout editor'}</h2>
+        <h2>Email template editor</h2>
         <p>{template ? 'Saved version ' + template.currentVersion : 'Start with the built-in template and save a company copy.'}</p>
         <form onSubmit={save}><fieldset className="workspace-form" disabled={operation.busy}>
           <Field id="template-name" label="Template name"><Input id="template-name" maxLength={100} required value={name} onChange={e => setName(e.target.value)} /></Field>
-          {kind === 'email'
-            ? <EmailTemplateFields value={content as EmailTemplate} update={value => { setContent(value); setSample(undefined) }} variables={list.variables} />
-            : <LayoutTemplateFields value={content as PdfLayout} update={setContent} setError={operation.setError} />}
+          <EmailTemplateFields value={content} update={value => { setContent(value); setSample(undefined) }} variables={list.variables} />
           {operation.error && <ErrorState>{operation.error}</ErrorState>}
           {operation.status && <p role="status" className="workspace-success">{operation.status}</p>}
           <div className="access-actions">
             <Button type="submit">{template ? 'Save new version' : 'Save template'}</Button>
-            {kind === 'email' && <Button type="button" variant="light" onClick={() => preview(false)}>Preview email</Button>}
-            {kind === 'email' && mailbox && <Button type="button" variant="light" onClick={() => preview(true)}>Write local test email</Button>}
+            <Button type="button" variant="light" onClick={() => preview(false)}>Preview email</Button>
+            {mailbox && <Button type="button" variant="light" onClick={() => preview(true)}>Write local test email</Button>}
           </div>
         </fieldset></form>
       </Card>
@@ -194,9 +192,9 @@ function TemplateEditor({ base, kind, type, list, detail, mailbox, refresh }: {
         </Table>
       </Card>}
     </div>
-    {kind === 'email' ? sample ? <EmailSampleCard sample={sample} /> : <Card className="workspace-card">
+    {sample ? <EmailSampleCard sample={sample} /> : <Card className="workspace-card">
       <h2>Email preview</h2><p>Render the subject, body, and sender branding using fictional data.</p>
-    </Card> : <LayoutSampleCard value={content as PdfLayout} type={type} base={base} />}
+    </Card>}
   </div>
 }
 
@@ -217,16 +215,18 @@ function Templates({ base, kind, mailbox, initialType }: { base: string; kind: T
         <Field id="template-type" label="Document type"><Select id="template-type" value={type} onChange={event => {
           setSelected(''); setType(event.target.value as DocumentType)
         }}><option value="invoice">Sales Invoice</option><option value="credit-memo">Credit Memo</option></Select></Field>
-        <Field id="template-selection" label="Template"><Select id="template-selection" value={selected} onChange={e => setSelected(e.target.value)}>
+        {kind === 'email' && <Field id="template-selection" label="Template"><Select id="template-selection" value={selected} onChange={e => setSelected(e.target.value)}>
           <option value="">New from built-in template</option>
           {list.data?.templates.map(item => <option value={item.id} key={item.id}>{item.name}{item.isDefault ? ' · Company default' : ''}</option>)}
-        </Select></Field>
+        </Select></Field>}
       </div>
-      <p>Defaults are scoped to this company and document type. Restoring an older version saves it as a new version.</p>
+      <p>{kind === 'email' ? 'Defaults are scoped to this company and document type. Restoring an older version saves it as a new version.'
+        : 'eFiscal uses a shared PDF layout with your company and transaction details.'}</p>
     </Card>
     {list.isPending || (selected && detail.isPending) ? <LoadingState label="Loading templates…" /> :
       list.isError || (selected && detail.isError) ? <ErrorState>{errorMessage(list.error ?? detail.error)}</ErrorState> :
-      <TemplateEditor key={kind + type + selected + (detail.data?.template.currentVersion ?? 0)} base={base} kind={kind} type={type}
+      kind === 'pdf' ? <LayoutSampleCard key={type} type={type} base={base} /> :
+      <TemplateEditor key={type + selected + (detail.data?.template.currentVersion ?? 0)} base={base} type={type}
         list={list.data!} detail={selected ? detail.data : undefined} mailbox={mailbox} refresh={refresh} />}
   </>
 }

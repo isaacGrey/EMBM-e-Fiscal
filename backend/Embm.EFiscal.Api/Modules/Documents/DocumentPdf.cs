@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Text.Json;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
+using Embm.EFiscal.Api.Modules.MasterData;
 using PdfSharp;
 using PdfSharp.Drawing;
 using PdfSharp.Fonts;
@@ -72,9 +74,14 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
         private double y;
         private double right;
         private double limit;
+        private double annexTop;
         private double Width => right - margin;
         private double Leading => layout.FontSize + 4;
         private PdfLayout Layout => layout;
+        private bool AnnexInvoice => layout.StandardFiscalLayout && document.Type == "SalesInvoice";
+        private double FormLeft => margin + 18;
+        private double FormWidth => Width - 36;
+        private readonly XPen formLine = new(XColors.Black, .5);
 
         public InvoiceCanvas(PdfDocument pdf, FiscalDocument doc, PdfLayout settings, bool isPreview)
         {
@@ -98,6 +105,11 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
         public void Draw()
         {
             NewPage(false);
+            if (AnnexInvoice)
+            {
+                DrawAnnexInvoice();
+                return;
+            }
             Block(layout.Header, margin, Width);
             if (layout.Logo is { Length: > 0 } logo)
             {
@@ -107,9 +119,19 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
                 Graphics.DrawImage(image, margin, y, scale * image.PixelWidth, scale * image.PixelHeight);
                 y += scale * image.PixelHeight + 8;
             }
-            Party("Seller", parties.Seller, layout.BusinessLayout);
+            if (layout.StandardFiscalLayout)
+            {
+                Block(parties.Seller.Name, margin, Width, bold);
+                Block(parties.Seller.TradeName, margin, Width);
+                Block(parties.Seller.RegisteredAddress, margin, Width);
+                var registration = parties.Seller.VatStatus switch { "VAT" => "VAT REG ", "NonVAT" => "NON-VAT REG ", _ => "" };
+                Block(registration + "TIN " + parties.Seller.Tin
+                    + " · Branch " + parties.BranchCode, margin, Width, bold);
+                y += 6;
+            }
+            else Party("Seller", parties.Seller, layout.BusinessLayout);
             Block("Branch " + parties.BranchCode + " · " + parties.BranchName + " · " + parties.BranchAddress, margin, Width);
-            Party("Customer", parties.Customer, layout.CustomerLayout);
+            Party(layout.StandardFiscalLayout ? "Sold to" : "Customer", parties.Customer, layout.CustomerLayout);
             Block("Date " + document.Date.ToString("yyyy-MM-dd") + "   Due " + document.DueDate.ToString("yyyy-MM-dd")
                 + "   Currency " + document.Currency + "   Rate " + Money(document.ExchangeRate), margin, Width);
             if (header.SourceNumber is not null) Block((document.Type == "CreditMemo" ? "Original invoice " : "Sales Order ") + header.SourceNumber, margin, Width);
@@ -135,6 +157,161 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             Block(layout.Footer, margin, Width);
         }
 
+        private bool ExemptInvoice => document.ExemptSales > 0m && document.VatableSales == 0m && document.ZeroRatedSales == 0m;
+        private bool ZeroRatedInvoice => document.ZeroRatedSales > 0m && document.VatableSales == 0m && document.ExemptSales == 0m;
+
+        private void DrawAnnexInvoice()
+        {
+            var width = FormWidth;
+            var x = FormLeft;
+            var bandTop = y;
+            Graphics.DrawRectangle(accent, margin, y, Width, 8);
+            y += 20;
+            var titleLeft = x + width * .62;
+            DrawAt("INVOICE", titleLeft, y, width * .38, title, accent, true);
+            var subtitle = parties.Seller.VatStatus == "VAT"
+                ? ExemptInvoice ? "VAT-EXEMPT SALE" : ZeroRatedInvoice ? "ZERO-RATED SALE" : null
+                : null;
+            if (subtitle is not null) DrawAt(subtitle, titleLeft, y + 24, width * .38, bold, XBrushes.DarkRed, true);
+            Block(parties.Seller.TradeName, x, width * .58);
+            Block(parties.Seller.Name, x, width * .58, bold);
+            var registration = parties.Seller.VatStatus switch { "VAT" => "VAT REG ", "NonVAT" => "NON-VAT REG ", _ => "" };
+            Block(registration + "TIN " + parties.Seller.Tin + " · Branch " + parties.BranchCode, x, width * .58);
+            Block(parties.Seller.RegisteredAddress, x, width * .58);
+            y = Math.Max(y, bandTop + 72);
+            y += 12;
+            DrawAt("Invoice No. " + (preview ? "Preview" : document.Number), x, y, width, bold, XBrushes.DarkRed, true);
+            y += Leading + 2;
+            var term = header.PaymentTerm is JsonElement { ValueKind: JsonValueKind.Object } terms && terms.TryGetProperty("details", out var details)
+                ? details.Str("method") : null;
+            DrawAt((term == "Immediate" ? "[X]" : "[ ]") + " CASH SALES", x + 4, y, width * .45, body, XBrushes.Black);
+            DrawAt((term is not (null or "Immediate") ? "[X]" : "[ ]") + " CHARGE SALES",
+                x + 4, y + Leading, width * .45, body, XBrushes.Black);
+            AnnexRow(x + width * .56, width * .44, [.29, .71], ["Date", document.Date.ToString("yyyy-MM-dd")], minHeight: Leading * 2);
+            AnnexRow(x, width, [1], ["SOLD TO"], headerRow: true);
+            AnnexRow(x, width, [.30, .70], ["Registered Name", parties.Customer.Name]);
+            AnnexRow(x, width, [.30, .70], ["TIN", parties.Customer.Tin ?? ""]);
+            AnnexRow(x, width, [.30, .70], ["Business Address", parties.Customer.RegisteredAddress ?? parties.Customer.BillingAddress ?? ""],
+                minHeight: Leading * 2);
+            if (header.SourceNumber is not null) Block("Sales Order " + header.SourceNumber, x, width);
+            y += 7;
+            DrawAnnexItems(x, width);
+            y += 10;
+            DrawAnnexTotals(x, width);
+            Ensure(Leading * 4 + 12);
+            y += 8;
+            AnnexRow(x + width * .47, width * .53, [.70, .30], ["SC/PWD/NAAC/MOV/\nSolo Parent ID No.", ""]);
+            AnnexRow(x + width * .47, width * .53, [.70, .30], ["SC/PWD/NAAC/MOV/\nSolo Parent signature", ""]);
+            y += 10;
+            Ensure(Leading * 3 + 8);
+            AnnexRow(margin, Width, [.51, .49], ["Permit to Use No.\nDate issued", "Authority to Print No. / OCN\nDate issued\nApproved serial range"]);
+        }
+
+        private void DrawAnnexItems(double x, double width)
+        {
+            double[] proportions = [.46, .14, .18, .22];
+            string[] headers = ["Item Description /\nNature of Service", "Quantity", "Unit Cost /\nPrice", "Amount"];
+            AnnexRow(x, width, proportions, headers, headerRow: true);
+            foreach (var line in document.Lines.OrderBy(x => x.Position))
+            {
+                var description = line.ItemCode + " · " + line.Description;
+                var discount = line.CommercialDiscount + line.StatutoryDiscount;
+                if (discount != 0) description += "\nDiscount " + PrintMoney(document, discount);
+                var price = preview || header.ExactPdfUnitPrice ? document.Currency + " " + Money(line.UnitPrice) : PrintMoney(document, line.UnitPrice);
+                AnnexRow(x, width, proportions, [description, Money(line.Quantity) + " " + line.UnitCode, price, PrintMoney(document, line.Total + discount)],
+                    continueHeader: headers);
+            }
+            var minimumRows = parties.Seller.VatStatus == "NonVAT" ? 5 : 4;
+            for (var blank = document.Lines.Count; blank < minimumRows; blank++)
+                AnnexRow(x, width, proportions, ["", "", "", ""], minHeight: 19);
+        }
+
+        private void DrawAnnexTotals(double x, double width)
+        {
+            var vat = parties.Seller.VatStatus == "VAT" && !ExemptInvoice && !ZeroRatedInvoice;
+            var discount = document.CommercialDiscount + document.StatutoryDiscount;
+            var sales = document.Total + discount;
+            Ensure(Leading * (vat ? 10 : 6) + 28);
+            var top = y;
+            var divider = x + width * .47;
+            if (vat)
+            {
+                foreach (var (taxLabel, amount) in new (string, decimal)[] { ("VATable Sales", document.VatableSales), ("VAT", document.Vat),
+                    ("Zero-Rated Sales", document.ZeroRatedSales), ("VAT-Exempt Sales", document.ExemptSales) })
+                    AnnexRow(x, width * .42, [.59, .41], [taxLabel, PrintMoney(document, amount)]);
+            }
+            else if (parties.Seller.VatStatus == "NonVAT" && document.ExemptSales != 0m && document.NonVatSales != 0m)
+            {
+                AnnexRow(x, width * .42, [.59, .41], ["Exempt Sales", PrintMoney(document, document.ExemptSales)]);
+                AnnexRow(x, width * .42, [.59, .41], ["Non-VAT Sales", PrintMoney(document, document.NonVatSales)]);
+            }
+            if (vat || parties.Seller.VatStatus == "NonVAT")
+            {
+                y += 8;
+                Block("[ ] Received the amount of", x + 4, width * .42);
+                Block("___________________", x + 14, width * .40);
+            }
+            if (parties.Seller.VatStatus == "NonVAT" || ExemptInvoice)
+            {
+                y = Math.Max(y, top + Leading * 4);
+                Block("THIS DOCUMENT IS NOT VALID\nFOR CLAIM OF INPUT TAX", x, width * .43, bold, XBrushes.DarkRed);
+            }
+            var leftBottom = y;
+            y = top;
+            var label = vat ? "Total Sales (VAT Inclusive)" : ExemptInvoice ? "Total VAT-Exempt Sales" :
+                ZeroRatedInvoice ? "Total Zero-Rated Sales" : "Total Sales";
+            Total(label, sales, true);
+            if (vat) { Total("Less: VAT", document.Vat); Total("Amount Net of VAT", sales - document.Vat); }
+            Total("Less: Discount", discount);
+            if (vat) Total("Add: VAT", document.Vat);
+            Total("Less: Withholding Tax", document.IncomeWithholding);
+            if (document.VatWithholding != 0m) Total("Less: Withholding VAT", document.VatWithholding);
+            Total("TOTAL AMOUNT DUE", document.AmountDue, true);
+            y = Math.Max(y, leftBottom);
+            void Total(string title, decimal amount, bool emphasis = false) =>
+                AnnexRow(divider, width * .53, [.60, .40], [title, PrintMoney(document, amount)], emphasis);
+        }
+
+        private void AnnexRow(double x, double width, double[] proportions, string[] values, bool headerRow = false,
+            double minHeight = 0, string[]? continueHeader = null)
+        {
+            var font = headerRow ? bold : body;
+            var cells = values.Select((value, index) => Wrap(value, font, width * proportions[index] - 8)).ToArray();
+            var height = cells.Max(cell => cell.Count);
+            var required = Math.Max(minHeight, height * Leading + 5);
+            if (y + required > limit)
+            {
+                NewPage(true);
+                if (continueHeader is not null) AnnexRow(x, width, proportions, continueHeader, headerRow: true);
+            }
+            // Long descriptions can continue across pages without repeating amounts.
+            var row = 0;
+            while (row < height)
+            {
+                var available = Math.Max(1, (int)((limit - y - 5) / Leading));
+                var count = Math.Min(height - row, available);
+                var band = Math.Max(minHeight, count * Leading + 5);
+                if (headerRow) Graphics.DrawRectangle(XBrushes.LightGray, x, y, width, band);
+                var left = x;
+                for (var cell = 0; cell < cells.Length; cell++)
+                {
+                    var cellWidth = width * proportions[cell];
+                    Graphics.DrawRectangle(formLine, left, y, cellWidth, band);
+                    for (var line = 0; line < count && row + line < cells[cell].Count; line++)
+                        DrawAt(cells[cell][row + line], left + 4, y + 2 + line * Leading, cellWidth - 8, font, XBrushes.Black,
+                            proportions.Length == 4 && cell > 0 || proportions.Length == 2 && cell == 1);
+                    left += cellWidth;
+                }
+                y += band;
+                row += count;
+                if (row < height)
+                {
+                    NewPage(true);
+                    if (continueHeader is not null) AnnexRow(x, width, proportions, continueHeader, headerRow: true);
+                }
+            }
+        }
+
         private void Party(string heading, PartySnapshot party, string format)
         {
             Ensure(Leading * 2);
@@ -156,11 +333,13 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             (string Label, decimal Value)[] rows = [("Gross sales", document.GrossSales), ("Commercial discounts", document.CommercialDiscount),
                 ("Statutory discounts", document.StatutoryDiscount), ("VATable sales", document.VatableSales), ("VAT-exempt sales", document.ExemptSales),
                 ("Zero-rated sales", document.ZeroRatedSales), ("Non-VAT sales", document.NonVatSales), ("Output VAT", document.Vat),
-                ("Document total", document.Total), ("Less: Creditable withholding tax", document.IncomeWithholding),
-                ("Less: Withholding VAT", document.VatWithholding), ("Net amount due", document.AmountDue)];
+                (layout.StandardFiscalLayout ? "Total sales (including VAT)" : "Document total", document.Total),
+                (layout.StandardFiscalLayout ? "Less: Withholding Tax" : "Less: Creditable withholding tax", document.IncomeWithholding),
+                ("Less: Withholding VAT", document.VatWithholding),
+                (layout.StandardFiscalLayout ? "Total amount due" : "Net amount due", document.AmountDue)];
             foreach (var (name, value) in rows)
             {
-                var emphasis = name == "Net amount due";
+                var emphasis = name is "Net amount due" or "Total amount due";
                 var font = emphasis ? bold : body;
                 var names = Wrap(name, font, size * .60 - 6);
                 var numbers = Wrap(PrintMoney(document, value), font, size * .40 - 6);
@@ -247,14 +426,33 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             limit = page.Height.Point - margin - 28;
             y = margin;
             Block(preview ? "PREVIEW — NOT ISSUED" : "DEVELOPMENT FIXTURE — NOT FOR TAX USE", margin, Width, bold, accent);
+            if (AnnexInvoice)
+            {
+                Block(continuation ? "INVOICE · " + (preview ? "Preview" : document.Number) : InvoiceTitle(), margin, Width, bold);
+                y += 8;
+                annexTop = y;
+                return;
+            }
             if (!continuation) Block(layout.Title, margin, Width, title, accent);
-            Block(Name(document.Type) + "  ·  " + (preview ? "Number assigned on commitment" : document.Number), margin, Width, bold);
+            Block(Name(document.Type) + (layout.StandardFiscalLayout ? " No. " : "  ·  ")
+                + (preview ? "Number assigned on commitment" : document.Number), margin, Width, bold);
             y += 10;
+        }
+
+        private string InvoiceTitle()
+        {
+            if (parties.Seller.VatStatus == "NonVAT") return document.ExemptSales != 0m && document.NonVatSales != 0m
+                ? "NON-VAT INVOICE · MIXED SALES" : "NON-VAT INVOICE";
+            if (parties.Seller.VatStatus != "VAT") return "SALES INVOICE";
+            if (document.ExemptSales > 0m && document.VatableSales == 0m && document.ZeroRatedSales == 0m) return "VAT INVOICE · VAT-EXEMPT SALE";
+            if (document.ZeroRatedSales > 0m && document.VatableSales == 0m && document.ExemptSales == 0m) return "VAT INVOICE · ZERO-RATED SALE";
+            return "VAT INVOICE";
         }
 
         public void ClosePage()
         {
             if (pageGraphics is null) return;
+            if (AnnexInvoice && y > annexTop) Graphics.DrawRectangle(formLine, margin, annexTop, Width, y - annexTop);
             if (layout.PageNumbers)
                 DrawAt("Page " + pdf.PageCount, margin, page.Height.Point - margin - 11, Width, body, XBrushes.Black, true);
             pageGraphics.Dispose();

@@ -30,7 +30,19 @@
 .doc-editor > .doc-toolbar a { font-size: .8rem; }
 .doc-editor .doc-note { color: var(--desk-muted); }
 .doc-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(1rem, 2vw, 1.6rem); align-items: start; }
-.doc-entry-fields h2, .doc-review h2 { font-size: 1rem; margin: 0; }
+.doc-entry-fields h2, .doc-entry-settings h2, .doc-review h2 { font-size: 1rem; margin: 0; }
+.doc-entry-fields { grid-column: 1 / -1; }
+.doc-entry-context { background: var(--desk-stone); padding: clamp(.75rem, 2vw, 1rem); border: 1px solid var(--desk-line); border-radius: .5rem; }
+.doc-entry-settings, .doc-fiscal-links { min-width: 0; }
+.doc-fiscal-links { display: flex; gap: .4rem .9rem; flex-wrap: wrap; font-size: .875rem; }
+.doc-source-lines, .doc-related ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
+.doc-source-lines li, .doc-related li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem;
+  padding: .55rem .7rem; background: var(--color-surface, white); border: 1px solid var(--desk-line); border-radius: .35rem; min-width: 0; overflow-wrap: anywhere; }
+.doc-source-lines small { display: block; }
+.doc-source-lines small, .doc-related small { color: var(--desk-muted); }
+.doc-related ul { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.doc-related li { justify-content: start; }
+.doc-related li span { flex-basis: 100%; font-size: .8rem; }
 .doc-entry-fields > section:first-child .doc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .doc-entry { min-width: 0; border: 1px solid var(--desk-line); border-radius: .35rem; }
 .doc-entry-header { padding: .65rem .75rem; background: var(--desk-stone); border-bottom: 1px solid var(--desk-line); }
@@ -56,6 +68,9 @@
 .doc-review-actions { display: grid; gap: .45rem; }
 .doc-review-actions .button { width: 100%; justify-self: stretch; }
 .doc-review-details { display: grid; gap: .45rem; }
+@container document-workstation (min-width: 48rem) {
+  .doc-layout { grid-template-columns: minmax(0, 1fr) minmax(19rem, .72fr); }
+}
 .doc-preview-actions .button { min-height: 2rem; padding: .3rem .45rem; font-size: .78rem; }
 .doc-summary { display: grid; gap: .55rem; }
 .doc-summary .workspace-definitions dd { text-align: end; }

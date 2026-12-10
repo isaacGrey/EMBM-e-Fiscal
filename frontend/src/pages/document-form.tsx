@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Badge, Button, Card, Dialog, DialogContent, ErrorState, Field, Input, Select } from '@/components/ui'
 import { api, apiBlob, ApiError, errorMessage, manilaDate } from '@/lib/account-api'
-import type { MasterFields, MasterMenu } from '@/lib/master-data'
+import { masterRoot, type MasterFields, type MasterMenu } from '@/lib/master-data'
 import {
   documentLabels, documentsRoot, procedureName, type DocumentOptions, type DocumentPreview, type DocumentReceipt,
   type DocumentRegisterData, type DocumentType, type EmailPreview, type ExternalSource, type SourceDocument,
@@ -43,7 +43,6 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
   const [custom, setCustom] = useState<MasterFields>({})
   const [lines, setLines] = useState<LineDraft[]>(credit || source || incoming ? [] : [blankLine(1)])
   const [discounts, setDiscounts] = useState<string[]>([])
-  const [pdfTemplate, setPdfTemplate] = useState('')
   const [emailTemplate, setEmailTemplate] = useState('')
   const [recipient, setRecipient] = useState('')
   const [review, setReview] = useState<DocumentPreview>()
@@ -132,7 +131,7 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
       sourceDocumentId: sourcing === 'internal' ? optional(sourceId) : null, externalOrderKey: sourcing === 'external' && !credit ? external.data?.key : null,
       historicalInvoiceReferenceId: sourcing === 'external' && credit ? external.data?.key : null,
       documentDiscountIds: !credit ? discounts : null, recipient: order ? null : optional(recipient),
-      pdfTemplateId: order ? null : optional(pdfTemplate), emailTemplateId: order ? null : optional(emailTemplate),
+      emailTemplateId: order ? null : optional(emailTemplate),
       remarks: optional(header.remarks), adjustmentReason: credit ? optional(header.adjustmentReason) : null,
       adjustmentKind: credit ? header.adjustmentKind : null, requestedDeliveryDate: order ? optional(header.requestedDeliveryDate) : null,
       shippingAddress: order ? optional(header.shippingAddress) : null, salesperson: optional(header.salesperson),
@@ -191,10 +190,10 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
   const ready = !!review && options.canCommit && review.seriesConfigured && (order || review.senderConfigured && !!review.recipient && (review.availableCredits ?? 0) > 0)
   const label = procedureName(type)
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!review) void preview('totals') }
-  const lookup = (kind: 'pdf' | 'email', selected: string, set: (value: string) => void) =>
-    <Field id={'doc-template-' + kind} label={kind === 'pdf' ? 'PDF template' : 'Email template'}>
-      <Select id={'doc-template-' + kind} value={selected} onChange={e => { modify(); set(e.target.value) }}>
-        <option value="">Company default</option>{options.templates.filter(t => t.kind === kind).map(x =>
+  const emailChoice =
+    <Field id="doc-template-email" label="Email template">
+      <Select id="doc-template-email" value={emailTemplate} onChange={e => { modify(); setEmailTemplate(e.target.value) }}>
+        <option value="">Company default</option>{options.templates.filter(t => t.kind === 'email').map(x =>
           <option value={x.id} key={x.id}>{x.name} · v{x.currentVersion}{x.isDefault ? ' · Default' : ''}</option>)}</Select>
     </Field>
 
@@ -213,7 +212,7 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
       }}>
         <fieldset className="doc-layout doc-fieldset" disabled={!!busy || uncertain}>
           <div className="doc-stack doc-entry-fields">
-            <section className="doc-stack" aria-labelledby="doc-details-title">
+            <section className="doc-stack doc-entry-context" aria-labelledby="doc-details-title">
               <h2 id="doc-details-title">{credit ? 'Invoice to credit' : 'Transaction details'}</h2>
               <div className="doc-grid">
                 {sourcing === 'direct' && <Reference base={master} id="doc-customer" label="Customer" kind="customers" value={customerId} required
@@ -246,11 +245,21 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
                 </div>
                 {(pick.isError || linked.isError) && <ErrorState>{errorMessage(pick.error ?? linked.error)}</ErrorState>}
                 {linked.data && <>
-                  <p>{linked.data.document.number} · {linked.data.document.date} · {linked.data.document.customerName} · {linked.data.document.currency}</p>
-                  <div className="doc-actions">{linked.data.lines.map(line => <Button type="button" variant="light" key={line.id}
-                    disabled={lines.some(row => row.sourceLineId === line.id) || (credit && amountOnly ? Number(line.remainingAmount) <= 0 : Number(line.remainingQuantity) <= 0)}
-                    onClick={() => append({ itemId: line.itemId, unitId: line.unitId, sourceLineId: line.id, quantity: line.remainingQuantity })}>
-                    Add {line.itemCode} from source</Button>)}</div>
+                  <p><Link className="text-link" to={documentsRoot + '/' + sourceType + '/' + sourceId} target="_blank" rel="noreferrer">
+                    {linked.data.document.number}</Link> · {linked.data.document.date} · {linked.data.document.customerName} · {linked.data.document.currency}</p>
+                  <ul className="doc-source-lines">{linked.data.lines.map(line => <li key={line.id}>
+                    <div><strong>{line.itemCode}</strong> · {line.description}
+                      <small>{line.remainingQuantity} {line.unitCode} remaining{credit && ' · ' + linked.data.document.currency + ' ' + line.remainingAmount + ' creditable'}</small>
+                    </div>
+                    <Button type="button" variant="light"
+                      disabled={lines.some(row => row.sourceLineId === line.id) || (credit && amountOnly ? Number(line.remainingAmount) <= 0 : Number(line.remainingQuantity) <= 0)}
+                      onClick={() => append({
+                        itemId: line.itemId, unitId: line.unitId, sourceLineId: line.id, quantity: line.remainingQuantity,
+                        ...(credit ? {} : { description: line.description, unitPrice: line.unitPrice, taxGroupId: line.taxGroupId ?? '',
+                          discountGroupIds: line.lineDiscountIds ?? null }),
+                      })}>Add {line.itemCode} from source</Button>
+                  </li>)}</ul>
+                  {!credit && <p className="doc-note">Order lines carry over their price, tax group, and commercial line discounts. Review document discounts and statutory eligibility separately.</p>}
                 </>}
               </div>}
               {sourcing === 'external' && (external.isError ? <ErrorState>{errorMessage(external.error)}</ErrorState> : external.data && <div className="doc-stack">
@@ -279,6 +288,18 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
                 <Button type="button" variant="light" disabled={lines.length >= 100} onClick={() => append()}>Add line</Button>
               </div>}
             </section>
+          </div>
+          <section className="doc-stack doc-entry-settings" aria-labelledby="doc-settings-title">
+            <h2 id="doc-settings-title">Transaction settings</h2>
+            <nav aria-label="Fiscal setup" className="doc-fiscal-links">
+              {[
+                ['tax-groups', 'Tax groups'], ['discount-groups', 'Discount groups'], ['withholding-reference', 'Withholding tax'],
+              ].filter(([section]) => menu.data?.definitions.some(definition => definition.key === (section === 'withholding-reference' ? 'tax-groups' : section)))
+                .map(([section, title]) => <Link className="text-link" key={section} to={masterRoot + '/' + section}
+                  target="_blank" rel="noreferrer">{title}</Link>)}
+            </nav>
+            <p className="doc-note">{credit ? 'Credit Memos use the original invoice’s eligible amounts.' :
+              'Use the line grid for tax and discounts. Withholding rates are available for reference.'}</p>
             <details className="doc-option"><summary>Terms, references and notes</summary><div className="doc-grid">
               {!credit && <>
                 <Field id="doc-currency" label="Currency code"><Input id="doc-currency" maxLength={3} placeholder="Customer default or PHP" value={currency}
@@ -311,13 +332,13 @@ export function DocumentForm({ base, master, type, options, branch, source, exte
                 change={values => { modify(); setDiscounts(values) }} />
             </details>}
             {!order && <details className="doc-option"><summary>Delivery options</summary>
-              <div className="doc-grid">{lookup('pdf', pdfTemplate, setPdfTemplate)}{lookup('email', emailTemplate, setEmailTemplate)}
+              <div className="doc-grid">{emailChoice}
                 <Field id="doc-recipient" label="Authorized recipient"><Select id="doc-recipient" value={recipient}
                   onChange={e => { modify(); setRecipient(e.target.value) }}><option value="">Use customer default</option>
                   {authorizedRecipients.map(address => <option key={address} value={address}>{address}</option>)}</Select></Field>
               </div>
             </details>}
-          </div>
+          </section>
           <aside className="doc-review" aria-labelledby="doc-review-title">
             <h2 id="doc-review-title">Review &amp; {order ? 'save' : 'send'}</h2>
             {!review && <p>Select {credit ? 'the original invoice and the lines to credit' : 'a customer or source and add at least one line'}, then calculate totals.</p>}

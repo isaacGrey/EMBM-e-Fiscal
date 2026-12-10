@@ -46,6 +46,7 @@ export type DocumentDetail = {
 export type SourceLine = {
   id: string; itemId: string; itemCode: string; description: string; unitId: string; unitCode: string; remainingQuantity: string
   usedQuantity: string; usedAmount: string; remainingAmount: string; unitPrice: string; quantity: string
+  taxGroupId?: string | null; lineDiscountIds?: string[] | null
 }
 export type SourceDocument = { document: DocumentReceipt; partialFulfillment: boolean; lines: SourceLine[] }
 export type ExternalSource = {

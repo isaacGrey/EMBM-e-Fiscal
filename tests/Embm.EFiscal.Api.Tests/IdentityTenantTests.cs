@@ -318,14 +318,10 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
 
         var layouts = a + "/templates/pdf/credit-memo";
         var layout = (await Json(owner, layouts)).GetProperty("defaultContent").Deserialize<PdfLayout>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        await Expect(Mutate(owner, layouts, new TemplateInput("Missing columns", null, layout with { Columns = ["description", "amount"] })), HttpStatusCode.BadRequest);
-        await Expect(Mutate(owner, layouts, new TemplateInput("Remote logo", null, layout with { Logo = "https://example.test/a.png" })), HttpStatusCode.BadRequest);
-        using var savedPdf = await Mutate(owner, layouts, new TemplateInput("Company PDF", null, layout));
-        Assert.Equal(HttpStatusCode.Created, savedPdf.StatusCode);
-        var pdfId = (await savedPdf.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        await Expect(Mutate(owner, a + "/templates/" + pdfId + "/duplicate", new DuplicateTemplate("Copied layout")), HttpStatusCode.Created);
-        await Expect(Mutate(owner, layouts + "/default", new SelectTemplateDefault(pdfId), HttpMethod.Put), HttpStatusCode.NoContent);
-        Assert.Equal(2, (await Json(owner, layouts)).GetProperty("templates").GetArrayLength());
+        Assert.True(layout.StandardFiscalLayout);
+        await Expect(Mutate(owner, layouts, new TemplateInput("Company PDF", null, layout)), HttpStatusCode.Forbidden);
+        await Expect(Mutate(owner, layouts + "/default", new SelectTemplateDefault(Guid.NewGuid()), HttpMethod.Put), HttpStatusCode.Forbidden);
+        Assert.Empty((await Json(owner, layouts)).GetProperty("templates").EnumerateArray());
         Assert.Empty((await Json(owner, a + "/templates/pdf/invoice")).GetProperty("templates").EnumerateArray());
         Assert.Empty((await Json(owner, b + "/templates/pdf/credit-memo")).GetProperty("templates").EnumerateArray());
     }

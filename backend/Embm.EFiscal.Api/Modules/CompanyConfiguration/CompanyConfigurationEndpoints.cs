@@ -104,7 +104,7 @@ public static class CompanyConfigurationEndpoints
     private static async Task<IResult> ListTemplates(Guid subscriberId, Guid companyId, string kind, string documentType, EfiscalDbContext db, CancellationToken ct)
     {
         if (!TemplateRules.ValidType(kind, documentType)) return TenantAccess.Missing();
-        var records = await InScope(db, subscriberId, companyId).Where(x => x.Kind == kind && x.DocumentType == documentType)
+        var records = kind == "pdf" ? [] : await InScope(db, subscriberId, companyId).Where(x => x.Kind == kind && x.DocumentType == documentType)
             .OrderByDescending(x => x.IsDefault).ThenBy(x => x.Name).ToListAsync(ct);
         var defaults = TemplateRules.Defaults(documentType);
         return Results.Ok(new { templates = records.Select(Info), defaultContent = kind == "email" ? (object)defaults.Email : defaults.Layout,
@@ -115,6 +115,7 @@ public static class CompanyConfigurationEndpoints
         HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
         if (!TemplateRules.ValidType(kind, documentType)) return TenantAccess.Missing();
+        if (kind == "pdf") return FixedLayout();
         if (Serialize(kind, input) is not { } content) return InvalidTemplate();
         return await AddTemplate(subscriberId, companyId, kind, documentType, input.Name.Trim(), content, http, db, ct);
     }
@@ -147,6 +148,7 @@ public static class CompanyConfigurationEndpoints
     {
         var template = await InScope(db, subscriberId, companyId).SingleOrDefaultAsync(x => x.Id == templateId, ct);
         if (template is null) return TenantAccess.Missing();
+        if (template.Kind == "pdf") return FixedLayout();
         if (template.CurrentVersion != input.ExpectedVersion) return Conflict();
         if (Serialize(template.Kind, input) is not { } content) return InvalidTemplate();
         await AddVersion(template, input.Name.Trim(), content, "CompanyTemplateVersionSaved", http, db, ct);
@@ -158,6 +160,7 @@ public static class CompanyConfigurationEndpoints
     {
         var template = await InScope(db, subscriberId, companyId).SingleOrDefaultAsync(x => x.Id == templateId, ct);
         if (template is null) return TenantAccess.Missing();
+        if (template.Kind == "pdf") return FixedLayout();
         if (template.CurrentVersion != input.ExpectedVersion) return Conflict();
         var previous = await Versions(db, template).SingleOrDefaultAsync(x => x.Version == input.Version, ct);
         if (previous is null) return TenantAccess.Missing();
@@ -170,6 +173,7 @@ public static class CompanyConfigurationEndpoints
     {
         var template = await InScope(db, subscriberId, companyId).SingleOrDefaultAsync(x => x.Id == templateId, ct);
         if (template is null) return TenantAccess.Missing();
+        if (template.Kind == "pdf") return FixedLayout();
         if (!ApiSupport.Text(input.Name, 100) || input.Name.Any(char.IsControl)) return InvalidTemplate();
         var latest = await Versions(db, template).SingleAsync(x => x.Version == template.CurrentVersion, ct);
         return await AddTemplate(subscriberId, companyId, template.Kind, template.DocumentType, input.Name.Trim(), latest.ContentJson, http, db, ct);
@@ -179,6 +183,7 @@ public static class CompanyConfigurationEndpoints
         HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
         if (!TemplateRules.ValidType(kind, documentType)) return TenantAccess.Missing();
+        if (kind == "pdf") return FixedLayout();
         var matching = InScope(db, subscriberId, companyId).Where(x => x.Kind == kind && x.DocumentType == documentType);
         var selected = input.TemplateId is Guid id ? await matching.SingleOrDefaultAsync(x => x.Id == id, ct) : null;
         if (input.TemplateId is not null && selected is null) return TenantAccess.Missing();
@@ -194,6 +199,8 @@ public static class CompanyConfigurationEndpoints
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
     }
+
+    private static IResult FixedLayout() => ApiSupport.Problem(403, "The shared PDF layout is managed by eFiscal.");
 
     private static IResult PreviewEmail(string documentType, PreviewInput input)
     {

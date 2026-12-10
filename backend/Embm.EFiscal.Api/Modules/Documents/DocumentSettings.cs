@@ -66,7 +66,8 @@ internal sealed class DocumentSettings(EfiscalDbContext db)
         }
         var label = DocumentRules.TemplateType(type);
         var defaults = TemplateRules.Defaults(label);
-        return new(await Pick(subscriber, company, label, "pdf", input.PdfTemplateId, defaults.Layout, ct),
+        Need(input.PdfTemplateId is null, "pdfTemplateId", "Use the shared eFiscal PDF layout.");
+        return new(new(null, 2, "eFiscal standard PDF", defaults.Layout),
             await Pick(subscriber, company, label, "email", input.EmailTemplateId, defaults.Email, ct));
     }
 

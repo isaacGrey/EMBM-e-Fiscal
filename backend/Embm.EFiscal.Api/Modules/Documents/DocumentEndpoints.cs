@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.MasterData;
@@ -51,7 +52,7 @@ internal static partial class DocumentEndpoints
             return TenantAccess.Missing();
         var typeName = TemplateType(type);
         var templates = SalesOrder(type) ? [] : await db.CompanyTemplates.AsNoTracking()
-            .Where(x => x.SubscriberId == subscriber && x.CompanyId == company && x.DocumentType == typeName)
+            .Where(x => x.SubscriberId == subscriber && x.CompanyId == company && x.DocumentType == typeName && x.Kind == "email")
             .OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Kind, x.IsDefault, x.CurrentVersion }).ToArrayAsync(ct);
         var branches = await db.Branches.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company)
             .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name }).ToArrayAsync(ct);
@@ -191,7 +192,13 @@ internal static partial class DocumentEndpoints
                 return new { x.Id, x.ItemId, x.ItemCode, x.Description, x.UnitId, x.UnitCode, quantity = Money(x.Quantity),
                     usedQuantity = Money(quantity), remainingQuantity = Money(x.Quantity - quantity), total = Money(x.Total),
                     usedAmount = Money(allocations.Amount), remainingAmount = Money(type == "SalesInvoice" ? x.Total - allocations.Amount : x.Total),
-                    unitPrice = Money(x.UnitPrice) };
+                    unitPrice = Money(x.UnitPrice),
+                    taxGroupId = type == "SalesOrder" && x.Terms.ValueKind == JsonValueKind.Object
+                        && x.Terms.TryGetProperty("rule", out var taxRule) ? taxRule.Ref("id") : null,
+                    lineDiscountIds = type == "SalesOrder" ? x.Terms.Array("discounts")
+                        .Where(discount => discount.Str("scope") == "Line")
+                        .Select(discount => discount.TryGetProperty("rule", out var rule) ? rule.Ref("id") : null)
+                        .OfType<Guid>().Distinct().ToArray() : null };
             }) });
         }
         catch (MasterValidation) { return TenantAccess.Missing(); }

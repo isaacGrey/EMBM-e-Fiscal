@@ -127,6 +127,14 @@ export function DocumentViewer({ base, type, id, options }: { base: string; type
         {type === 'SalesInvoice' && options.canWrite && <Button variant="light" asChild><Link to={documentsRoot + '/CreditMemo/new?source=' + doc.id}>Create linked Credit Memo</Link></Button>}
         {type === 'SalesOrder' && options.canWrite && <Button variant="light" asChild><Link to={documentsRoot + '/SalesInvoice/new?source=' + doc.id}>Create invoice from order</Link></Button>}
       </div>
+      {!!result.related.length && <section className="doc-stack doc-related" aria-label="Related documents">
+        <h3>Related documents</h3>
+        <ul>{result.related.map(row => <li key={row.id}>
+          <span>{documentLabels[row.type]}</span>
+          <Link className="text-link" to={documentsRoot + '/' + row.type + '/' + row.id}>{row.number}</Link>
+          <small>{row.date}</small>
+        </li>)}</ul>
+      </section>}
       <h3>Committed values</h3>
       <LineTable lines={result.lines} />
       <DocumentTotals totals={result.totals} currency={doc.currency} />
@@ -150,9 +158,6 @@ export function DocumentViewer({ base, type, id, options }: { base: string; type
     {type !== 'SalesOrder' && <StructuredInvoicePanel key={path} path={path + '/structured'} />}
     {doc.developmentFixture && <SyncJobPanel base={base.replace(/\/documents$/, '/connect')} id={doc.id} />}
     {doc.developmentFixture && <DocumentReconciliationPanel base={base.replace(/\/documents$/, '/connect/reconciliation')} id={doc.id} />}
-    {!!result.related.length && <Card className="workspace-card doc-panel"><h3>Related documents</h3>
-      <ul>{result.related.map(row => <li key={row.id}><Link className="text-link" to={documentsRoot + '/' + row.type + '/' + row.id}>{row.number}</Link>
-        {' · ' + documentLabels[row.type] + ' · ' + row.date}</li>)}</ul></Card>}
     {type !== 'SalesOrder' && <Card className="workspace-card doc-panel">
       <h3>Electronic delivery</h3>
       {canResend && result.file && <div className="doc-grid">

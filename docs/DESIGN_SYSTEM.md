@@ -28,6 +28,8 @@ Place the shared Company File and workspace Branch selectors at the top of the s
 
 The shared editor starts with customer or source, date, and document branch. On wide screens align item, quantity, rate, discount, tax, and amount in a grid. Stack the same fields with visible labels on narrow screens. Keep terms, document discounts, delivery, and detailed line settings in disclosures. Position the review panel below the lines and align it to the right on wide screens. Show server-calculated line amounts and totals after Calculate totals. Put applied discounts and VAT below their line selectors so operators can verify each row without leaving the grid. Clear these values after an edit. Sales Orders use Save. Sales Invoices and Credit Memos use Save & Send and its confirmation dialog. Keep the detailed tax calculation and PDF and email previews available during review.
 
+Keep the transaction header and item grid full width. On wider workstations, place transaction settings and the review panel side by side below the grid. Fiscal setup links open in a separate tab so the entry stays available. Show remaining quantity and creditable amount next to each source line. Put related committed documents directly above the stored line values so users can follow the order, invoice and memo.
+
 
 ## Platform and regulator navigation
 

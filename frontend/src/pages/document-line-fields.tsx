@@ -107,7 +107,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
         {!credit && <>
           <div className="doc-grid">
             <Reference base={master} kind="units" id={id + '-unit'} label={'Unit for line ' + (index + 1)}
-              value={line.unitId} onChange={unitId => change({ unitId })} emptyLabel="Item base unit" />
+              value={line.unitId} onChange={unitId => change(linked ? { unitId, unitPrice: '' } : { unitId })} emptyLabel="Item base unit" />
             <Field id={id + '-description'} label={'Description for line ' + (index + 1)}>
               <Input id={id + '-description'} value={line.description} onChange={event => change({ description: event.target.value })} maxLength={600} />
             </Field>
