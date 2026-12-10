@@ -4555,6 +4555,9 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("Logo")
+                        .HasColumnType("text");
+
                     b.Property<string>("Phone")
                         .IsRequired()
                         .HasColumnType("text");
@@ -4615,7 +4618,7 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("InvitedById")
+                    b.Property<Guid?>("InvitedById")
                         .HasColumnType("uuid");
 
                     b.Property<string>("NormalizedEmail")
@@ -4629,6 +4632,9 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.Property<Guid>("SubscriberId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("VendorInvitedById")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Digest")
@@ -4636,11 +4642,16 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
 
                     b.HasIndex("RoleId");
 
+                    b.HasIndex("VendorInvitedById");
+
                     b.HasIndex("SubscriberId", "InvitedById");
 
                     b.HasIndex("SubscriberId", "NormalizedEmail");
 
-                    b.ToTable("Invitations");
+                    b.ToTable("Invitations", t =>
+                        {
+                            t.HasCheckConstraint("CK_Invitations_OneInviter", "(\"InvitedById\" IS NULL) <> (\"VendorInvitedById\" IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.Tenants.InvitationCompany", b =>
@@ -7248,11 +7259,21 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Embm.EFiscal.Api.Modules.Tenants.Subscriber", null)
+                        .WithMany()
+                        .HasForeignKey("SubscriberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Embm.EFiscal.Api.Modules.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("VendorInvitedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Embm.EFiscal.Api.Modules.Tenants.SubscriberMembership", null)
                         .WithMany()
                         .HasForeignKey("SubscriberId", "InvitedById")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.Tenants.InvitationCompany", b =>

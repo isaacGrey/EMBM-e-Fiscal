@@ -192,7 +192,12 @@ public sealed class EfiscalDbContext(DbContextOptions<EfiscalDbContext> options)
         b.Entity<Invitation>().HasAlternateKey(x => new { x.SubscriberId, x.Id });
         b.Entity<Invitation>().HasIndex(x => x.Digest).IsUnique();
         b.Entity<Invitation>().HasIndex(x => new { x.SubscriberId, x.NormalizedEmail });
-        b.Entity<Invitation>().HasOne<SubscriberMembership>().WithMany().HasForeignKey(x => new { x.SubscriberId, UserId = x.InvitedById });
+        b.Entity<Invitation>().HasOne<SubscriberMembership>().WithMany().HasForeignKey(x => new { x.SubscriberId, UserId = x.InvitedById })
+            .OnDelete(DeleteBehavior.Cascade);
+        b.Entity<Invitation>().HasOne<Subscriber>().WithMany().HasForeignKey(x => x.SubscriberId);
+        b.Entity<Invitation>().HasOne<User>().WithMany().HasForeignKey(x => x.VendorInvitedById).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<Invitation>().ToTable(t => t.HasCheckConstraint("CK_Invitations_OneInviter",
+            "(\"InvitedById\" IS NULL) <> (\"VendorInvitedById\" IS NULL)"));
         b.Entity<Invitation>().HasOne<RoleDefinition>().WithMany().HasForeignKey(x => x.RoleId);
         b.Entity<InvitationCompany>().HasKey(x => new { x.SubscriberId, x.InvitationId, x.CompanyId });
         b.Entity<InvitationCompany>().HasOne<Invitation>().WithMany().HasForeignKey(x => new { x.SubscriberId, x.InvitationId })

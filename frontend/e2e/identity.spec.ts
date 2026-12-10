@@ -84,7 +84,7 @@ async function workspaceLink(page: Page, name: string, group?: string) {
   await navigation.getByRole('link', { name, exact: true }).click()
 }
 
-async function createCompany(client: Page, code: string, name: string, screenshot?: string) {
+async function createCompany(client: Page, code: string, name: string, screenshot?: string, administratorEmail?: string) {
   const vendorEmail = process.env.EFISCAL_PHASE7_VENDOR_EMAIL
   const vendorPassword = process.env.EFISCAL_PHASE7_VENDOR_PASSWORD
   test.skip(!vendorEmail || !vendorPassword, 'Company setup requires the local vendor onboarding fixture.')
@@ -121,6 +121,12 @@ async function createCompany(client: Page, code: string, name: string, screensho
     await page.getByRole('button', { name: 'Continue' }).click()
     await page.getByRole('button', { name: 'Complete Company Setup' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Company file created.' })).toBeVisible()
+    if (administratorEmail) {
+      await page.getByLabel('Company for invitation').selectOption({ label: code + ' · ' + name })
+      await page.getByLabel('Client administrator email').fill(administratorEmail)
+      await page.getByRole('button', { name: 'Send setup invitation' }).click()
+      await expect(page.getByRole('status').filter({ hasText: 'Setup invitation created.' })).toBeVisible()
+    }
   } finally { await context.close() }
   await client.reload()
   await showWorkspaceNavigation(client)
@@ -224,7 +230,20 @@ test.describe('PostgreSQL identity and onboarding', () => {
     })
     await page.reload()
     await expect(page.getByText('Development subscriber', { exact: true })).toBeVisible()
-    await createCompany(page, 'MNL', 'Synthetic Manila Company', info.project.name + '-onboarding')
+    const administratorEmail = 'company-admin-' + suffix() + '@example.test'
+    await createCompany(page, 'MNL', 'Synthetic Manila Company', info.project.name + '-onboarding', administratorEmail)
+    await page.getByRole('link', { name: 'Open company setup' }).click()
+    await expect(page.getByRole('heading', { name: 'Company setup', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'PTI and other BIR authorization evidence' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Accounting and e-commerce connections' })).toBeVisible()
+    await page.getByRole('link', { name: 'Open Company details and logo' }).click()
+    await page.getByLabel('Company logo (PNG)').setInputFiles({
+      name: 'synthetic-logo.png', mimeType: 'image/png',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQTV8DAAHtATlNfC2AAAAAAElFTkSuQmCC', 'base64'),
+    })
+    await page.getByRole('button', { name: 'Save logo', exact: true }).click()
+    await expect(page.getByRole('img', { name: 'Company logo preview' })).toBeVisible()
+    await page.goto('/portal/client')
     await createCompany(page, 'CEB', 'Synthetic Cebu Company')
     await showWorkspaceNavigation(page)
     await page.getByLabel('Company File', { exact: true }).selectOption({ label: 'MNL · Synthetic Manila Company' })
@@ -324,6 +343,22 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await showWorkspaceNavigation(page)
     await expect(page.getByLabel('Company File', { exact: true }).locator('option')).toHaveText(['Select a company file', 'MNL · Synthetic Manila Company'])
     await expect(page.getByRole('link', { name: 'Add Company File' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Sign Out' }).click()
+    await expect(page).toHaveURL(/\/sign-in$/)
+    await page.goto(await emailLink(administratorEmail, 'Your eFiscal invitation'))
+    await page.getByLabel('Full name').fill('Synthetic Company Administrator')
+    await page.getByLabel('Mobile number').fill('09000000000')
+    const administratorPassword = randomUUID()
+    await page.getByLabel('New password', { exact: true }).fill(administratorPassword)
+    await page.getByLabel('Confirm new password').fill(administratorPassword)
+    await page.getByRole('checkbox', { name: /acknowledge the development terms/ }).check()
+    await page.getByRole('checkbox', { name: /acknowledge the development privacy/ }).check()
+    await page.getByRole('button', { name: 'Create account and accept' }).click()
+    await expect(page.getByRole('heading', { name: 'Invitation accepted' })).toBeVisible()
+    await signIn(page, administratorEmail, administratorPassword)
+    await page.getByRole('button', { name: 'Start company setup' }).click()
+    await expect(page.getByRole('heading', { name: 'Company setup', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Open Company details and logo' })).toBeVisible()
     expect(servedErrors).toEqual([])
   })
 
@@ -500,6 +535,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(page.getByLabel('Unit price override for line 1', { exact: true })).toHaveValue('100')
     await page.getByRole('button', { name: 'Calculate totals' }).click()
     await expect(page.getByLabel('Financial totals')).toContainText('212.8')
+    await expect(page.getByText('Recipient · synthetic-buyer@example.test', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Preview PDF' }).click()
     const previewDownload = page.waitForEvent('download')
     await page.getByRole('link', { name: 'Download preview PDF' }).click()

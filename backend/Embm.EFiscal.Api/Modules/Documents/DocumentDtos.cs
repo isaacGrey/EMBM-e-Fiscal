@@ -40,7 +40,10 @@ internal static class DocumentDtos
             doc.CustomerId, doc.CustomerCode, doc.CustomerName, doc.SourceDocumentId, doc.ExternalOrderNumber,
             documentNumber = (string?)null, seriesConfigured = prepared.Series is not null, totals = Totals(doc),
             parties = doc.Snapshot.Parties, lines = doc.Lines.Select(Line), recipients = prepared.Recipients, delivery.Recipient,
-            senderConfigured = delivery.Sender?.Provider == "platform",
+            senderConfigured = doc.DevelopmentFixture && delivery.Sender is { Provider: "platform" } sender
+                && DocumentCommitService.TestAddress(sender.SenderEmail),
+            senderProvider = delivery.Sender?.Provider,
+            recipientReady = delivery.Recipient is not null && (!doc.DevelopmentFixture || DocumentCommitService.TestAddress(delivery.Recipient)),
             pdfTemplate = template.Pdf is null ? null : new { template.Pdf.Id, template.Pdf.Name, template.Pdf.Version },
             emailTemplate = template.Email is null ? null : new { template.Email.Id, template.Email.Name, template.Email.Version },
             availableCredits = balance, doc.Credits, remainingCredits = balance is null ? (long?)null : Math.Max(0, balance.Value - doc.Credits)

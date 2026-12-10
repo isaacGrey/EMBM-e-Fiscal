@@ -58,7 +58,9 @@ function SenderSettings({ base, input, refetch }: { base: string; input: SenderD
     })
   }
   return <>
-    <Card className="workspace-card"><h2>Email Sender</h2><Badge tone="warning">Pending provider authorization</Badge>
+    <Card className="workspace-card"><h2>Email Sender</h2><Badge tone={input.localSenderReady ? 'success' : 'warning'}>
+      {input.localSenderReady ? 'Development mailbox ready' : input.profile ? 'Pending provider authorization' : 'Sender setup required'}
+    </Badge>
       <p>Save sender preferences for the selected company. Credentials, identity verification, and live connections become available with provider activation.</p>
       <dl className="workspace-definitions">
         <div><dt>Sender verification</dt><dd>{input.senderVerified ? 'Verified' : 'Pending'}</dd></div>
@@ -99,7 +101,7 @@ function SenderSettings({ base, input, refetch }: { base: string; input: SenderD
         <div className="access-actions">
           <Button type="submit">Save sender settings</Button>
           <Button type="submit" value="validate" variant="light">Validate settings</Button>
-          {input.testMailboxAvailable && <Button type="button" variant="light" disabled={revision === 0}
+          {input.testMailboxAvailable && <Button type="button" variant="light" disabled={!input.localSenderReady}
             onClick={() => void operation.run(async () => {
               await api(base + '/sender/test', 'POST')
               await refetch()

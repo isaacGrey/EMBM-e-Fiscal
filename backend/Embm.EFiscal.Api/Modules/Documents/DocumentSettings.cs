@@ -56,7 +56,7 @@ internal sealed class DocumentSettings(EfiscalDbContext db)
         return value - 1;
     }
 
-    public async Task<DocumentTemplates> Templates(Guid subscriber, Guid company, string type, DocumentInput input, CancellationToken ct)
+    public async Task<DocumentTemplates> Templates(Guid subscriber, Guid company, string type, DocumentInput input, string? logo, CancellationToken ct)
     {
         if (DocumentRules.SalesOrder(type))
         {
@@ -67,7 +67,7 @@ internal sealed class DocumentSettings(EfiscalDbContext db)
         var label = DocumentRules.TemplateType(type);
         var defaults = TemplateRules.Defaults(label);
         Need(input.PdfTemplateId is null, "pdfTemplateId", "Use the shared eFiscal PDF layout.");
-        return new(new(null, 2, "eFiscal standard PDF", defaults.Layout),
+        return new(new(null, 2, "eFiscal standard PDF", defaults.Layout with { Logo = logo }),
             await Pick(subscriber, company, label, "email", input.EmailTemplateId, defaults.Email, ct));
     }
 

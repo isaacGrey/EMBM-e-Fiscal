@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { BranchFields, CompanyFields, emptyBranch, TaxpayerFields } from '@/components/company-forms'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
-import { api, errorMessage, manilaDate, manilaTimestamp, type Branch, type BranchInput, type CompanyDetails, type CompanyList, type RdoReference, type Session, type TeamData } from '@/lib/account-api'
+import { api, ApiError, errorMessage, manilaDate, manilaTimestamp, type Branch, type BranchInput, type CompanyDetails, type CompanyList, type RdoReference, type Session, type TeamData } from '@/lib/account-api'
 import { NewPasswordFields } from './identity'
 import { PasswordInput } from '@/components/password-input'
 
@@ -33,10 +33,32 @@ export function SettingsForm({ title, action, submit, children }: { title: strin
 type ConfigProps = { path: string; details: CompanyDetails; saved: () => Promise<void> }
 
 export function CompanySettings({ path, details, saved }: ConfigProps) {
-  const [company, setCompany] = useState(details.company)
-  return <SettingsForm title="Company Information" action="Save company information" submit={async () => {
-    await api(path, 'PUT', company); await saved()
-  }}><CompanyFields value={company} change={setCompany} /></SettingsForm>
+  const { logo, ...initial } = details.company
+  const [company, setCompany] = useState(initial)
+  return <>
+    <SettingsForm title="Company Information" action="Save company information" submit={async () => {
+      await api(path, 'PUT', company); await saved()
+    }}><CompanyFields value={company} change={input => setCompany({ ...initial, ...input })} /></SettingsForm>
+    <SettingsForm title="Company Logo" action="Save logo" submit={async data => {
+      const file = data.get('logo')
+      const remove = data.get('removeLogo') === 'on'
+      if (!remove && !(file instanceof File && file.size)) return
+      if (!remove && (!(file instanceof File) || file.type !== 'image/png' || file.size > 65_536))
+        throw new ApiError(400, 'Choose a PNG logo up to 64 KB.')
+      const encoded = remove ? null : await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('The logo could not be read.'))
+        reader.onerror = () => reject(new Error('The logo could not be read.'))
+        reader.readAsDataURL(file as File)
+      })
+      await api(path + '/branding', 'PUT', { logo: encoded }); await saved()
+    }}>
+      {logo && <img src={logo} alt="Company logo preview" width={120} style={{ objectFit: 'contain', maxHeight: 80 }} />}
+      <Field id="company-logo" label="Company logo (PNG)"><Input id="company-logo" name="logo" type="file" accept="image/png" /></Field>
+      <small>Up to 64 KB. The logo appears on newly committed invoice PDFs.</small>
+      {logo && <label className="acknowledgement"><input type="checkbox" name="removeLogo" /> Remove the current logo</label>}
+    </SettingsForm>
+  </>
 }
 
 export function TaxpayerSettings({ path, details, rdos, saved }: ConfigProps & { rdos: RdoReference[] }) {

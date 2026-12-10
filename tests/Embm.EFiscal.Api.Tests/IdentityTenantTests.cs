@@ -205,6 +205,37 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task VendorInvitesClientAdministratorAndBrandingStaysCompanyScoped()
+    {
+        using var owner = Browser();
+        using var invited = Browser();
+        using var vendor = await ConnectorVendor(TenantEndpoints.OnboardClients);
+        using var ungranted = await ConnectorVendor();
+        var (tenant, _, ownerEmail) = await SeedSubscriber();
+        await Login(owner, ownerEmail, _password);
+        var company = await CreateCompany(owner, tenant, "SETUP");
+        var sibling = await CreateCompany(owner, tenant, "OTHER");
+        var path = $"/api/vendor/onboarding/{tenant}/companies/{company}/invitations";
+        var email = Email("setup-admin");
+        await Expect(Mutate(owner, path, new { email }), HttpStatusCode.Forbidden);
+        await Expect(Mutate(ungranted, path, new { email }), HttpStatusCode.Forbidden);
+        await Expect(Mutate(vendor, path, new { email }), HttpStatusCode.Accepted);
+        var registration = new InvitationRegistration(Mail(email, "Your eFiscal invitation"), "Company Administrator", "09000000000",
+            _password, _password, true, true);
+        await Expect(Mutate(invited, "/api/invitations/register", registration), HttpStatusCode.NoContent);
+        await Login(invited, email, _password);
+        var companyPath = $"/api/workspace/{tenant}/companies/{company}";
+        var siblingPath = $"/api/workspace/{tenant}/companies/{sibling}";
+        await Expect(Mutate(invited, siblingPath + "/branding", new CompanyBrandingInput(null), HttpMethod.Put), HttpStatusCode.NotFound);
+        await Expect(Mutate(invited, companyPath + "/branding", new CompanyBrandingInput("https://example.test/logo.png"), HttpMethod.Put),
+            HttpStatusCode.BadRequest);
+        const string pixel = SampleCompanyLogo;
+        await Expect(Mutate(invited, companyPath + "/branding", new CompanyBrandingInput(pixel), HttpMethod.Put), HttpStatusCode.NoContent);
+        Assert.Equal(pixel, (await Json(invited, companyPath)).GetProperty("company").GetProperty("logo").GetString());
+        Assert.Equal(JsonValueKind.Null, (await Json(owner, siblingPath)).GetProperty("company").GetProperty("logo").ValueKind);
+    }
+
+    [PostgresFact]
     public async Task ProductionRejectsLocalIdentitiesAndRegulatorAccess()
     {
         var (_, _, email) = await SeedSubscriber();

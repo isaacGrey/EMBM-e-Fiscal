@@ -149,7 +149,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
         document.CustomerCode = customer.Code;
         document.LineCount = document.Lines.Count;
         Accumulate(document);
-        var templates = await settings.Templates(subscriber, companyId, type, input, ct);
+        var templates = await settings.Templates(subscriber, companyId, type, input, company.Logo, ct);
         var allowed = SalesOrder(type) ? [] : type == "CreditMemo" && source is not null ? Read<DeliveryStamp>(source.Snapshot.Delivery).AuthorizedRecipients
             : await Recipients(subscriber, companyId, document.CustomerId, ct);
         var delivery = await settings.Delivery(subscriber, companyId, type, input.Recipient, allowed, ct);

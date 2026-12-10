@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Billing;
+using Embm.EFiscal.Api.Modules.CompanyConfiguration;
 using Embm.EFiscal.Api.Modules.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,6 +14,7 @@ public sealed record TaxpayerInput(string Tin, string VatStatus, string RdoCode,
     string? RegistrationDetails, string? PermitReference);
 public sealed record BranchInput(string Type, string Code, string Name, string Address, string? TaxRegistration, string? RdoCode, string? Contact);
 public sealed record CreateCompanyRequest(CompanyInput Company, TaxpayerInput Taxpayer, BranchInput Branch);
+public sealed record CompanyBrandingInput(string? Logo);
 public sealed record ContextRequest(Guid CompanyId, Guid? BranchId);
 public sealed record SubscriberInput(string Name);
 
@@ -34,6 +36,7 @@ public static partial class TenantEndpoints
         var company = account.MapGroup("/companies/{companyId:guid}");
         company.MapGet("/", Details);
         company.MapPut("/", UpdateCompany);
+        company.MapPut("/branding", UpdateBranding);
         company.MapPut("/taxpayer", UpdateTaxpayer);
         company.MapGet("/branches", Branches);
         company.MapGet("/branches/{branchId:guid}", GetBranch);
@@ -55,6 +58,8 @@ public static partial class TenantEndpoints
         });
         onboarding.MapPost("/lookup", FindOnboardingSubscribers);
         onboarding.MapPost("/{subscriberId:guid}/companies", CreateCompany);
+        onboarding.MapPost("/{subscriberId:guid}/companies/{companyId:guid}/invitations", TeamEndpoints.InviteCompanyAdministrator)
+            .RequireRateLimiting("identity");
     }
 
     private sealed record OwnerLookup(string? Email);
@@ -72,7 +77,8 @@ public static partial class TenantEndpoints
                 subscriber.Status == CommercialStatus.Active && subscriber.DevelopmentFixture == development
             orderby subscriber.Name, subscriber.Id
             select new { subscriber.Id, subscriber.Name, subscriber.CompanyLimit,
-                companyCount = db.Companies.Count(company => company.SubscriberId == subscriber.Id) }).Take(50).ToListAsync(ct);
+                companies = db.Companies.Where(company => company.SubscriberId == subscriber.Id).OrderBy(company => company.RegisteredName)
+                    .Select(company => new { company.Id, company.Code, company.RegisteredName }).ToArray() }).Take(50).ToListAsync(ct);
         var rdos = await db.RdoReferences.Where(x => x.Active && (development || !x.DevelopmentFixture))
             .OrderBy(x => x.Code).Select(x => new { x.Code, x.Name, x.DevelopmentFixture }).ToListAsync(ct);
         return Results.Ok(new { subscribers, rdos });
@@ -221,6 +227,21 @@ public static partial class TenantEndpoints
         db.Audit("CompanyInformationUpdated", http.UserId(), subscriberId, companyId);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ApiSupport.IsUniqueViolation(ex)) { return ApiSupport.Problem(409, "Company file code already exists"); }
+        await transaction.CommitAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> UpdateBranding(Guid subscriberId, Guid companyId, CompanyBrandingInput input, HttpContext http,
+        EfiscalDbContext db, CancellationToken ct)
+    {
+        await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
+        var company = await TenantAccess.CompanyAsync(db, http, subscriberId, companyId, Permissions.CompanyManage, ct);
+        if (company is null) return TenantAccess.Missing();
+        if (!TemplateRules.ValidLogo(input.Logo))
+            return ApiSupport.Invalid("logo", "Upload a PNG logo up to 64 KB.");
+        company.Logo = input.Logo;
+        db.Audit("CompanyBrandingUpdated", http.UserId(), subscriberId, companyId);
+        await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return Results.NoContent();
     }

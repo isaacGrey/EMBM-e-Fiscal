@@ -69,6 +69,7 @@ export function EditorField({ field, id, value, change, base, menu, kind, disabl
       : <Input {...common} type={field.type === 'date' || field.type === 'email' ? field.type : 'text'} maxLength={field.maxLength}
         inputMode={field.type === 'decimal' ? 'decimal' : field.type === 'integer' ? 'numeric' : undefined} value={text}
         onChange={event => change(event.target.value)} />}
+    {kind === 'customers' && field.key === 'email' && <small className="master-hint">Default recipient for this customer’s invoices.</small>}
   </Field>
 }
 

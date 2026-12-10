@@ -63,7 +63,7 @@ export type Branch = Omit<BranchInput, 'rdoCode'> & { id: string }
 export type CompanyList = { companies: { id: string; code: string; registeredName: string }[]; permissions: string[]; canAddCompany: boolean }
 export type RdoReference = { code: string; name: string; developmentFixture: boolean }
 export type RdoAssignment = { id: string; branchId: string | null; code: string; name: string; effectiveFrom: string; effectiveUntil: string | null; registrationStatus: string }
-export type CompanyDetails = { company: CompanyInput; taxpayer: Omit<TaxpayerInput, 'rdoCode' | 'effectiveFrom'> & { verificationStatus: string; issuanceStatus: string };
+export type CompanyDetails = { company: CompanyInput & { logo: string | null }; taxpayer: Omit<TaxpayerInput, 'rdoCode' | 'effectiveFrom'> & { verificationStatus: string; issuanceStatus: string };
   configurationStatus: string; assignments: RdoAssignment[]; evidence: { id: string; name: string; uploadedAt: string }[] }
 export type TeamData = { members: { userId: string; fullName: string; email: string; roleId: string; companyIds: string[] }[];
   invitations: { id: string; email: string; roleId: string; acceptedAt: string | null; expiresAt: string }[];

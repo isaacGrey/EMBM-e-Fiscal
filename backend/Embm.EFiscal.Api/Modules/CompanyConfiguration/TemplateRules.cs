@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Embm.EFiscal.Api.Infrastructure;
+using PdfSharp.Drawing;
 
 namespace Embm.EFiscal.Api.Modules.CompanyConfiguration;
 
@@ -122,7 +123,7 @@ internal static partial class TemplateRules
     }
 
     // Only bounded inline PNGs. Remote images and active content are never fetched or accepted.
-    private static bool ValidLogo(string? value)
+    internal static bool ValidLogo(string? value)
     {
         if (string.IsNullOrEmpty(value)) return true;
         const string prefix = "data:image/png;base64,";
@@ -132,10 +133,16 @@ internal static partial class TemplateRules
             var bytes = Convert.FromBase64String(value[prefix.Length..]);
             if (bytes.Length is < 33 or > 65_536 || !bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
                 !bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8)) return false;
-            return BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16, 4)) is > 0 and <= 1600 &&
-                BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20, 4)) is > 0 and <= 1600;
+            if (BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16, 4)) is 0 or > 1600 ||
+                BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20, 4)) is 0 or > 1600) return false;
+            using var stream = new MemoryStream(bytes);
+            using var image = XImage.FromStream(stream);
+            return image.PixelWidth > 0 && image.PixelHeight > 0;
         }
-        catch (FormatException) { return false; }
+        catch (Exception error) when (error is FormatException or ArgumentException or InvalidOperationException or IOException or NotSupportedException)
+        {
+            return false;
+        }
     }
 
     [GeneratedRegex(@"\{\{([A-Za-z]+)\}\}", RegexOptions.CultureInvariant)]

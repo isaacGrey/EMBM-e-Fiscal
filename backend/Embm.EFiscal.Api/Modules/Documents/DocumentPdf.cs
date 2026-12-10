@@ -173,11 +173,21 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
                 ? ExemptInvoice ? "VAT-EXEMPT SALE" : ZeroRatedInvoice ? "ZERO-RATED SALE" : null
                 : null;
             if (subtitle is not null) DrawAt(subtitle, titleLeft, y + 24, width * .38, bold, XBrushes.DarkRed, true);
-            Block(parties.Seller.TradeName, x, width * .58);
-            Block(parties.Seller.Name, x, width * .58, bold);
+            var sellerLeft = x;
+            if (layout.Logo is { Length: > 0 } logo)
+            {
+                using var bytes = new MemoryStream(Convert.FromBase64String(logo["data:image/png;base64,".Length..]));
+                using var image = XImage.FromStream(bytes);
+                var scale = Math.Min(40d / image.PixelWidth, 36d / image.PixelHeight);
+                Graphics.DrawImage(image, x, y, image.PixelWidth * scale, image.PixelHeight * scale);
+                sellerLeft += 48;
+            }
+            var sellerWidth = width * .58 - (sellerLeft - x);
+            Block(parties.Seller.TradeName, sellerLeft, sellerWidth);
+            Block(parties.Seller.Name, sellerLeft, sellerWidth, bold);
             var registration = parties.Seller.VatStatus switch { "VAT" => "VAT REG ", "NonVAT" => "NON-VAT REG ", _ => "" };
-            Block(registration + "TIN " + parties.Seller.Tin + " · Branch " + parties.BranchCode, x, width * .58);
-            Block(parties.Seller.RegisteredAddress, x, width * .58);
+            Block(registration + "TIN " + parties.Seller.Tin + " · Branch " + parties.BranchCode, sellerLeft, sellerWidth);
+            Block(parties.Seller.RegisteredAddress, sellerLeft, sellerWidth);
             y = Math.Max(y, bandTop + 72);
             y += 12;
             DrawAt("Invoice No. " + (preview ? "Preview" : document.Number), x, y, width, bold, XBrushes.DarkRed, true);

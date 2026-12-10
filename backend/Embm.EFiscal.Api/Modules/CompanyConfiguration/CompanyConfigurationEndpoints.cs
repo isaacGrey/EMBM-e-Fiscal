@@ -62,6 +62,8 @@ public static class CompanyConfigurationEndpoints
     private static async Task<IResult> GetSender(Guid subscriberId, Guid companyId, EfiscalDbContext db, ICompanyMailSampleSink sink, CancellationToken ct)
     {
         var row = await db.CompanyEmailSettings.FindAsync([subscriberId, companyId], ct);
+        var profile = row is null ? null : JsonSerializer.Deserialize<SenderProfile>(row.ProfileJson, TemplateRules.Json);
+        var canTestLocally = await LocalSampleAllowed(subscriberId, db, sink, ct);
         var sampleHistory = await db.SecurityAudits.AsNoTracking()
             .Where(x => x.SubscriberId == subscriberId && x.TargetId == companyId &&
                 (x.Action == "CompanyEmailSampleWritten" || x.Action == "CompanyEmailSampleFailed"))
@@ -72,12 +74,16 @@ public static class CompanyConfigurationEndpoints
             .OrderByDescending(x => x.Id).Select(x => (DateTimeOffset?)x.At).FirstOrDefaultAsync(ct);
         return Results.Ok(new
         {
-            profile = row is null ? null : JsonSerializer.Deserialize<SenderProfile>(row.ProfileJson, TemplateRules.Json),
-            revision = row?.Revision ?? 0, updatedAt = row?.UpdatedAt, testMailboxAvailable = sink.Available,
+            profile,
+            revision = row?.Revision ?? 0, updatedAt = row?.UpdatedAt, testMailboxAvailable = canTestLocally,
+            localSenderReady = canTestLocally && profile is { Provider: "platform" } && Documents.DocumentCommitService.TestAddress(profile.SenderEmail),
             senderVerified = false, state = "PendingProviderAuthorization", connectionStatus = "PendingProviderAuthorization",
             sampleHistory, lastSuccessfulTestAt
         });
     }
+
+    private static async Task<bool> LocalSampleAllowed(Guid subscriber, EfiscalDbContext db, ICompanyMailSampleSink sink, CancellationToken ct) =>
+        sink.Available && await db.Subscribers.AnyAsync(x => x.Id == subscriber && x.DevelopmentFixture, ct);
 
     private static async Task<IResult> SaveSender(Guid subscriberId, Guid companyId, SenderUpdate input, HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
@@ -223,7 +229,7 @@ public static class CompanyConfigurationEndpoints
         HttpContext http, EfiscalDbContext db, ICompanyMailSampleSink sink, CancellationToken ct)
     {
         if (!TemplateRules.ValidType("email", documentType)) return TenantAccess.Missing();
-        if (!sink.Available) return ApiSupport.Problem(403, "Local test email is unavailable");
+        if (!await LocalSampleAllowed(subscriberId, db, sink, ct)) return ApiSupport.Problem(403, "Local test email is unavailable");
         if (!TemplateRules.ValidEmail(input.Email)) return InvalidTemplate();
         try
         {

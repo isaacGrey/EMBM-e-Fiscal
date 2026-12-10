@@ -45,6 +45,7 @@ public sealed class Company
     public string Code { get; set; } = "";
     public string RegisteredName { get; set; } = "";
     public string? TradeName { get; set; }
+    public string? Logo { get; set; }
     public string BusinessClassification { get; set; } = "";
     public string Address { get; set; } = "";
     public string Email { get; set; } = "";
@@ -105,7 +106,8 @@ public sealed class Invitation
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid SubscriberId { get; set; }
-    public Guid InvitedById { get; set; }
+    public Guid? InvitedById { get; set; }
+    public Guid? VendorInvitedById { get; set; }
     public string Email { get; set; } = "";
     public string NormalizedEmail { get; set; } = "";
     public string RoleId { get; set; } = "";

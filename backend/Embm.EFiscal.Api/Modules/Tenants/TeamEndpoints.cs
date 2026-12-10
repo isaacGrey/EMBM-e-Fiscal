@@ -4,10 +4,12 @@ using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Embm.EFiscal.Api.Modules.Tenants;
 
 public sealed record InviteRequest(string Email, string RoleId, Guid[] CompanyIds);
+public sealed record CompanyAdministratorInvite(string Email);
 public sealed record RoleRequest(string RoleId, Guid[] CompanyIds);
 public sealed record InvitationRegistration(string Token, string FullName, string Mobile, string Password, string Confirmation, bool TermsAccepted, bool PrivacyAccepted);
 
@@ -65,7 +67,37 @@ public static class TeamEndpoints
         if (!Permissions.CanAssign(access.Role, input.RoleId)) return ApiSupport.Problem(403, "This role cannot be assigned");
         if (await TenantAccess.Companies(db, subscriberId, actor, access).CountAsync(x => companyIds.Contains(x.Id), ct) != companyIds.Length)
             return TenantAccess.Missing();
-        var normalized = ApiSupport.NormalizeEmail(input.Email);
+        return await IssueInvitation(access.Subscriber, actor, input.Email, input.RoleId, companyIds, db, delivery, transaction, ct);
+    }
+
+    internal static async Task<IResult> InviteCompanyAdministrator(Guid subscriberId, Guid companyId, CompanyAdministratorInvite input,
+        HttpContext http, EfiscalDbContext db, IIdentityEmail delivery, IWebHostEnvironment env, CancellationToken ct)
+    {
+        if (!ApiSupport.Email(input.Email) || env.IsDevelopment() && !input.Email.EndsWith(".test", StringComparison.OrdinalIgnoreCase))
+            return ApiSupport.Invalid("email", env.IsDevelopment() ? "Use a synthetic .test email address." : "Enter a valid email address.");
+        if (!delivery.Available) return ApiSupport.Problem(503, "Invitation email delivery is unavailable");
+        var actor = http.UserId();
+        await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
+        if (!await CanOnboardCompany(db, actor, ct)) return TenantAccess.Missing();
+        var subscriber = await db.Subscribers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == subscriberId &&
+            x.Status == CommercialStatus.Active && x.DevelopmentFixture == env.IsDevelopment(), ct);
+        if (subscriber is null || !await db.Companies.AnyAsync(x => x.SubscriberId == subscriberId && x.Id == companyId, ct))
+            return TenantAccess.Missing();
+        if (!await new CreditEngine(db).AllowsOperations(subscriberId, DateTimeOffset.UtcNow, ct))
+            return ApiSupport.Problem(409, "The subscription does not allow new invitations");
+        return await IssueInvitation(subscriber, actor, input.Email, Permissions.Administrator, [companyId], db, delivery, transaction, ct,
+            vendor: true);
+    }
+
+    private static Task<bool> CanOnboardCompany(EfiscalDbContext db, Guid actor, CancellationToken ct) =>
+        db.VendorConnectorGrants.AnyAsync(x => x.UserId == actor && x.Permission == TenantEndpoints.OnboardClients &&
+            db.Users.Any(user => user.Id == actor && user.Kind == IdentityKind.Vendor && user.Status == IdentityStatus.Verified), ct);
+
+    private static async Task<IResult> IssueInvitation(Subscriber subscriber, Guid actor, string email, string role, Guid[] companyIds,
+        EfiscalDbContext db, IIdentityEmail delivery, IDbContextTransaction transaction, CancellationToken ct, bool vendor = false)
+    {
+        var subscriberId = subscriber.Id;
+        var normalized = ApiSupport.NormalizeEmail(email);
         var now = DateTimeOffset.UtcNow;
         if (await db.Invitations.AnyAsync(x => x.SubscriberId == subscriberId && x.NormalizedEmail == normalized && x.AcceptedAt == null && x.ExpiresAt > now, ct))
             return ApiSupport.Problem(409, "An active invitation already exists");
@@ -76,11 +108,12 @@ public static class TeamEndpoints
         if (exists) return ApiSupport.Problem(409, "This address already belongs to a subscriber member");
         var occupied = await db.SubscriberMemberships.CountAsync(x => x.SubscriberId == subscriberId, ct);
         var reserved = await db.Invitations.CountAsync(x => x.SubscriberId == subscriberId && x.AcceptedAt == null && x.ExpiresAt > now, ct);
-        if (occupied + reserved >= access.Subscriber.UserLimit)
+        if (occupied + reserved >= subscriber.UserLimit)
             return ApiSupport.Problem(409, "Subscriber user allowance reached");
         var token = IdentitySecurity.Token();
-        var invitation = new Invitation { SubscriberId = subscriberId, InvitedById = actor, Email = input.Email.Trim(),
-            NormalizedEmail = normalized, RoleId = input.RoleId, Digest = IdentitySecurity.Digest(token), ExpiresAt = now.AddDays(2) };
+        var invitation = new Invitation { SubscriberId = subscriberId, InvitedById = vendor ? null : actor,
+            VendorInvitedById = vendor ? actor : null, Email = email.Trim(),
+            NormalizedEmail = normalized, RoleId = role, Digest = IdentitySecurity.Digest(token), ExpiresAt = now.AddDays(2) };
         db.Invitations.Add(invitation);
         db.InvitationCompanies.AddRange(companyIds.Select(company => new InvitationCompany { SubscriberId = subscriberId, InvitationId = invitation.Id, CompanyId = company }));
         db.Audit("InvitationCreated", actor, subscriberId, invitation.Id);
@@ -121,11 +154,13 @@ public static class TeamEndpoints
                         join u in db.Users on m.UserId equals u.Id
                         where m.SubscriberId == subscriberId && m.UserId == invite.InvitedById && u.Status == IdentityStatus.Verified
                         select m.RoleId).SingleOrDefaultAsync(ct);
-        if (actorRole is null || !Permissions.CanAssign(actorRole, invite.RoleId) ||
-            !await db.RolePermissions.AnyAsync(x => x.RoleId == actorRole && x.PermissionId == Permissions.UsersInvite, ct)) return InvalidLink();
         var companies = await db.InvitationCompanies.Where(x => x.SubscriberId == subscriberId && x.InvitationId == invite.Id)
             .Select(x => x.CompanyId).ToArrayAsync(ct);
-        if (companies.Length == 0 || (actorRole != Permissions.Owner &&
+        var vendorInvitation = invite.VendorInvitedById is Guid vendor && companies.Length == 1 && invite.RoleId == Permissions.Administrator &&
+            development == subscriber.DevelopmentFixture && await CanOnboardCompany(db, vendor, ct);
+        if (!vendorInvitation && (actorRole is null || !Permissions.CanAssign(actorRole, invite.RoleId) ||
+            !await db.RolePermissions.AnyAsync(x => x.RoleId == actorRole && x.PermissionId == Permissions.UsersInvite, ct))) return InvalidLink();
+        if (companies.Length == 0 || (!vendorInvitation && actorRole != Permissions.Owner &&
             await db.CompanyMemberships.CountAsync(x => x.SubscriberId == subscriberId && x.UserId == invite.InvitedById && companies.Contains(x.CompanyId), ct) != companies.Length))
             return InvalidLink();
         if (await db.SubscriberMemberships.CountAsync(x => x.SubscriberId == subscriberId, ct) >= subscriber.UserLimit)

@@ -28,6 +28,7 @@ export type DocumentLine = {
 export type DocumentPreview = {
   confirmation: string; type: DocumentType; date: string; dueDate: string; currency: string; exchangeRate: string; precision: number
   customerId: string; customerName: string; customerCode: string; documentNumber: null; seriesConfigured: boolean; senderConfigured: boolean
+  senderProvider: string | null; recipientReady: boolean
   totals: Record<string, string>; parties: { customer: DocumentParty; seller: DocumentParty }; lines: DocumentLine[]
   recipients: string[]; recipient: string | null; pdfTemplate?: TemplateChoice; emailTemplate?: TemplateChoice
   availableCredits: number | null; credits: number; remainingCredits: number | null

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
 using Embm.EFiscal.Api.Modules.Documents;
@@ -14,6 +15,8 @@ namespace Embm.EFiscal.Api.Tests;
 
 public sealed partial class IdentityTenantTests
 {
+    private const string SampleCompanyLogo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQTV8DAAHtATlNfC2AAAAAAElFTkSuQmCC";
+
     [PostgresFact]
     public async Task CreditMemoUsesOriginalTermsAndCannotExceedOriginalQuantityOrValue()
     {
@@ -129,15 +132,13 @@ public sealed partial class IdentityTenantTests
     }
 
     [PostgresFact]
-    public async Task OriginalMultipagePdfUsesPinnedTemplateAndSurvivesDeliveryFailure()
+    public async Task OriginalMultipagePdfUsesPinnedBrandingAndSurvivesDeliveryFailure()
     {
         using var owner = await BillingBuyer();
         var f = await PaidCompany(owner, "RECOVER");
-        var config = $"/api/workspace/{f.Subscriber}/companies/{f.Company}/configuration";
-        var layout = TemplateRules.Defaults("invoice").Layout with { Title = "Synthetic Sales Invoice" };
-        var template = await RequestJson(owner, config + "/templates/pdf/invoice", new TemplateInput("Office layout", null, layout));
-        var templateId = template.GetProperty("id").GetGuid();
-        var doc = Input(f, "SalesInvoice") with { PdfTemplateId = templateId, Lines = Enumerable.Range(1, 39).Select(index =>
+        var branding = $"/api/workspace/{f.Subscriber}/companies/{f.Company}/branding";
+        await Expect(Mutate(owner, branding, new { logo = SampleCompanyLogo }, HttpMethod.Put), HttpStatusCode.NoContent);
+        var doc = Input(f, "SalesInvoice") with { Lines = Enumerable.Range(1, 39).Select(index =>
             new DocumentLineInput(f.Item, f.Unit, "1", null, null, null, null,
                 Description: $"Consulting service {index:00} with a longer narrative to verify wrapping and repeated page headers.")).ToArray() };
         var start = await Balance(owner, f.Subscriber);
@@ -148,10 +149,14 @@ public sealed partial class IdentityTenantTests
         var failedRender = await WaitForDocument(owner, path, row => row.GetProperty("rendering").GetString() == "RetryScheduled");
         Assert.Equal(System.Text.Json.JsonValueKind.Null, failedRender.GetProperty("file").ValueKind);
         Assert.Equal(start - 1, await Balance(owner, f.Subscriber));
+        await Expect(Mutate(owner, branding, new { logo = (string?)null }, HttpMethod.Put), HttpStatusCode.NoContent);
         _renderFailureCompany = null;
         await Db(async db =>
         {
             var id = issued.GetProperty("id").GetGuid();
+            var document = await db.FiscalDocuments.Include(x => x.Snapshot).SingleAsync(x => x.Id == id);
+            var templates = JsonSerializer.Deserialize<DocumentTemplates>(document.Snapshot.Templates, TemplateRules.Json);
+            Assert.Equal(SampleCompanyLogo, templates?.Pdf?.Content.Logo);
             Assert.Equal(1, await db.DocumentOutboxMessages.Where(job => job.DocumentId == id && job.Kind == "Render")
                 .ExecuteUpdateAsync(changes => changes.SetProperty(job => job.AvailableAt, DateTimeOffset.UtcNow)));
         });
@@ -162,13 +167,11 @@ public sealed partial class IdentityTenantTests
         using (var pdf = PdfReader.Open(new MemoryStream(pdfBytes))) Assert.True(pdf.PageCount > 1);
         Assert.Equal(hash, Convert.ToHexString(SHA256.HashData(pdfBytes)));
         await SaveVerificationPdf("phase6-invoice.pdf", pdfBytes);
-        await Expect(Mutate(owner, config + "/templates/" + templateId,
-            new TemplateInput("Updated layout", null, layout with { Title = "Changed title" }, 1), HttpMethod.Put), HttpStatusCode.OK);
         _deliveryFailureCompany = null;
         await Expect(Mutate(owner, path + "/retry-delivery/" + attempt.GetProperty("jobId").GetGuid(),
             new { key = Guid.NewGuid().ToString("N") }), HttpStatusCode.Accepted);
         var recovered = await WaitForDocument(owner, path, row => row.GetProperty("electronicDelivery").GetString() == "AcceptedByProvider");
-        Assert.Equal(1, recovered.GetProperty("templates").GetProperty("pdf").GetProperty("version").GetInt32());
+        Assert.Equal(2, recovered.GetProperty("templates").GetProperty("pdf").GetProperty("version").GetInt32());
         Assert.Equal(hash, recovered.GetProperty("delivery")[0].GetProperty("attachmentSha256").GetString());
         Assert.Equal(pdfBytes, await owner.GetByteArrayAsync(path + "/pdf"));
         Assert.Equal(start - 1, await Balance(owner, f.Subscriber));

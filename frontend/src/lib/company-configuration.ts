@@ -6,7 +6,7 @@ export type SenderProfile = {
 export type SenderData = {
   profile: SenderProfile | null; revision: number; updatedAt: string | null; senderVerified: boolean; state: string
   connectionStatus: string; lastSuccessfulTestAt: string | null
-  testMailboxAvailable: boolean; sampleHistory: { at: string; status: string }[]
+  testMailboxAvailable: boolean; localSenderReady: boolean; sampleHistory: { at: string; status: string }[]
 }
 export type DocumentType = 'invoice' | 'credit-memo'
 export type TemplateKind = 'email' | 'pdf'

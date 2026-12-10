@@ -25,9 +25,11 @@ JSON requests and responses use camelCase. Mutations require a token from `GET /
 | GET or PUT /api/workspace/{subscriberId} | Read authorized subscriber information or update its display name as the Account Owner. |
 | GET /api/workspace/{subscriberId}/rdos | List active reference offices for an authorized subscriber. |
 | GET /api/workspace/{subscriberId}/companies | List authorized companies and permissions. Clients can select assigned files. |
-| POST /api/vendor/onboarding/lookup | With the vendor onboarding grant, find active subscribers by exact verified owner email and load RDO options. |
+| POST /api/vendor/onboarding/lookup | With the vendor onboarding grant, find active subscribers by exact verified owner email and load their company summaries and RDO options. |
 | POST /api/vendor/onboarding/{subscriberId}/companies | With the vendor onboarding grant, create the company, taxpayer, RDO and first branch in one transaction. Check subscription eligibility and company allowance under the subscriber lock. |
+| POST /api/vendor/onboarding/{subscriberId}/companies/{companyId}/invitations | With the vendor onboarding grant, reserve a user seat and invite a Company Administrator for that company. The standard invitation acceptance flow rechecks the grant and company scope. Development accepts synthetic `.test` recipients only. |
 | GET or PUT …/companies/{companyId} | Read scoped details or save authorized company information. |
+| PUT …/companies/{companyId}/branding | Set or clear the company PNG logo, up to 64 KiB. Newly committed documents pin the effective logo. |
 | PUT …/companies/{companyId}/taxpayer | Save taxpayer configuration and preserve prior effective-dated RDO assignments. |
 | GET or POST …/companies/{companyId}/branches; GET or PUT …/branches/{branchId} | List, read, create or update branches within an authorized company. |
 | POST …/companies/{companyId}/evidence | Attach one private multipart PDF in field `file`. |
@@ -43,7 +45,7 @@ Routes are relative to `/api/workspace/{subscriberId}/companies/{companyId}/conf
 
 | Route | Behavior |
 | --- | --- |
-| GET or PUT /sender | Read or save sender and provider preferences with an expected revision. Returns unverified/pending status and local test history. Provider secrets are excluded and rejected. |
+| GET or PUT /sender | Read or save sender and provider preferences with an expected revision. Returns unverified/pending status, local test history, and local platform sender readiness. Provider secrets are excluded and rejected. |
 | POST /sender/validate | Validate the same non-secret settings. Reports explicitly that no connection or sender verification was attempted. |
 | POST /sender/test | Write an audited sample to the development mailbox using a saved local platform sender preference. The sender read exposes the last successful local test and independent verification and connection status. |
 | GET or POST /templates/{kind}/{documentType} | Read the built-in PDF layout or manage email templates for invoices and credit memos. PDF writes are forbidden. |

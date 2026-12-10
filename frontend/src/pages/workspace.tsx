@@ -4,6 +4,7 @@ import { Building2, ChevronDown, Database, FileText, LogOut, Plus, Settings, Shi
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Brand } from '@/components/brand'
 import { CompanyDeliverySettings } from './company-delivery'
+import { CompanySetup } from './company-setup'
 import { DocumentsWorkspace } from './documents'
 import { mayChangeDocumentContext } from './document-form'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Money, Select } from '@/components/ui'
@@ -32,6 +33,7 @@ const links = [
   { path: 'billing-history', label: 'Billing History', icon: FileText, billing: true },
   { path: 'provider-billing', label: 'Provider Billing Records', icon: FileText, billing: true, more: true },
   { path: 'company', label: 'Company Profile', icon: FileText, grant: 'Company.Manage' },
+  { path: 'company-setup', label: 'Company Setup', icon: Settings, grant: 'Company.Manage' },
   { path: 'workstations', label: 'Invoicing Workstations', icon: FileText },
   { path: 'documents/SalesInvoice', label: 'Sales Invoices', icon: FileText, grant: 'Invoice.View' },
   { path: 'documents/CreditMemo', label: 'Credit Memos', icon: FileText, grant: 'CreditMemo.View' },
@@ -73,7 +75,7 @@ const navigationGroups = [
   { id: 'connections', label: 'Integrations', icon: Settings, paths: [] as string[] },
   { id: 'compliance', label: 'BIR Compliance', icon: ShieldCheck, paths: [] as string[] },
   { id: 'billing', label: 'Subscription & Billing', icon: Wallet, paths: [] as string[] },
-  { id: 'settings', label: 'Settings', icon: Users, paths: ['subscriber', 'company', 'documents/numbering', 'documents/delivery', 'delivery', 'taxpayer', 'rdo', 'branches', 'team', 'roles', 'profile', 'security'] },
+  { id: 'settings', label: 'Settings', icon: Users, paths: ['company-setup', 'subscriber', 'company', 'documents/numbering', 'documents/delivery', 'delivery', 'taxpayer', 'rdo', 'branches', 'team', 'roles', 'profile', 'security'] },
 ]
 type WorkspaceLink = typeof links[number]
 const matchesSection = (path: string, section: string) => path === section || (!!path && section.startsWith(path + '/'))
@@ -151,10 +153,11 @@ function CompanySelectors({ companies, selected, branches, setContext, busy }: {
   </div>
 }
 
-function Overview({ details, subscriber, branches, active }: { details: CompanyDetails; subscriber: Subscriber; branches: Branch[]; active: ActiveContext }) {
+function Overview({ details, subscriber, branches, active, canSetup }: { details: CompanyDetails; subscriber: Subscriber; branches: Branch[]; active: ActiveContext; canSetup: boolean }) {
   const rdo = details.assignments.find(item => !item.branchId && !item.effectiveUntil)
   return <Card className="workspace-card">
     <h2>{details.company.registeredName}</h2>
+    {canSetup && <Link className="text-link" to={root + '/company-setup'}>Open company setup</Link>}
     <dl className="workspace-definitions">
       <div><dt>Company file</dt><dd>{details.company.code}</dd></div>
       <div><dt>Branch</dt><dd>{branches.find(branch => branch.id === active.branchId)?.name ?? 'All company branches'}</dd></div>
@@ -168,7 +171,9 @@ function Overview({ details, subscriber, branches, active }: { details: CompanyD
   </Card>
 }
 
-function SubscriberWorkspace({ subscriber, user, active, section }: { subscriber: Subscriber; user: Session; active: ActiveContext | null; section: string }) {
+function SubscriberWorkspace({ subscriber, user, active, section, startSetup }: {
+  subscriber: Subscriber; user: Session; active: ActiveContext | null; section: string; startSetup: (companyId: string) => Promise<void>
+}) {
   const queryClient = useQueryClient()
   const base = '/workspace/' + subscriber.id
   const companyPath = base + '/companies/' + active?.companyId
@@ -213,7 +218,10 @@ function SubscriberWorkspace({ subscriber, user, active, section }: { subscriber
     content = grants.includes('Users.Invite') ? <TeamSettings path={base + '/team'} companies={companies.companies} /> : <ErrorState>Team management is unavailable for your role.</ErrorState>
   } else if (!active) {
     content = <Card className="workspace-card"><h2>{companies.companies.length ? 'Choose a company file' : 'Waiting for company setup'}</h2>
-      <p>{companies.companies.length ? 'Select a Company File in the sidebar.' : 'Your EMBM eFiscal administrator sets up your company file.'}</p></Card>
+      <p>{companies.companies.length ? 'Select a Company File in the sidebar.' : 'Your EMBM eFiscal administrator sets up your company file.'}</p>
+      {canEdit && companies.companies.length === 1 && <Button type="button" onClick={() => void startSetup(companies.companies[0].id)}>
+        Start company setup
+      </Button>}</Card>
   } else if (details.isPending || branches.isPending || (rdos.isEnabled && rdos.isPending)) {
     content = <LoadingState label="Loading company settings…" />
   } else if (details.isError || branches.isError || rdos.isError) {
@@ -256,12 +264,15 @@ function SubscriberWorkspace({ subscriber, user, active, section }: { subscriber
     else if (section === 'integrations' || section.startsWith('integrations/'))
       content = <ConnectWorkspace key={companyPath} base={companyPath + '/connect'} master={companyPath + '/master-data'}
         section={section} branches={branches.data ?? []} branch={active.branchId ?? undefined} />
+    else if (section === 'company-setup') content = canEdit
+      ? <CompanySetup key={companyPath} base={companyPath} details={details.data} grants={grants} />
+      : <ErrorState>Company setup requires Company.Manage permission.</ErrorState>
     else if (section === 'company' && canEdit) content = <CompanySettings key={companyPath} {...config} />
     else if (section === 'taxpayer' && canEdit) content = <TaxpayerSettings key={companyPath} {...config} rdos={rdos.data ?? []} />
     else if (section === 'rdo') content = <RdoHistory details={details.data} />
     else if (section === 'branches') content = <BranchSettings key={companyPath} {...config} branches={branches.data} rdos={rdos.data ?? []} editable={grants.includes('Branch.Manage')} />
     else if (section === 'company' || section === 'taxpayer') content = <ErrorState>Editing these settings requires Company.Manage permission.</ErrorState>
-    else content = <Overview details={details.data} subscriber={subscriber} branches={branches.data} active={active} />
+    else content = <Overview details={details.data} subscriber={subscriber} branches={branches.data} active={active} canSetup={canEdit} />
   }
   return content
 }
@@ -290,13 +301,14 @@ function WorkspaceShell({ user }: { user: Session }) {
   const [switching, setSwitching] = useState(false)
 
   async function setContext(companyId: string, branchId?: string) {
-    if (!mayChangeDocumentContext()) return
+    if (!mayChangeDocumentContext()) return false
     setSwitching(true)
     setError('')
     try {
       await api(subscriberPath + '/context', 'POST', { companyId, branchId: branchId || null })
       await queryClient.invalidateQueries({ queryKey: workspaceKey(user.id) })
-    } catch (failure) { setError(errorMessage(failure)) }
+      return true
+    } catch (failure) { setError(errorMessage(failure)); return false }
     finally { setSwitching(false) }
   }
 
@@ -323,7 +335,8 @@ function WorkspaceShell({ user }: { user: Session }) {
       </div></header>
     <aside id="client-navigation" className="portal-sidebar" hidden={!showNavigation}>
       <Brand />
-      {companies.data && <CompanySelectors companies={companies.data} selected={active} branches={branches.data ?? []} setContext={setContext} busy={switching} />}
+      {companies.data && <CompanySelectors companies={companies.data} selected={active} branches={branches.data ?? []}
+        setContext={async (companyId, branchId) => { await setContext(companyId, branchId) }} busy={switching} />}
       <WorkspaceNavigation key={section} subscriber={subscriber} grants={companies.data?.permissions ?? []} section={section}
         onNavigate={() => { if (window.matchMedia('(max-width: 760px)').matches) setNavigationVisible(false) }} />
     </aside>
@@ -339,7 +352,7 @@ function WorkspaceShell({ user }: { user: Session }) {
           : query.isPending ? <LoadingState label="Loading subscriber status…" />
           : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState>
           : subscriber ? <SubscriberWorkspace key={subscriber.id} subscriber={subscriber} user={user} section={section}
-            active={active} />
+            active={active} startSetup={async companyId => { if (await setContext(companyId)) navigate(root + '/company-setup') }} />
           : query.data.pending ? <PendingPayment pending={query.data.pending} />
           : <Card className="workspace-card"><h2>Subscriber access unavailable</h2>
             <p>{query.data.subscribers.length ? 'Your subscriber access is not active.' : 'You can join a subscriber using an invitation from its Account Owner.'}</p></Card>}

@@ -189,7 +189,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageNum
   }
 
   const canReview = lines.length > 0 && !!branchId && !!date && (sourcing === 'direct' ? !!customerId : !!linked.data || !!external.data)
-  const ready = !!review && options.canCommit && review.seriesConfigured && (order || review.senderConfigured && !!review.recipient && (review.availableCredits ?? 0) > 0)
+  const ready = !!review && options.canCommit && review.seriesConfigured && (order || review.senderConfigured && review.recipientReady && (review.availableCredits ?? 0) > 0)
   const label = procedureName(type)
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!review) void preview('totals') }
   const emailChoice =
@@ -357,8 +357,14 @@ export function DocumentForm({ base, master, type, options, branch, canManageNum
                   : <p>Ask a company administrator to set up document numbering.</p>}
                 <Button type="button" variant="light" onClick={() => void preview('totals')}>Recheck numbering</Button>
               </div>}
-              {!order && !review.senderConfigured && <p className="doc-warning">Configure a platform sender under Delivery &amp; Templates.</p>}
-              {!order && !review.recipient && <p className="doc-warning">Choose an authorized recipient in Delivery options or add an email to the customer record.</p>}
+              {!order && <p><strong>Recipient</strong> · {review.recipient ?? 'No authorized customer email'}</p>}
+              {!order && !review.senderConfigured && <p className="doc-warning">{review.senderProvider && review.senderProvider !== 'platform'
+                ? 'This company’s sender settings are saved. Live provider authorization is pending.'
+                : options.development ? 'Save a platform sender with a .test address under Email & Templates to send to the development mailbox.'
+                  : 'Live sender authorization is pending.'}</p>}
+              {!order && !review.recipientReady && <p className="doc-warning">{review.recipient
+                ? 'The development mailbox requires an authorized .test recipient.'
+                : 'Add an email under Master Data → Customers or select an authorized address in Delivery options.'}</p>}
               {!order && (review.availableCredits ?? 0) < 1 && <p className="doc-warning">Available credits are insufficient. The form stays open while you buy credits in another tab.</p>}
             </div>}
             {!order && <p className="doc-note">{review?.availableCredits ?? options.availableCredits ?? 0} credits available · 1 per Save &amp; Send</p>}
