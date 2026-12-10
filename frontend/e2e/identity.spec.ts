@@ -84,34 +84,48 @@ async function workspaceLink(page: Page, name: string, group?: string) {
   await navigation.getByRole('link', { name, exact: true }).click()
 }
 
-async function createCompany(page: Page, code: string, name: string, screenshot?: string) {
-  await showWorkspaceNavigation(page)
-  await page.getByRole('link', { name: 'Add Company File' }).click()
-  await page.getByLabel('Company File Code').fill(code)
-  await page.getByLabel('Registered Business Name').fill(name)
-  await page.getByLabel('Business Classification').fill('Corporation')
-  await page.getByLabel('Registered Address').fill('Synthetic development address')
-  await page.getByLabel('Business Email').fill('office@example.test')
-  await page.getByLabel('Contact Number').fill('09000000000')
-  await page.getByRole('button', { name: 'Continue' }).click()
-  await page.getByLabel('Registered TIN').fill('000000000')
-  await page.getByLabel('VAT Registration Status').selectOption('VAT')
-  await page.getByLabel('Registered RDO', { exact: true }).selectOption('001')
-  if (screenshot) {
-    await page.getByLabel('Registration Evidence PDF (optional)', { exact: true }).setInputFiles({
-      name: 'synthetic-onboarding.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF'),
-    })
-    await capture(page, screenshot)
-  }
-  await page.getByRole('button', { name: 'Continue' }).click()
-  await page.getByLabel('Branch Code').fill('HQ')
-  await page.getByLabel('Registered Branch Name').fill('Synthetic Head Office')
-  await page.getByLabel('Branch Address').fill('Synthetic head office address')
-  await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 2 })).toBeVisible()
-  await page.getByRole('button', { name: 'Continue' }).click()
-  await page.getByRole('button', { name: 'Complete Company Setup' }).click()
-  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+async function createCompany(client: Page, code: string, name: string, screenshot?: string) {
+  const vendorEmail = process.env.EFISCAL_PHASE7_VENDOR_EMAIL
+  const vendorPassword = process.env.EFISCAL_PHASE7_VENDOR_PASSWORD
+  test.skip(!vendorEmail || !vendorPassword, 'Company setup requires the local vendor onboarding fixture.')
+  const { email } = await (await client.request.get('/api/auth/me')).json()
+  const context = await client.context().browser()!.newContext({ baseURL: new URL(client.url()).origin, viewport: client.viewportSize()! })
+  try {
+    const page = await context.newPage()
+    await page.goto('/vendor/sign-in')
+    await page.getByLabel('Administrator email').fill(vendorEmail!)
+    await page.getByLabel('Password', { exact: true }).fill(vendorPassword!)
+    await page.getByRole('button', { name: 'Sign In', exact: true }).click()
+    await page.getByRole('navigation', { name: 'Vendor workspaces' }).getByRole('link', { name: 'Companies', exact: true }).click()
+    await page.getByLabel('Account owner email').fill(email)
+    await page.getByRole('button', { name: 'Find subscriber' }).click()
+    await expect(page.getByLabel('Subscriber', { exact: true }).locator('option')).toHaveCount(2)
+    await page.getByLabel('Subscriber', { exact: true }).selectOption({ index: 1 })
+    await page.getByLabel('Company File Code').fill(code)
+    await page.getByLabel('Registered Business Name').fill(name)
+    await page.getByLabel('Business Classification').fill('Corporation')
+    await page.getByLabel('Registered Address').fill('Synthetic development address')
+    await page.getByLabel('Business Email').fill('office@example.test')
+    await page.getByLabel('Contact Number').fill('09000000000')
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await page.getByLabel('Registered TIN').fill('000000000')
+    await page.getByLabel('VAT Registration Status').selectOption('VAT')
+    await page.getByLabel('Registered RDO', { exact: true }).selectOption('001')
+    if (screenshot) await capture(page, screenshot)
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await page.getByLabel('Branch Code').fill('HQ')
+    await page.getByLabel('Registered Branch Name').fill('Synthetic Head Office')
+    await page.getByLabel('Branch Address').fill('Synthetic head office address')
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 2 })).toBeVisible()
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await page.getByRole('button', { name: 'Complete Company Setup' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Company file created.' })).toBeVisible()
+  } finally { await context.close() }
+  await client.reload()
+  await showWorkspaceNavigation(client)
+  await client.getByLabel('Company File', { exact: true }).selectOption({ label: code + ' · ' + name })
+  await expect(client.getByRole('heading', { name, exact: true })).toBeVisible()
 }
 
 test.describe('PostgreSQL identity and onboarding', () => {
@@ -130,6 +144,10 @@ test.describe('PostgreSQL identity and onboarding', () => {
     })
     await page.reload()
     await expect(page.getByText('Development subscriber', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Waiting for company setup' })).toBeVisible()
+    const clientCsrf = (await (await page.request.get('/api/auth/csrf')).json()).token
+    const denied = await page.request.post('/api/vendor/onboarding/lookup', { data: { email }, headers: { 'X-EFiscal-CSRF': clientCsrf } })
+    expect(denied.status()).toBe(403)
     const name = 'Synthetic BIR company ' + suffix()
     await createCompany(page, 'BIR', name)
     await workspaceLink(page, 'BIR', 'Integrations')
@@ -272,7 +290,6 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByRole('button', { name: 'Save subscriber information' }).click()
     await expect(page.getByRole('status')).toContainText('Saved.')
     await workspaceLink(page, 'Taxpayer Registration', 'Settings')
-    await expect(page.getByText(/synthetic-onboarding\.pdf/)).toBeVisible()
     await page.getByLabel('Registration Evidence PDF').setInputFiles({
       name: 'synthetic-registration.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF'),
     })
@@ -337,7 +354,8 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(page.getByText(/subscriber account is ready/)).toBeVisible()
     await page.getByRole('link', { name: 'Open client workspace' }).click()
     await showWorkspaceNavigation(page)
-    await expect(page.getByRole('link', { name: 'Add Company File' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Add Company File' })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Waiting for company setup' })).toBeVisible()
     await workspaceLink(page, 'Subscription', 'Subscription & Billing')
     await expect(page.getByRole('heading', { name: 'Business subscription' })).toBeVisible()
     await page.getByRole('button', { name: 'Add demo payment method' }).click()
@@ -1031,12 +1049,20 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await save()
 
     const tax = await form('tax-groups', 'Tax Group', 'STD-VAT', 'Standard domestic VAT')
+    await tax.getByLabel('VAT preset').selectOption('inclusive')
+    await tax.getByRole('button', { name: 'Load VAT preset' }).click()
+    await expect(tax.getByLabel('Price treatment')).toHaveValue('Inclusive')
+    await expect(tax.getByLabel('Rate (%)')).toHaveValue('12')
+    await expect(tax.getByLabel('Active record')).not.toBeChecked()
+    await expect(tax.getByLabel('Authorize this verified rule for the company')).not.toBeChecked()
+    await tax.getByLabel('Code', { exact: true }).fill('STD-VAT')
+    await tax.getByLabel('Name', { exact: true }).fill('Standard domestic VAT')
+    await tax.getByLabel('Active record').check()
     await tax.getByLabel('Classification', { exact: true }).selectOption('VATable')
     await tax.getByLabel('Price treatment', { exact: true }).selectOption('Exclusive')
     await tax.getByLabel('Rounding', { exact: true }).selectOption('HalfAway')
     await tax.getByLabel('Regulatory template', { exact: true }).selectOption('PH-NIRC-STANDARD-VAT')
     await tax.getByLabel('Authorize this verified rule for the company').check()
-    await tax.getByRole('button', { name: 'Add tax component' }).click()
     await tax.getByLabel('Component type').selectOption('VAT')
     await tax.getByLabel('Rate (%)').fill('12')
     await save()
@@ -1069,6 +1095,9 @@ test.describe('PostgreSQL identity and onboarding', () => {
       await expect(page.getByRole('row', { name: new RegExp(authority + '.*Inactive') })).toBeVisible()
     }
 
+    await page.getByLabel('Master data area').selectOption('withholding-reference')
+    await expect(page.getByRole('heading', { name: 'Withholding Tax', exact: true })).toBeVisible()
+    await expect(page.getByText(/eFiscal applies no withholding automatically/)).toBeVisible()
     await page.getByLabel('Master data area').selectOption('calculator')
     await page.getByLabel('Item for line 1').selectOption({ label: 'SERVICE-01 · Synthetic Invoice Service' })
     await page.getByRole('button', { name: 'Resolve item price' }).click()

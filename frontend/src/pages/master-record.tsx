@@ -16,6 +16,7 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
   const [error, setError] = useState('')
   const [errors, setErrors] = useState<Record<string, string[]>>({})
   const [discountPreset, setDiscountPreset] = useState('')
+  const [taxPreset, setTaxPreset] = useState('')
   const disabled = !editing || busy
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus() }, [])
@@ -24,6 +25,19 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
   const change = (key: string, value: MasterValue) => setValues(prior => ({ ...prior, [key]: value }))
   const discountReferences = menu.regulatoryReferences.filter(rule => rule.discountRate != null)
   const presets = discountReferences.filter(rule => rule.verificationStatus === 'VerifiedScope' && rule.discountCategory)
+
+  function loadTaxPreset() {
+    const nonVat = taxPreset === 'non-vat'
+    setCode(nonVat ? 'PH-NONVAT' : 'PH-VAT12-' + taxPreset.toUpperCase())
+    setName(nonVat ? 'Non-VAT seller' : 'Domestic VAT 12% · ' + taxPreset)
+    setActive(false)
+    setValues({
+      effectiveFrom: manilaDate(), classification: nonVat ? 'NonVAT' : 'VATable',
+      treatment: taxPreset === 'inclusive' ? 'Inclusive' : 'Exclusive', rounding: 'HalfAway',
+      authority: nonVat ? 'PH-NONVAT-SELLER' : 'PH-NIRC-STANDARD-VAT',
+      components: nonVat ? [] : [{ kind: 'VAT', basis: 'NetSales', rate: '12' }], companyAuthorized: false,
+    })
+  }
 
   function loadDiscountPreset() {
     const rule = presets.find(item => item.id === discountPreset)
@@ -67,6 +81,19 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     </div>
     <form onSubmit={event => void submit(event)}>
       <fieldset className={editing ? 'master-form-grid' : 'master-form-grid master-readonly'} disabled={disabled}>
+        {definition.key === 'tax-groups' && !initial && <div className="master-wide master-record-section">
+          <h3>Philippine VAT presets</h3>
+          <p>Choose the pricing treatment for your company. Review and authorize the rule before activating it.</p>
+          <Field id="master-tax-preset" label="VAT preset">
+            <Select id="master-tax-preset" value={taxPreset} onChange={event => setTaxPreset(event.target.value)}>
+              <option value="">Select a preset</option>
+              <option value="exclusive">Standard VAT 12% · VAT-exclusive prices</option>
+              <option value="inclusive">Standard VAT 12% · VAT-inclusive prices</option>
+              <option value="non-vat">Non-VAT seller</option>
+            </Select>
+          </Field>
+          <Button type="button" variant="light" disabled={!taxPreset} onClick={loadTaxPreset}>Load VAT preset</Button>
+        </div>}
         {definition.key === 'discount-groups' && !initial && presets.length > 0 && <div className="master-wide master-record-section">
           <h3>Philippine discount presets</h3>
           <p>Load the discount settings, then choose an eligible item or category and review company authorization before activating the record. Verify eligibility on each sale.</p>

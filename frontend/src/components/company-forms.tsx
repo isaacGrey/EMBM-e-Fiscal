@@ -84,8 +84,6 @@ export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: Rd
   const [branch, setBranch] = useState(emptyBranch)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [evidence, setEvidence] = useState<File>()
-  const [createdId, setCreatedId] = useState<string>()
   const review = [
     ['Company file', company.code + ' · ' + company.registeredName],
     ['Contact', company.email + ' · ' + company.phone],
@@ -93,7 +91,6 @@ export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: Rd
     ['Taxpayer', taxpayer.tin + ' · ' + taxpayer.vatStatus],
     ['Registered RDO', taxpayer.rdoCode + ' · ' + (rdos.find(rdo => rdo.code === taxpayer.rdoCode)?.name ?? '')],
     ['Effective date', taxpayer.effectiveFrom],
-    ['Registration evidence', evidence?.name ?? 'None attached'],
     ['Branch', branch.code + ' · ' + branch.name],
     ['Branch address', branch.address],
   ]
@@ -106,19 +103,11 @@ export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: Rd
     }
     setBusy(true)
     setError('')
-    let id = createdId
     try {
-      id ??= (await api<{ id: string }>(path + '/companies', 'POST', { company, taxpayer, branch })).id
-      setCreatedId(id)
-      if (evidence) {
-        const form = new FormData()
-        form.set('file', evidence)
-        await api(path + '/companies/' + id + '/evidence', 'POST', form)
-        setEvidence(undefined)
-      }
+      await api(path + '/companies', 'POST', { company, taxpayer, branch })
       await complete()
     } catch (failure) {
-      setError((id ? 'The company file was saved. ' : '') + errorMessage(failure))
+      setError(errorMessage(failure))
       setBusy(false)
     }
   }
@@ -128,24 +117,15 @@ export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: Rd
     <h2>{steps[index]}</h2>
     <form className="workspace-form" onSubmit={event => void submit(event)}>
       {index === 0 && <CompanyFields value={company} change={setCompany} />}
-      {index === 1 && <><TaxpayerFields value={taxpayer} change={setTaxpayer} rdos={rdos} />
-        <Field id="onboarding-evidence" label="Registration Evidence PDF (optional)">
-          <Input id="onboarding-evidence" type="file" accept=".pdf,application/pdf" onChange={event => setEvidence(event.target.files?.[0])} />
-        </Field>
-        {evidence && <p className="content-note">Selected · {evidence.name}</p>}
-        <p className="content-note">PDF files up to 2 MB can be stored privately. Evidence does not verify a taxpayer.</p></>}
+      {index === 1 && <TaxpayerFields value={taxpayer} change={setTaxpayer} rdos={rdos} />}
       {index === 2 && <BranchFields value={branch} change={setBranch} rdos={rdos} />}
       {index === 3 && <dl className="workspace-definitions">{review.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
       {index === 4 && <p>Company setup creates the company file and first branch. Issuance stays disabled pending a separate regulatory review. Setup uses no Save &amp; Send Credits.</p>}
       {error && <ErrorState>{error}</ErrorState>}
-      {createdId && error && <Field id="replacement-evidence" label="Replace Registration Evidence PDF">
-        <Input id="replacement-evidence" type="file" accept=".pdf,application/pdf" onChange={event => setEvidence(event.target.files?.[0])} />
-      </Field>}
       <div className="access-actions">
-        {index > 0 && !createdId && <Button type="button" variant="light" disabled={busy} onClick={() => { setError(''); setIndex(index - 1) }}><ChevronLeft size={16} /> Back</Button>}
-        {createdId && error && <Button type="button" variant="light" onClick={() => void complete()}>Open workspace without attachment</Button>}
+        {index > 0 && <Button type="button" variant="light" disabled={busy} onClick={() => { setError(''); setIndex(index - 1) }}><ChevronLeft size={16} /> Back</Button>}
         <Button type="submit" disabled={busy || (index === 1 && !rdos.length)}>
-          {index === 4 ? busy ? 'Completing setup…' : createdId ? 'Retry attachment' : 'Complete Company Setup' : 'Continue'} <ChevronRight size={16} />
+          {index === 4 ? busy ? 'Completing setup…' : 'Complete Company Setup' : 'Continue'} <ChevronRight size={16} />
         </Button>
       </div>
     </form>

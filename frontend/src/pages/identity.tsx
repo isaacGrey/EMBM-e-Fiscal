@@ -2,6 +2,7 @@ import { VendorBirAccess, VendorDirectory, VendorOverview } from './vendor-monit
 import { VendorBirConnector } from './vendor-bir-connector'
 import { VendorTaxpayerReview } from './vendor-taxpayer-review'
 import { VendorAccess } from './vendor-access'
+import { VendorOnboarding } from './vendor-onboarding'
 import { VendorBilling } from './vendor-billing'
 import { VendorConnect } from './vendor-connect'
 import { VendorAccreditationWorkspace } from './vendor-accreditation'
@@ -228,7 +229,8 @@ export function VendorWorkspace() {
         {access ? <VendorAccess /> : builder ? <VendorConnect /> : birConnector ? <VendorBirConnector /> : taxpayerReview ? <VendorTaxpayerReview /> : accreditation ? <VendorAccreditationWorkspace /> : schemas ? <VendorRegulatorySchemas />
           : section === 'subscriptions' ? <VendorBilling monitoring />
           : section === 'platform' ? <VendorBilling />
-          : section === 'subscribers' || section === 'companies' || section === 'security' ? <VendorDirectory key={section} type={section} />
+          : section === 'companies' ? <><VendorOnboarding /><VendorDirectory key={section} type={section} /></>
+          : section === 'subscribers' || section === 'security' ? <VendorDirectory key={section} type={section} />
           : section === 'bir-access' ? <VendorBirAccess />
           : <VendorOverview section={section === 'credits' || section === 'system' ? section : 'overview'} />}
       </div>}

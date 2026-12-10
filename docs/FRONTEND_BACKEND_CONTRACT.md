@@ -24,7 +24,9 @@ JSON requests and responses use camelCase. Mutations require a token from `GET /
 | GET /api/workspace | List member subscribers, pending subscription and currently authorized session context. |
 | GET or PUT /api/workspace/{subscriberId} | Read authorized subscriber information or update its display name as the Account Owner. |
 | GET /api/workspace/{subscriberId}/rdos | List active reference offices for an authorized subscriber. |
-| GET or POST /api/workspace/{subscriberId}/companies | List authorized companies and permissions or create the company, taxpayer, RDO and first branch in one transaction. |
+| GET /api/workspace/{subscriberId}/companies | List authorized companies and permissions. Clients can select assigned files. |
+| POST /api/vendor/onboarding/lookup | With the vendor onboarding grant, find active subscribers by exact verified owner email and load RDO options. |
+| POST /api/vendor/onboarding/{subscriberId}/companies | With the vendor onboarding grant, create the company, taxpayer, RDO and first branch in one transaction. Check subscription eligibility and company allowance under the subscriber lock. |
 | GET or PUT …/companies/{companyId} | Read scoped details or save authorized company information. |
 | PUT …/companies/{companyId}/taxpayer | Save taxpayer configuration and preserve prior effective-dated RDO assignments. |
 | GET or POST …/companies/{companyId}/branches; GET or PUT …/branches/{branchId} | List, read, create or update branches within an authorized company. |

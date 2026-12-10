@@ -137,6 +137,11 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         var (otherTenant, _, otherEmail) = await SeedSubscriber();
         await Login(owner, email, _password);
         await Login(other, otherEmail, _password);
+        using var vendorWithoutOnboarding = await ConnectorVendor();
+        await Expect(Mutate(vendorWithoutOnboarding, $"/api/vendor/onboarding/{tenant}/companies", Form("DENIED")), HttpStatusCode.Forbidden);
+        await Expect(Mutate(owner, $"/api/vendor/onboarding/{tenant}/companies", Form("DENIED")), HttpStatusCode.Forbidden);
+        await Expect(Mutate(owner, $"/api/workspace/{tenant}/companies", Form("DENIED")), HttpStatusCode.NotFound);
+        Assert.False((await Json(owner, $"/api/workspace/{tenant}/companies")).GetProperty("canAddCompany").GetBoolean());
         await Expect(Mutate(other, $"/api/workspace/{tenant}", new { name = "Foreign Edit" }, HttpMethod.Put), HttpStatusCode.NotFound);
         await Expect(Mutate(owner, $"/api/workspace/{tenant}", new { name = "Updated Synthetic Subscriber" }, HttpMethod.Put), HttpStatusCode.NoContent);
         Assert.Equal("Updated Synthetic Subscriber", (await Json(owner, $"/api/workspace/{tenant}")).GetProperty("name").GetString());
@@ -402,10 +407,15 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         new TaxpayerInput("000000000", "VAT", "001", ManilaToday().AddDays(-1), null, null),
         new BranchInput("HeadOffice", "HQ", "Test Head Office", "Test location", null, null, null));
     private static BranchInput Branch(string code) => new("Branch", code, "Synthetic branch", "Test location", null, null, null);
-    private static async Task<Guid> CreateCompany(HttpClient client, Guid subscriber, string code)
+    private async Task<Guid> CreateCompany(HttpClient client, Guid subscriber, string code)
     {
-        using var response = await Mutate(client, $"/api/workspace/{subscriber}/companies", Form(code));
+        using var vendor = await ConnectorVendor(TenantEndpoints.OnboardClients);
+        using var response = await Mutate(vendor, $"/api/vendor/onboarding/{subscriber}/companies", Form(code));
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var created = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var id = created.GetProperty("id").GetGuid();
+        await Expect(Mutate(client, $"/api/workspace/{subscriber}/context", new { companyId = id, branchId = created.GetProperty("branchId").GetGuid() }),
+            HttpStatusCode.NoContent);
+        return id;
     }
 }

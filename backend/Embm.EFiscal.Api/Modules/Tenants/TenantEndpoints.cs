@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Billing;
+using Embm.EFiscal.Api.Modules.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Embm.EFiscal.Api.Modules.Tenants;
@@ -17,6 +18,8 @@ public sealed record SubscriberInput(string Name);
 
 public static partial class TenantEndpoints
 {
+    internal const string OnboardClients = "Companies.OnboardClients";
+
     public static void MapTenants(this WebApplication app)
     {
         var workspace = app.MapGroup("/api/workspace").RequireAuthorization("customer").WithTags("Company workspace");
@@ -26,7 +29,6 @@ public static partial class TenantEndpoints
         account.MapGet("/", SubscriberInformation);
         account.MapPut("/", UpdateSubscriber);
         account.MapGet("/companies", Companies);
-        account.MapPost("/companies", CreateCompany);
         account.MapGet("/rdos", References);
         account.MapPost("/context", SetContext);
         var company = account.MapGroup("/companies/{companyId:guid}");
@@ -40,6 +42,40 @@ public static partial class TenantEndpoints
         company.MapPut("/branches/{branchId:guid}", (Guid subscriberId, Guid companyId, Guid branchId, BranchInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct) =>
             SaveBranch(subscriberId, companyId, branchId, input, http, db, ct));
         company.MapPost("/evidence", UploadEvidence).DisableAntiforgery(); // The group enforces the SPA antiforgery header.
+
+        var onboarding = app.MapGroup("/api/vendor/onboarding").RequireAuthorization("vendor").WithTags("Company onboarding");
+        onboarding.AddEndpointFilter(ApiSupport.Protect);
+        onboarding.AddEndpointFilter(async (context, next) =>
+        {
+            var http = context.HttpContext;
+            var db = http.RequestServices.GetRequiredService<EfiscalDbContext>();
+            http.Response.Headers.CacheControl = "private, no-store";
+            return await db.VendorConnectorGrants.AnyAsync(x => x.UserId == http.UserId() && x.Permission == OnboardClients, http.RequestAborted)
+                ? await next(context) : ApiSupport.Problem(403, "Company onboarding permission is required.");
+        });
+        onboarding.MapPost("/lookup", FindOnboardingSubscribers);
+        onboarding.MapPost("/{subscriberId:guid}/companies", CreateCompany);
+    }
+
+    private sealed record OwnerLookup(string? Email);
+
+    private static async Task<IResult> FindOnboardingSubscribers(OwnerLookup input, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
+    {
+        if (!ApiSupport.Email(input.Email)) return ApiSupport.Invalid("email", "Enter the account owner's registered email.");
+        var normalized = ApiSupport.NormalizeEmail(input.Email!);
+        var development = env.IsDevelopment();
+        var subscribers = await (from identity in db.UserIdentities
+            join membership in db.SubscriberMemberships on identity.UserId equals membership.UserId
+            join subscriber in db.Subscribers on membership.SubscriberId equals subscriber.Id
+            where identity.NormalizedEmail == normalized && identity.User.Kind == IdentityKind.Customer &&
+                identity.User.Status == IdentityStatus.Verified && membership.RoleId == "owner" &&
+                subscriber.Status == CommercialStatus.Active && subscriber.DevelopmentFixture == development
+            orderby subscriber.Name, subscriber.Id
+            select new { subscriber.Id, subscriber.Name, subscriber.CompanyLimit,
+                companyCount = db.Companies.Count(company => company.SubscriberId == subscriber.Id) }).Take(50).ToListAsync(ct);
+        var rdos = await db.RdoReferences.Where(x => x.Active && (development || !x.DevelopmentFixture))
+            .OrderBy(x => x.Code).Select(x => new { x.Code, x.Name, x.DevelopmentFixture }).ToListAsync(ct);
+        return Results.Ok(new { subscribers, rdos });
     }
 
     private static async Task<IResult> Workspace(HttpContext http, EfiscalDbContext db, IWebHostEnvironment environment, CancellationToken ct)
@@ -98,9 +134,7 @@ public static partial class TenantEndpoints
         var query = TenantAccess.Companies(db, subscriberId, http.UserId(), grant);
         var companies = await query.OrderBy(x => x.RegisteredName)
             .Select(x => new { x.Id, x.Code, x.RegisteredName }).ToListAsync(ct);
-        return Results.Ok(new { companies, permissions = grant.Grants,
-            canAddCompany = grant.IsOwner && grant.Subscriber.Status == CommercialStatus.Active && companies.Count < grant.Subscriber.CompanyLimit &&
-                await new CreditEngine(db).AllowsOperations(subscriberId, DateTimeOffset.UtcNow, ct) });
+        return Results.Ok(new { companies, permissions = grant.Grants, canAddCompany = false });
     }
 
     private static async Task<IResult> Details(Guid subscriberId, Guid companyId, HttpContext http, EfiscalDbContext db, CancellationToken ct)
@@ -139,21 +173,27 @@ public static partial class TenantEndpoints
 
     private static async Task<IResult> CreateCompany(Guid subscriberId, CreateCompanyRequest input, HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
-        if (await TenantAccess.ResolveAsync(db, http, subscriberId, Permissions.CompanyManage, ct) is not { IsOwner: true }) return TenantAccess.Missing();
         if (ValidateCompany(input.Company) is { } companyError) return companyError;
         if (ValidateTax(input.Taxpayer) is { } taxError) return taxError;
         if (ValidateBranch(input.Branch) is { } branchError) return branchError;
 
         await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
-        var access = await TenantAccess.ResolveAsync(db, http, subscriberId, Permissions.CompanyManage, ct);
-        if (access is not { IsOwner: true }) return TenantAccess.Missing();
+        var subscriber = await db.Subscribers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == subscriberId, ct);
+        if (subscriber is null || subscriber.DevelopmentFixture != http.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment())
+            return TenantAccess.Missing();
+        if (subscriber.Status != CommercialStatus.Active || !await (from member in db.SubscriberMemberships
+                join user in db.Users on member.UserId equals user.Id
+                where member.SubscriberId == subscriberId && member.RoleId == "owner" && user.Kind == IdentityKind.Customer &&
+                    user.Status == IdentityStatus.Verified select member).AnyAsync(ct))
+            return ApiSupport.Problem(409, "Company onboarding requires an active subscriber and verified account owner");
         if (!await new CreditEngine(db).AllowsOperations(subscriberId, DateTimeOffset.UtcNow, ct))
             return ApiSupport.Problem(409, "The subscription does not allow new company files");
         var reference = await ActiveRdo(db, input.Taxpayer.RdoCode, http, ct);
         var branchReference = input.Branch.RdoCode is { Length: > 0 } code ? await ActiveRdo(db, code, http, ct) : null;
-        if (reference is null || (input.Branch.RdoCode is { Length: > 0 } && branchReference is null))
+        if (reference is null || (!subscriber.DevelopmentFixture && (reference.DevelopmentFixture || branchReference?.DevelopmentFixture == true)) ||
+            (input.Branch.RdoCode is { Length: > 0 } && branchReference is null))
             return ApiSupport.Invalid("rdoCode", "Choose an active registered RDO from the reference list.");
-        if (await db.Companies.CountAsync(x => x.SubscriberId == subscriberId, ct) >= access.Subscriber.CompanyLimit)
+        if (await db.Companies.CountAsync(x => x.SubscriberId == subscriberId, ct) >= subscriber.CompanyLimit)
             return ApiSupport.Problem(409, "Company file allowance reached");
 
         var company = new Company { SubscriberId = subscriberId, CreatedAt = DateTimeOffset.UtcNow, ConfigurationStatus = ConfigurationStatus.Configured };
@@ -165,14 +205,10 @@ public static partial class TenantEndpoints
         db.AddRange(company, taxpayer, branch, Assignment(company, null, reference, input.Taxpayer.EffectiveFrom));
         if (branchReference is not null) db.RdoAssignments.Add(Assignment(company, branch.Id, branchReference, input.Taxpayer.EffectiveFrom));
         db.Audit("CompanyConfigured", http.UserId(), subscriberId, company.Id);
-        var session = (await db.Sessions.FindAsync([http.SessionId()], ct))!;
-        session.ActiveSubscriberId = subscriberId;
-        session.ActiveCompanyId = company.Id;
-        session.ActiveBranchId = branch.Id;
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException error) when (ApiSupport.IsUniqueViolation(error)) { return ApiSupport.Problem(409, "Company file code already exists"); }
         await transaction.CommitAsync(ct);
-        return Results.Created($"/api/workspace/{subscriberId}/companies/{company.Id}", new { company.Id, branchId = branch.Id });
+        return Results.Json(new { company.Id, branchId = branch.Id }, statusCode: StatusCodes.Status201Created);
     }
 
     private static async Task<IResult> UpdateCompany(Guid subscriberId, Guid companyId, CompanyInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct)

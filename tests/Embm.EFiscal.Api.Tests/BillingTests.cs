@@ -129,7 +129,8 @@ public sealed partial class IdentityTenantTests
         await CreateCompany(buyer, tenant, "HISTORY");
         await Db(async db => await db.SubscriberSubscriptions.Where(x => x.SubscriberId == tenant)
             .ExecuteUpdateAsync(x => x.SetProperty(v => v.PeriodEnd, DateTimeOffset.UtcNow.AddMinutes(-1))));
-        await Expect(Mutate(buyer, $"/api/workspace/{tenant}/companies", Form("EXPIRED")), HttpStatusCode.Conflict);
+        using var onboarding = await ConnectorVendor(Embm.EFiscal.Api.Modules.Tenants.TenantEndpoints.OnboardClients);
+        await Expect(Mutate(onboarding, $"/api/vendor/onboarding/{tenant}/companies", Form("EXPIRED")), HttpStatusCode.Conflict);
         Assert.Single((await Json(buyer, $"/api/workspace/{tenant}/companies")).GetProperty("companies").EnumerateArray());
         var renewal = await StartOrder(buyer, path, Order("SubscriptionRenewal"));
         Assert.Equal(499m, renewal.GetProperty("amount").GetDecimal());

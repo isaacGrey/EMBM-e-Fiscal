@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, ChevronDown, Database, FileText, LogOut, Plus, Settings, ShieldCheck, Store, Users, Wallet } from 'lucide-react'
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Brand } from '@/components/brand'
-import { CompanyWizard } from '@/components/company-forms'
 import { CompanyDeliverySettings } from './company-delivery'
 import { DocumentsWorkspace } from './documents'
 import { mayChangeDocumentContext } from './document-form'
@@ -128,7 +127,7 @@ function PendingPayment({ pending }: { pending: PendingSubscription }) {
       <div><dt>Billing frequency</dt><dd>{billingPeriods[pending.billing].label}</dd></div>
       {plan && <div><dt>Illustrative amount</dt><dd><Money amount={plan.billing[pending.billing].price} /></dd></div>}
     </dl>
-    <p>Company onboarding opens after verified payment and subscriber provisioning.</p>
+    <p>Your EMBM eFiscal administrator can set up your company after payment is verified.</p>
     {catalog.data?.checkoutAvailable ? <CheckoutButton base="/billing" purpose="InitialSubscription" disabled={!plan}>Continue to checkout</CheckoutButton>
       : catalog.isPending ? <LoadingState label="Checking checkout availability…" /> : <p>Checkout is unavailable in this environment.</p>}
   </Card>
@@ -149,7 +148,6 @@ function CompanySelectors({ companies, selected, branches, setContext, busy }: {
       <option value="">All company branches</option>
       {branches.map(branch => <option value={branch.id} key={branch.id}>{branch.code} · {branch.name}</option>)}
     </Select></Field>}
-    {companies.canAddCompany && <Link className="text-link" to={root + '/onboarding'}>Add Company File</Link>}
   </div>
 }
 
@@ -172,7 +170,6 @@ function Overview({ details, subscriber, branches, active }: { details: CompanyD
 
 function SubscriberWorkspace({ subscriber, user, active, section }: { subscriber: Subscriber; user: Session; active: ActiveContext | null; section: string }) {
   const queryClient = useQueryClient()
-  const navigate = useNavigate()
   const base = '/workspace/' + subscriber.id
   const companyPath = base + '/companies/' + active?.companyId
   const catalog = useQuery({ ...catalogQuery, enabled: section === 'subscriber' })
@@ -180,7 +177,7 @@ function SubscriberWorkspace({ subscriber, user, active, section }: { subscriber
   const details = useQuery({ queryKey: ['company', companyPath], queryFn: () => api<CompanyDetails>(companyPath), enabled: !!active })
   const branches = useQuery({ queryKey: ['branches', companyPath], queryFn: () => api<Branch[]>(companyPath + '/branches'), enabled: !!active })
   const rdos = useQuery({ queryKey: ['rdos', base], queryFn: () => api<RdoReference[]>(base + '/rdos'),
-    enabled: ['onboarding', 'taxpayer', 'branches'].includes(section) })
+    enabled: ['taxpayer', 'branches'].includes(section) })
   async function refresh() {
     await Promise.all([query.refetch(), active ? details.refetch() : null, active ? branches.refetch() : null])
   }
@@ -194,14 +191,8 @@ function SubscriberWorkspace({ subscriber, user, active, section }: { subscriber
   if (['subscription', 'credits', 'billing-history'].includes(section))
     return grants.includes('Billing.View') ? <BillingWorkspace subscriber={subscriber.id} section={section} />
       : <ErrorState>Billing access is unavailable for your role.</ErrorState>
-  if (section === 'onboarding') {
-    if (!companies.canAddCompany) return <ErrorState>Company setup is unavailable for this account or company allowance.</ErrorState>
-    if (rdos.isPending) return <LoadingState label="Loading registered RDO references…" />
-    if (rdos.isError) return <ErrorState>{errorMessage(rdos.error)}</ErrorState>
-    return <CompanyWizard path={base} rdos={rdos.data} complete={async () => {
-      await queryClient.invalidateQueries({ queryKey: workspaceKey(user.id) }); await query.refetch(); navigate(root)
-    }} />
-  }
+  if (section === 'onboarding') return <Card className="workspace-card"><h2>Company setup</h2>
+    <p>Contact your EMBM eFiscal administrator to have a company file provisioned for your account.</p></Card>
   let content
   if (section === 'subscriber') {
     return subscriber.roleId === 'owner'
@@ -221,9 +212,8 @@ function SubscriberWorkspace({ subscriber, user, active, section }: { subscriber
   } else if (section === 'team') {
     content = grants.includes('Users.Invite') ? <TeamSettings path={base + '/team'} companies={companies.companies} /> : <ErrorState>Team management is unavailable for your role.</ErrorState>
   } else if (!active) {
-    content = <Card className="workspace-card"><h2>{companies.companies.length ? 'Choose a company file' : 'Set up your first company file'}</h2>
-      <p>{companies.companies.length ? 'Select a Company File in the sidebar.' : companies.canAddCompany
-        ? 'Use Add Company File in the sidebar to set up your company.' : 'You have no assigned company files.'}</p></Card>
+    content = <Card className="workspace-card"><h2>{companies.companies.length ? 'Choose a company file' : 'Waiting for company setup'}</h2>
+      <p>{companies.companies.length ? 'Select a Company File in the sidebar.' : 'Your EMBM eFiscal administrator sets up your company file.'}</p></Card>
   } else if (details.isPending || branches.isPending || (rdos.isEnabled && rdos.isPending)) {
     content = <LoadingState label="Loading company settings…" />
   } else if (details.isError || branches.isError || rdos.isError) {

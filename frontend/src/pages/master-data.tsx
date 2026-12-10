@@ -10,6 +10,8 @@ import { MasterImportPanel } from './master-import'
 import { CalculationPreview } from './master-calculation'
 import './master-data.css'
 
+const fiscalSetup = ['tax-groups', 'discount-groups', 'withholding-reference']
+
 export function MasterData({ base, section }: { base: string; section: string }) {
   const navigate = useNavigate()
   const menu = useQuery({ queryKey: [...masterQueryKey(base), 'menu'], queryFn: () => api<MasterMenu>(base), retry: false })
@@ -17,17 +19,33 @@ export function MasterData({ base, section }: { base: string; section: string })
   if (menu.isError) return <ErrorState>{errorMessage(menu.error)}</ErrorState>
   const data = menu.data
   const calculation = section === 'calculator'
+  const tax = data.definitions.find(item => item.key === 'tax-groups')
+  const withholding = section === 'withholding-reference' && !!tax
   const definition = data.definitions.find(item => item.key === section) ?? data.definitions[0]
   if (!definition) return <ErrorState>Master data is unavailable for this role.</ErrorState>
   return <div className="master-stack">
     <div className="master-navigation">
-      <Field id="master-area" label="Master data area"><Select id="master-area" value={calculation ? 'calculator' : definition.key}
+      <Field id="master-area" label="Master data area"><Select id="master-area" value={calculation || withholding ? section : definition.key}
         onChange={event => navigate(masterRoot + '/' + event.target.value)}>
-        <optgroup label="Company records">{data.definitions.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}</optgroup>
+        <optgroup label="Company records">{data.definitions.filter(item => !fiscalSetup.includes(item.key)).map(item =>
+          <option key={item.key} value={item.key}>{item.label}</option>)}</optgroup>
+        <optgroup label="Philippine tax and discount setup">{data.definitions.filter(item => fiscalSetup.includes(item.key)).map(item =>
+          <option key={item.key} value={item.key}>{item.label}</option>)}
+          {tax && <option value="withholding-reference">Withholding Tax</option>}
+        </optgroup>
         {data.canCalculate && <option value="calculator">Calculation Preview</option>}
       </Select></Field>
     </div>
-    {calculation ? data.canCalculate ? <CalculationPreview key={base} base={base} /> : <ErrorState>Calculation preview is unavailable for this role.</ErrorState>
+    {withholding ? <section className="master-panel"><h2>Withholding Tax</h2>
+      <p>eFiscal applies no withholding automatically. Use these references when reviewing transactions where withholding may apply.</p>
+      <ul>
+        <li>Creditable withholding tax · 1% for qualifying payments by top withholding agents to local suppliers of goods.</li>
+        <li>Creditable withholding tax · 2% for qualifying payments by top withholding agents to local suppliers of services.</li>
+      </ul>
+      <p>Confirm the payer, payment type and applicable rate. Special categories have their own rates.</p>
+      <a className="text-link" href="https://bir-cdn.bir.gov.ph/BIR/pdf/RR%20No.%2024-2025.pdf" target="_blank" rel="noreferrer">BIR Revenue Regulations No. 24-2025</a>
+    </section>
+      : calculation ? data.canCalculate ? <CalculationPreview key={base} base={base} /> : <ErrorState>Calculation preview is unavailable for this role.</ErrorState>
       : <Records key={base + definition.key} base={base} menu={data} definition={definition} />}
   </div>
 }
