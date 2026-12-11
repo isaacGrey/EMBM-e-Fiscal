@@ -18,7 +18,7 @@ const categories = {
 }
 type Category = keyof typeof categories
 type Grant = { id: string; companyName: string; branchName?: string; subscriberId: string; companyId: string;
-  branchId?: string; rdoCode?: string; categories: Category[]; canExport: boolean; expiresAt: string }
+  branchId?: string; rdoCode: string; categories: Category[]; canExport: boolean; expiresAt: string }
 type RecordPage = { items: Record<string, string | number | null>[]; hasMore: boolean }
 type Search = { path: string; category: Category; page: number; canExport: boolean }
 
@@ -37,10 +37,12 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
   const navigate = useNavigate()
   const grants = useQuery({ queryKey: ['regulator-grants'], queryFn: () => api<{ items: Grant[] }>('/bir/grants'), retry: false })
   const [grantId, setGrantId] = useState('')
+  const [rdoFilter, setRdoFilter] = useState(initialRdo)
   const [search, setSearch] = useState<Search>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const grant = grants.data?.items.find(item => item.id === grantId) ?? grants.data?.items[0]
+  const eligible = grants.data?.items.filter(item => !rdoFilter || item.rdoCode === rdoFilter) ?? []
+  const grant = eligible.find(item => item.id === grantId) ?? eligible[0]
   const results = useQuery({
     queryKey: ['regulator-records', search],
     queryFn: () => api<RecordPage>(search!.path + '&page=' + search!.page),
@@ -95,20 +97,24 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
   return <AccountShell title="BIR Read-Only Portal" description="Synthetic regulator workspace for scoped record review." wide>
     <div className="connect-stack">
       <div className="connect-actions"><Badge>Development fixture</Badge><Button variant="light" disabled={busy} onClick={() => void signOut()}>Sign Out</Button></div>
+      {rdoFilter && <div className="connect-actions"><span>RDO filter · {rdoFilter}</span>
+        <Button variant="light" type="button" onClick={() => { setRdoFilter(''); setSearch(undefined); setError('') }}>Show all assigned RDOs</Button>
+      </div>}
       {error && <ErrorState>{error}</ErrorState>}
       {grants.isPending ? <LoadingState label="Loading active grants" /> : grants.isError ? <ErrorState>{errorMessage(grants.error)}</ErrorState> :
-        !grant ? <EmptyState title="No active grants">A local operator can assign a synthetic read grant.</EmptyState> :
+        !grant ? <EmptyState title={rdoFilter ? 'No active grants for this RDO' : 'No active grants'}>
+          A vendor administrator can assign a company to your regulator account.
+        </EmptyState> :
         <form key={grant.id} className="connect-stack" onSubmit={submit}>
           <Field id="regulator-grant" label="Authorized company">
             <Select id="regulator-grant" value={grant.id} onChange={event => { setGrantId(event.target.value); setSearch(undefined); setError('') }}>
-              {grants.data.items.map(item => <option key={item.id} value={item.id}>
-                {item.companyName}{item.branchName ? ' · ' + item.branchName : ''} · Expires {manilaTimestamp.format(new Date(item.expiresAt))}
+              {eligible.map(item => <option key={item.id} value={item.id}>
+                {item.companyName}{item.branchName ? ' · ' + item.branchName : ''} · RDO {item.rdoCode} · Expires {manilaTimestamp.format(new Date(item.expiresAt))}
               </option>)}
             </Select>
           </Field>
           <div className="connect-grid">
-            <Field id="regulator-rdo" label="Registered RDO (optional)"><Input id="regulator-rdo" name="rdo" defaultValue={grant.rdoCode ?? initialRdo}
-              readOnly={!!grant.rdoCode} pattern="[0-9]{3}[A-Z]?" maxLength={4} /></Field>
+            <Field id="regulator-rdo" label="Authorized RDO"><Input id="regulator-rdo" name="rdo" value={grant.rdoCode} readOnly /></Field>
             <Field id="regulator-from" label="From business date"><Input id="regulator-from" name="from" type="date" defaultValue={manilaDate()} required /></Field>
             <Field id="regulator-through" label="Through business date"><Input id="regulator-through" name="through" type="date" defaultValue={manilaDate()} required /></Field>
           </div>

@@ -446,3 +446,9 @@ All 69 API tests and two desktop and mobile Playwright cases passed. The develop
 Authorized vendor operators can attach a fictional signed authorization PDF to a company regulator assignment. The API stores one immutable, company-scoped attachment with its SHA-256 in the grant transaction. The vendor can download it from assignment history after integrity and scope checks, including after revocation. The Development fixture validates file format and integrity. Formal document and signature verification still require external authorization and approved tooling.
 
 The migration applied in Development and EF reported no pending model changes. Three targeted PostgreSQL API tests and two desktop and mobile Playwright cases passed, covering PDF upload, download permissions, company scope and revocation. The frontend production build and code-only Graphify refresh passed.
+
+## RDO-scoped vendor BIR assignments
+
+Vendor Companies → BIR Access displays registered RDOs for the company and its branches. New read-only assignments pin the RDO applicable on the grant's start date in Manila. Company-level access covers this taxpayer's branches within that RDO. Records and exports resolve the effective district by company, branch and business date. Regulator sign-in can narrow the company list by an assigned RDO. Grants without a recorded RDO require reissuance by the vendor. Official BIR sign-in and transmission remain gated.
+
+The Release and frontend production builds passed. Three targeted PostgreSQL API tests and two desktop and mobile browser cases passed. The tests covered another RDO in the same company, another company, scoped export, the requested district filter at sign-in, and revocation. Refreshed the code-only Graphify graph. No migration was needed for mandatory RDO filtering.

@@ -18,8 +18,14 @@ public sealed partial class IdentityTenantTests
         var second = await CreateCompany(owner, first.Subscriber, "BIRSECOND");
         var otherBranch = (await Json(owner, $"/api/workspace/{first.Subscriber}/companies/{second}/branches"))
             .EnumerateArray().First().GetProperty("id").GetGuid();
-        var invoice = Input(first, "SalesInvoice");
+        using var siblingResponse = await Mutate(owner, $"/api/workspace/{first.Subscriber}/companies/{first.Company}/branches",
+            Branch("DISTRICT") with { RdoCode = "009" });
+        Assert.Equal(HttpStatusCode.Created, siblingResponse.StatusCode);
+        var siblingBranch = (await siblingResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetGuid();
+        var invoice = Input(first, "SalesInvoice") with { Date = ManilaToday() };
         var document = await CommitDocument(owner, first, "SalesInvoice", invoice, await DocPreview(owner, first, "SalesInvoice", invoice));
+        var siblingInvoice = invoice with { BranchId = siblingBranch };
+        await CommitDocument(owner, first, "SalesInvoice", siblingInvoice, await DocPreview(owner, first, "SalesInvoice", siblingInvoice));
         var order = Input(first, "SalesOrder");
         await CommitDocument(owner, first, "SalesOrder", order, await DocPreview(owner, first, "SalesOrder", order));
 
@@ -33,10 +39,13 @@ public sealed partial class IdentityTenantTests
         await Expect(Mutate(owner, access + "/identities", profile), HttpStatusCode.Forbidden);
         var user = (await RequestJson(admin, access + "/identities", profile)).GetProperty("userId").GetGuid();
 
-        object Grant(Guid branch) => new { userId = user, branchId = branch, categories = new[] { "company", "documents", "tax-summary", "structured" },
+        object Grant(Guid? branch, string? rdoCode = null) => new { userId = user, branchId = branch, rdoCode,
+            categories = new[] { "company", "documents", "tax-summary", "structured" },
             canExport = true, reference = "Fictional authorization", startsAt = DateTimeOffset.UtcNow.AddMinutes(-2),
             expiresAt = DateTimeOffset.UtcNow.AddDays(1) };
         await Expect(Mutate(admin, access + "/grants", Grant(otherBranch)), HttpStatusCode.BadRequest);
+        await Expect(Mutate(admin, access + "/grants", Grant(null, "009")), HttpStatusCode.BadRequest);
+        await Expect(Mutate(admin, access + "/grants", Grant(siblingBranch, "001")), HttpStatusCode.BadRequest);
         var syntheticPdf = "%PDF-1.4\n% Fictional assignment evidence\n%%EOF"u8.ToArray();
         async Task<HttpResponseMessage> UploadGrant(byte[] evidence)
         {
@@ -44,7 +53,7 @@ public sealed partial class IdentityTenantTests
             using var request = new HttpRequestMessage(HttpMethod.Post, access + "/grants");
             request.Headers.Add("X-EFiscal-CSRF", csrf);
             using var multipart = new MultipartFormDataContent();
-            multipart.Add(JsonContent.Create(Grant(first.Branch)), "metadata");
+            multipart.Add(JsonContent.Create(Grant(null)), "metadata");
             multipart.Add(new ByteArrayContent(evidence), "evidence", "fictional-authorization.pdf");
             request.Content = multipart;
             return await admin.SendAsync(request);
@@ -62,11 +71,13 @@ public sealed partial class IdentityTenantTests
         Assert.Equal(syntheticPdf, await evidenceDownload.Content.ReadAsByteArrayAsync());
         var listItem = Assert.Single((await Json(admin, access)).GetProperty("items").EnumerateArray());
         Assert.Equal("fictional-authorization.pdf", listItem.GetProperty("evidence").GetProperty("filename").GetString());
+        Assert.Equal("001", listItem.GetProperty("rdoCode").GetString());
 
         using var reader = Browser();
         await Expect(Mutate(reader, "/api/auth/login", profile), HttpStatusCode.Unauthorized);
         await Expect(Mutate(reader, "/api/auth/bir/login", profile), HttpStatusCode.NoContent);
-        Assert.Single((await Json(reader, "/api/bir/grants")).GetProperty("items").EnumerateArray());
+        var activeGrant = Assert.Single((await Json(reader, "/api/bir/grants")).GetProperty("items").EnumerateArray());
+        Assert.Equal("001", activeGrant.GetProperty("rdoCode").GetString());
         await Expect(reader.GetAsync("/api/vendor/monitoring/overview"), HttpStatusCode.Forbidden);
         await Expect(reader.GetAsync(evidencePath), HttpStatusCode.Forbidden);
         await Expect(Mutate(reader, $"/api/workspace/{first.Subscriber}/companies/{first.Company}/reporting/settings", new { }, HttpMethod.Put),
@@ -83,7 +94,10 @@ public sealed partial class IdentityTenantTests
         Assert.Equal(document.GetProperty("id").GetGuid(), Assert.Single(structure.EnumerateArray()).GetProperty("documentId").GetGuid());
         await Expect(reader.GetAsync(Path(second)), HttpStatusCode.NotFound);
         await Expect(reader.GetAsync(Path(first.Company, otherBranch)), HttpStatusCode.NotFound);
-        await Expect(reader.GetAsync(Path(first.Company) + "&export=true"), HttpStatusCode.OK);
+        Assert.Empty((await Json(reader, Path(first.Company, siblingBranch))).GetProperty("items").EnumerateArray());
+        await Expect(reader.GetAsync(Path(first.Company) + "&rdo=009&export=true"), HttpStatusCode.NotFound);
+        var exported = await Json(reader, Path(first.Company) + "&export=true");
+        Assert.Equal(document.GetProperty("id").GetGuid(), Assert.Single(exported.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
         await Expect(Mutate(admin, $"{root}/{second}/bir-access/grants/{grant}/revoke"), HttpStatusCode.NotFound);
         await Expect(Mutate(admin, $"{access}/grants/{grant}/revoke"), HttpStatusCode.NoContent);
         await Expect(reader.GetAsync(Path(first.Company)), HttpStatusCode.NotFound);

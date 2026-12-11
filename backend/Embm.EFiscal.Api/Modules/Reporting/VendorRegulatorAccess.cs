@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Identity;
+using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -50,8 +51,13 @@ internal static class VendorRegulatorAccess
     private static async Task<IResult> List(Guid subscriber, Guid company, int? page, EfiscalDbContext db, CancellationToken ct)
     {
         var number = Math.Clamp(page ?? 1, 1, 10000);
+        var districts = RegulatorAccess.RegisteredRdos(db, subscriber, company, TenantEndpoints.ManilaDate());
+        var companyRdo = await districts.Where(x => x.BranchId == null).OrderByDescending(x => x.EffectiveFrom).ThenBy(x => x.Id)
+            .Select(x => x.Code).FirstOrDefaultAsync(ct);
         var branches = await db.Branches.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company)
-            .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name }).ToArrayAsync(ct);
+            .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name,
+                rdoCode = districts.Where(rdo => rdo.BranchId == x.Id).OrderByDescending(rdo => rdo.EffectiveFrom)
+                    .ThenBy(rdo => rdo.Id).Select(rdo => rdo.Code).FirstOrDefault() ?? companyRdo }).ToArrayAsync(ct);
         var users = await db.UserIdentities.AsNoTracking().Where(x => x.User.Kind == IdentityKind.Regulator &&
                 x.User.DevelopmentFixture).OrderBy(x => x.NormalizedEmail)
             .Select(x => new { x.UserId, x.Email, x.User.FullName, status = x.User.Status.ToString() }).ToArrayAsync(ct);
@@ -64,7 +70,7 @@ internal static class VendorRegulatorAccess
             }).ToArrayAsync(ct);
         var companyName = await db.Companies.Where(x => x.SubscriberId == subscriber && x.Id == company)
             .Select(x => x.RegisteredName).SingleAsync(ct);
-        return Results.Ok(new { companyName, branches, users, categories = RegulatorAccess.Categories,
+        return Results.Ok(new { companyName, companyRdo, branches, users, categories = RegulatorAccess.Categories,
             items = items.Take(25), page = number, hasMore = items.Length > 25 });
     }
 
@@ -125,10 +131,15 @@ internal static class VendorRegulatorAccess
         if (input.BranchId.HasValue && !await db.Branches.AnyAsync(x => x.SubscriberId == subscriber &&
             x.CompanyId == company && x.Id == input.BranchId, ct))
             return ApiSupport.Invalid("branchId", "Choose a branch in the selected company.");
-        var rdo = string.IsNullOrWhiteSpace(input.RdoCode) ? null : input.RdoCode.Trim().ToUpperInvariant();
-        if (rdo is not null && !await db.RdoAssignments.AnyAsync(x => x.SubscriberId == subscriber &&
-            x.CompanyId == company && x.Code == rdo && (x.BranchId == null || input.BranchId == null || x.BranchId == input.BranchId), ct))
-            return ApiSupport.Invalid("rdoCode", "Choose a registered RDO for the selected company or branch.");
+        await using var transaction = await db.LockSubscriberAsync(subscriber, ct);
+        var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(input.StartsAt, "Asia/Manila").DateTime);
+        var rdo = await RegulatorAccess.RegisteredRdos(db, subscriber, company, date)
+            .Where(x => x.BranchId == null || x.BranchId == input.BranchId)
+            .OrderByDescending(x => x.BranchId.HasValue).ThenByDescending(x => x.EffectiveFrom).ThenBy(x => x.Id)
+            .Select(x => x.Code).FirstOrDefaultAsync(ct);
+        if (rdo is null) return ApiSupport.Invalid("rdoCode", "Register an effective RDO for the company or branch before assigning access.");
+        if (!string.IsNullOrWhiteSpace(input.RdoCode) && !string.Equals(rdo, input.RdoCode.Trim(), StringComparison.OrdinalIgnoreCase))
+            return ApiSupport.Invalid("rdoCode", "The RDO must match the selected company's or branch's registration on the effective date.");
 
         var grant = new RegulatorGrant { UserId = input.UserId, SubscriberId = subscriber, CompanyId = company,
             BranchId = input.BranchId, RdoCode = rdo, StartsAt = input.StartsAt.ToUniversalTime(),
@@ -152,6 +163,7 @@ internal static class VendorRegulatorAccess
         db.Add(grant);
         db.Audit("Regulator.FixtureGrantIssued", http.UserId(), subscriber, grant.Id, company);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return Results.Ok(new { grant.Id });
     }
 

@@ -77,7 +77,7 @@ function Pagination({ page, more, onChange }: { page: number; more: boolean; onC
 
 type Grant = { id: string; userId: string; branchId?: string; rdoCode?: string; categories: string[]; reference: string;
   startsAt: string; expiresAt: string; createdAt: string; revokedAt?: string; evidence: { filename: string; sha256: string } | null }
-type Access = Page<Grant> & { companyName: string; branches: { id: string; code: string; name: string }[];
+type Access = Page<Grant> & { companyName: string; companyRdo: string | null; branches: { id: string; code: string; name: string; rdoCode: string | null }[];
   users: { userId: string; email: string; fullName: string; status: string }[]; categories: string[] }
 
 export function VendorBirAccess() {
@@ -127,7 +127,7 @@ function CompanyBirAccess({ base }: { base: string }) {
     }
     void run(async () => {
       const grant = { userId: data.get('userId'), branchId: data.get('branchId') || null,
-        rdoCode: data.get('rdoCode') || null, reference: data.get('reference'), categories: data.getAll('categories'),
+        reference: data.get('reference'), categories: data.getAll('categories'),
         canExport: data.has('canExport'), startsAt: startsAt.toISOString(), expiresAt: expiresAt.toISOString() }
       if (evidence instanceof File && evidence.name) {
         const upload = new FormData()
@@ -142,7 +142,7 @@ function CompanyBirAccess({ base }: { base: string }) {
   }
   if (query.isPending) return <LoadingState />
   if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
-  const { branches, users, categories, items, hasMore, companyName } = query.data
+  const { branches, users, categories, items, hasMore, companyName, companyRdo } = query.data
   return <Card className="workspace-card">
     <Link className="text-link" to="/portal/vendor/companies">Companies</Link>
     <h2>BIR Access · {companyName}</h2><p>Development only. Assign a fictional regulator to this taxpayer and company file.</p>
@@ -162,15 +162,17 @@ function CompanyBirAccess({ base }: { base: string }) {
         {users.filter(user => user.status === 'Verified').map(user => <option key={user.userId} value={user.userId}>{user.fullName} · {user.email}</option>)}
       </Select></Field>
       <Field id="bir-grant-branch" label="Registered branch"><Select name="branchId" id="bir-grant-branch">
-        <option value="">All branches in this company</option>
-        {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.code} · {branch.name}</option>)}
+        <option value="">Company RDO{companyRdo ? ' · ' + companyRdo : ' unavailable'}</option>
+        {branches.map(branch => <option key={branch.id} value={branch.id}>
+          {branch.code} · {branch.name}{branch.rdoCode ? ' · RDO ' + branch.rdoCode : ' · RDO unavailable'}
+        </option>)}
       </Select></Field>
-      <Field id="bir-grant-rdo" label="RDO scope (optional)"><Input id="bir-grant-rdo" name="rdoCode" maxLength={4} /></Field>
       <Field id="bir-grant-reference" label="Authorization reference"><Input id="bir-grant-reference" name="reference" required maxLength={160} /></Field>
       <Field id="bir-grant-evidence" label="Fictional signed authorization PDF (optional)">
         <Input id="bir-grant-evidence" name="evidence" type="file" accept=".pdf,application/pdf" />
       </Field>
       <Field id="bir-grant-start" label="Effective from (defaults to now)"><Input id="bir-grant-start" name="startsAt" type="datetime-local" /></Field>
+      <p>The assignment uses the company or branch RDO registered on the effective date.</p>
       <Field id="bir-grant-expiration" label="Expires at"><Input id="bir-grant-expiration" name="expiresAt" type="datetime-local" required /></Field>
       <fieldset className="company-checks"><legend>Read-only record categories</legend>{categories.map(category =>
         <label key={category}><input type="checkbox" name="categories" value={category} /> {category.replaceAll('-', ' ')}</label>)}
@@ -190,7 +192,7 @@ function CompanyBirAccess({ base }: { base: string }) {
         </a> : '—'}</td>
         <td>{dateTime(item.startsAt)}</td><td>{dateTime(item.expiresAt)}</td>
         <td>{item.revokedAt ? 'Revoked · ' + dateTime(item.revokedAt) : new Date(item.expiresAt) <= new Date() ? 'Expired'
-          : new Date(item.startsAt) > new Date() ? 'Scheduled' : 'Active'}</td>
+          : !item.rdoCode ? 'Needs RDO assignment' : new Date(item.startsAt) > new Date() ? 'Scheduled' : 'Active'}</td>
         <td>{!item.revokedAt && <Button variant="light" disabled={busy} onClick={() =>
           void run(() => api(base + '/grants/' + item.id + '/revoke', 'POST'), 'Assignment revoked.')}>Revoke assignment</Button>}</td>
       </tr>)}</tbody>

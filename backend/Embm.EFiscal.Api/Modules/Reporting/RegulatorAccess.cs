@@ -111,7 +111,11 @@ internal static partial class RegulatorAccess
 
     private static IQueryable<RegulatorGrant> Active(EfiscalDbContext db, Guid user, DateTimeOffset now) =>
         db.Set<RegulatorGrant>().AsNoTracking().Where(x =>
-            x.UserId == user && x.RevokedAt == null && x.StartsAt <= now && x.ExpiresAt > now);
+            x.UserId == user && x.RdoCode != null && x.RevokedAt == null && x.StartsAt <= now && x.ExpiresAt > now);
+
+    internal static IQueryable<RdoAssignment> RegisteredRdos(EfiscalDbContext db, Guid subscriber, Guid company, DateOnly date) =>
+        db.RdoAssignments.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company &&
+            x.EffectiveFrom <= date && (x.EffectiveUntil == null || x.EffectiveUntil > date));
 
     private static async Task<IResult> Grants(HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
@@ -137,10 +141,10 @@ internal static partial class RegulatorAccess
         var now = DateTimeOffset.UtcNow;
         var user = http.UserId();
         var grant = await Active(db, user, now).SingleOrDefaultAsync(x => x.Id == grantId, ct);
-        if (grant is null || !grant.Categories.Contains(category) || export == true && !grant.CanExport ||
+        if (grant?.RdoCode is not { } district || !grant.Categories.Contains(category) || export == true && !grant.CanExport ||
             (grant.SubscriberId != subscriberId || grant.CompanyId != companyId) ||
             grant.BranchId.HasValue && branchId.HasValue && grant.BranchId != branchId ||
-            grant.RdoCode is not null && rdo is not null && grant.RdoCode != rdo)
+            rdo is not null && district != rdo)
             return Results.NotFound();
 
         if (!await db.Subscribers.AnyAsync(s => s.Id == subscriberId && s.DevelopmentFixture, ct) ||
@@ -149,20 +153,16 @@ internal static partial class RegulatorAccess
             return Results.NotFound();
 
         var branch = grant.BranchId ?? branchId;
-        var district = grant.RdoCode ?? rdo;
         var docs = db.FiscalDocuments.AsNoTracking().Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId &&
             x.DevelopmentFixture && db.Subscribers.Any(s => s.Id == x.SubscriberId && s.DevelopmentFixture) &&
             db.TaxpayerProfiles.Any(t => t.SubscriberId == x.SubscriberId && t.CompanyId == x.CompanyId) &&
             (x.Type == "SalesInvoice" || x.Type == "CreditMemo") && x.Date >= from && x.Date <= through);
         if (branch.HasValue) docs = docs.Where(x => x.BranchId == branch);
-        if (district is not null)
-        {
-            var assignments = db.RdoAssignments.Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId);
-            docs = docs.Where(doc => assignments.Where(a => (a.BranchId == null || a.BranchId == doc.BranchId) &&
-                    a.EffectiveFrom <= doc.Date && (a.EffectiveUntil == null || a.EffectiveUntil > doc.Date))
-                .OrderByDescending(a => a.BranchId.HasValue).ThenByDescending(a => a.EffectiveFrom).ThenBy(a => a.Id)
-                .Select(a => a.Code).FirstOrDefault() == district);
-        }
+        var assignments = db.RdoAssignments.Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId);
+        docs = docs.Where(doc => assignments.Where(a => (a.BranchId == null || a.BranchId == doc.BranchId) &&
+                a.EffectiveFrom <= doc.Date && (a.EffectiveUntil == null || a.EffectiveUntil > doc.Date))
+            .OrderByDescending(a => a.BranchId.HasValue).ThenByDescending(a => a.EffectiveFrom).ThenBy(a => a.Id)
+            .Select(a => a.Code).FirstOrDefault() == district);
 
         var currentPage = page ?? 1;
         var result = category == "company"
@@ -213,14 +213,13 @@ internal static partial class RegulatorAccess
     }
 
     private static async Task<Batch> CompanyPage(EfiscalDbContext db, Guid subscriber, Guid company, Guid? branch,
-        string? district, DateOnly through, int page, CancellationToken ct)
+        string district, DateOnly through, int page, CancellationToken ct)
     {
         var taxpayer = await db.TaxpayerProfiles.AsNoTracking()
             .SingleAsync(x => x.SubscriberId == subscriber && x.CompanyId == company, ct);
         var companyName = await db.Companies.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.Id == company)
             .Select(x => x.RegisteredName).SingleAsync(ct);
-        var assignments = db.RdoAssignments.Where(x => x.SubscriberId == subscriber && x.CompanyId == company &&
-            x.EffectiveFrom <= through && (x.EffectiveUntil == null || x.EffectiveUntil > through));
+        var assignments = RegisteredRdos(db, subscriber, company, through);
         var branches = db.Branches.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company &&
             (!branch.HasValue || x.Id == branch)).Select(b => new
             {
@@ -229,8 +228,7 @@ internal static partial class RegulatorAccess
                     .OrderByDescending(a => a.BranchId.HasValue).ThenByDescending(a => a.EffectiveFrom).ThenBy(a => a.Id)
                     .Select(a => a.Code).FirstOrDefault()
             });
-        if (district is not null) branches = branches.Where(b => b.rdo == district);
-        return await Page(branches.OrderBy(b => b.Code).ThenBy(b => b.Id)
+        return await Page(branches.Where(b => b.rdo == district).OrderBy(b => b.Code).ThenBy(b => b.Id)
             .Select(b => new { company = companyName, taxpayer.Tin, taxpayer.VatStatus, branch = b.Name, branchCode = b.Code, b.rdo }), page, ct);
     }
 
