@@ -76,7 +76,7 @@ function Pagination({ page, more, onChange }: { page: number; more: boolean; onC
 }
 
 type Grant = { id: string; userId: string; branchId?: string; rdoCode?: string; categories: string[]; reference: string;
-  startsAt: string; expiresAt: string; createdAt: string; revokedAt?: string }
+  startsAt: string; expiresAt: string; createdAt: string; revokedAt?: string; evidence: { filename: string; sha256: string } | null }
 type Access = Page<Grant> & { companyName: string; branches: { id: string; code: string; name: string }[];
   users: { userId: string; email: string; fullName: string; status: string }[]; categories: string[] }
 
@@ -119,10 +119,24 @@ function CompanyBirAccess({ base }: { base: string }) {
     const data = new FormData(form)
     const expiresAt = new Date(String(data.get('expiresAt')))
     const startsAt = data.get('startsAt') ? new Date(String(data.get('startsAt'))) : new Date()
+    const evidence = data.get('evidence')
+    if (evidence instanceof File && evidence.name && (evidence.size === 0 || evidence.size > 2 * 1024 * 1024)) {
+      setMessage('')
+      setError('Choose a fictional authorization PDF up to 2 MiB.')
+      return
+    }
     void run(async () => {
-      await api(base + '/grants', 'POST', { userId: data.get('userId'), branchId: data.get('branchId') || null,
+      const grant = { userId: data.get('userId'), branchId: data.get('branchId') || null,
         rdoCode: data.get('rdoCode') || null, reference: data.get('reference'), categories: data.getAll('categories'),
-        canExport: data.has('canExport'), startsAt: startsAt.toISOString(), expiresAt: expiresAt.toISOString() })
+        canExport: data.has('canExport'), startsAt: startsAt.toISOString(), expiresAt: expiresAt.toISOString() }
+      if (evidence instanceof File && evidence.name) {
+        const upload = new FormData()
+        upload.append('metadata', JSON.stringify(grant))
+        upload.append('evidence', evidence)
+        await api(base + '/grants', 'POST', upload)
+      } else {
+        await api(base + '/grants', 'POST', grant)
+      }
       form.reset()
     }, 'Company assignment recorded.')
   }
@@ -153,6 +167,9 @@ function CompanyBirAccess({ base }: { base: string }) {
       </Select></Field>
       <Field id="bir-grant-rdo" label="RDO scope (optional)"><Input id="bir-grant-rdo" name="rdoCode" maxLength={4} /></Field>
       <Field id="bir-grant-reference" label="Authorization reference"><Input id="bir-grant-reference" name="reference" required maxLength={160} /></Field>
+      <Field id="bir-grant-evidence" label="Fictional signed authorization PDF (optional)">
+        <Input id="bir-grant-evidence" name="evidence" type="file" accept=".pdf,application/pdf" />
+      </Field>
       <Field id="bir-grant-start" label="Effective from (defaults to now)"><Input id="bir-grant-start" name="startsAt" type="datetime-local" /></Field>
       <Field id="bir-grant-expiration" label="Expires at"><Input id="bir-grant-expiration" name="expiresAt" type="datetime-local" required /></Field>
       <fieldset className="company-checks"><legend>Read-only record categories</legend>{categories.map(category =>
@@ -163,11 +180,15 @@ function CompanyBirAccess({ base }: { base: string }) {
     </fieldset></form>
     <h3>Assignment history</h3>
     {items.length === 0 ? <p>No assignments recorded.</p> : <ScrollTable name="BIR assignment history">
-      <thead><tr>{['Identity', 'Scope', 'Reference', 'Effective', 'Expires', 'Status', 'Action'].map(text => <th key={text} scope="col">{text}</th>)}</tr></thead>
+      <thead><tr>{['Identity', 'Scope', 'Reference', 'Evidence', 'Effective', 'Expires', 'Status', 'Action'].map(text => <th key={text} scope="col">{text}</th>)}</tr></thead>
       <tbody>{items.map(item => <tr key={item.id}>
         <td>{users.find(user => user.userId === item.userId)?.email ?? item.userId}</td>
         <td>{branches.find(branch => branch.id === item.branchId)?.name ?? 'Company'}{item.rdoCode ? ' · RDO ' + item.rdoCode : ''}</td>
-        <td>{item.reference}</td><td>{dateTime(item.startsAt)}</td><td>{dateTime(item.expiresAt)}</td>
+        <td>{item.reference}</td>
+        <td>{item.evidence ? <a className="text-link" href={'/api' + base + '/grants/' + item.id + '/evidence'}>
+          Download {item.evidence.filename}
+        </a> : '—'}</td>
+        <td>{dateTime(item.startsAt)}</td><td>{dateTime(item.expiresAt)}</td>
         <td>{item.revokedAt ? 'Revoked · ' + dateTime(item.revokedAt) : new Date(item.expiresAt) <= new Date() ? 'Expired'
           : new Date(item.startsAt) > new Date() ? 'Scheduled' : 'Active'}</td>
         <td>{!item.revokedAt && <Button variant="light" disabled={busy} onClick={() =>

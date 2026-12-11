@@ -3683,6 +3683,39 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.Reporting.RegulatorGrantEvidence", b =>
+                {
+                    b.Property<Guid>("SubscriberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GrantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("Filename")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("character varying(180)");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("SubscriberId", "CompanyId", "GrantId");
+
+                    b.ToTable("CompanyRegulatorGrantEvidence", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_RegulatorGrantEvidence_Size", " octet_length(\"Content\") BETWEEN 1 AND 2097152 ");
+                        });
+                });
+
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.Reporting.RegulatorReadAudit", b =>
                 {
                     b.Property<long>("Id")
@@ -7053,6 +7086,16 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .HasForeignKey("SubscriberId", "CompanyId", "BranchId")
                         .HasPrincipalKey("SubscriberId", "CompanyId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.Reporting.RegulatorGrantEvidence", b =>
+                {
+                    b.HasOne("Embm.EFiscal.Api.Modules.Reporting.RegulatorGrant", null)
+                        .WithOne()
+                        .HasForeignKey("Embm.EFiscal.Api.Modules.Reporting.RegulatorGrantEvidence", "SubscriberId", "CompanyId", "GrantId")
+                        .HasPrincipalKey("Embm.EFiscal.Api.Modules.Reporting.RegulatorGrant", "SubscriberId", "CompanyId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.Reporting.RegulatorReadAudit", b =>

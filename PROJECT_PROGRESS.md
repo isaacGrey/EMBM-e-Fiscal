@@ -440,3 +440,9 @@ Users & Access lists members of the selected company. The Account Owner can susp
 Independent per-company role assignment and custom roles remain open. Live provider credentials and official authorization remain external dependencies.
 
 All 69 API tests and two desktop and mobile Playwright cases passed. The development database migration applied and EF reported no pending model changes. Refreshed the code-only Graphify graph.
+
+## Development regulator assignment evidence
+
+Authorized vendor operators can attach a fictional signed authorization PDF to a company regulator assignment. The API stores one immutable, company-scoped attachment with its SHA-256 in the grant transaction. The vendor can download it from assignment history after integrity and scope checks, including after revocation. The Development fixture validates file format and integrity. Formal document and signature verification still require external authorization and approved tooling.
+
+The migration applied in Development and EF reported no pending model changes. Three targeted PostgreSQL API tests and two desktop and mobile Playwright cases passed, covering PDF upload, download permissions, company scope and revocation. The frontend production build and code-only Graphify refresh passed.

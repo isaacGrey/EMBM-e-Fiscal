@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using Embm.EFiscal.Api.Modules.Connect;
 using Embm.EFiscal.Api.Modules.Reporting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -36,13 +37,38 @@ public sealed partial class IdentityTenantTests
             canExport = true, reference = "Fictional authorization", startsAt = DateTimeOffset.UtcNow.AddMinutes(-2),
             expiresAt = DateTimeOffset.UtcNow.AddDays(1) };
         await Expect(Mutate(admin, access + "/grants", Grant(otherBranch)), HttpStatusCode.BadRequest);
-        var grant = (await RequestJson(admin, access + "/grants", Grant(first.Branch))).GetProperty("id").GetGuid();
+        var syntheticPdf = "%PDF-1.4\n% Fictional assignment evidence\n%%EOF"u8.ToArray();
+        async Task<HttpResponseMessage> UploadGrant(byte[] evidence)
+        {
+            var csrf = (await Json(admin, "/api/auth/csrf")).GetProperty("token").GetString()!;
+            using var request = new HttpRequestMessage(HttpMethod.Post, access + "/grants");
+            request.Headers.Add("X-EFiscal-CSRF", csrf);
+            using var multipart = new MultipartFormDataContent();
+            multipart.Add(JsonContent.Create(Grant(first.Branch)), "metadata");
+            multipart.Add(new ByteArrayContent(evidence), "evidence", "fictional-authorization.pdf");
+            request.Content = multipart;
+            return await admin.SendAsync(request);
+        }
+        await Expect(UploadGrant("Invalid PDF"u8.ToArray()), HttpStatusCode.BadRequest);
+        using var granted = await UploadGrant(syntheticPdf);
+        Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
+        var grant = (await granted.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetGuid();
+        var evidencePath = $"{access}/grants/{grant}/evidence";
+        await Expect(admin.GetAsync($"{root}/{second}/bir-access/grants/{grant}/evidence"), HttpStatusCode.NotFound);
+        await Expect(monitor.GetAsync(evidencePath), HttpStatusCode.Forbidden);
+        using var evidenceDownload = await admin.GetAsync(evidencePath);
+        Assert.Equal(HttpStatusCode.OK, evidenceDownload.StatusCode);
+        Assert.Equal("attachment", evidenceDownload.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Equal(syntheticPdf, await evidenceDownload.Content.ReadAsByteArrayAsync());
+        var listItem = Assert.Single((await Json(admin, access)).GetProperty("items").EnumerateArray());
+        Assert.Equal("fictional-authorization.pdf", listItem.GetProperty("evidence").GetProperty("filename").GetString());
 
         using var reader = Browser();
         await Expect(Mutate(reader, "/api/auth/login", profile), HttpStatusCode.Unauthorized);
         await Expect(Mutate(reader, "/api/auth/bir/login", profile), HttpStatusCode.NoContent);
         Assert.Single((await Json(reader, "/api/bir/grants")).GetProperty("items").EnumerateArray());
         await Expect(reader.GetAsync("/api/vendor/monitoring/overview"), HttpStatusCode.Forbidden);
+        await Expect(reader.GetAsync(evidencePath), HttpStatusCode.Forbidden);
         await Expect(Mutate(reader, $"/api/workspace/{first.Subscriber}/companies/{first.Company}/reporting/settings", new { }, HttpMethod.Put),
             HttpStatusCode.Forbidden);
 
@@ -61,6 +87,7 @@ public sealed partial class IdentityTenantTests
         await Expect(Mutate(admin, $"{root}/{second}/bir-access/grants/{grant}/revoke"), HttpStatusCode.NotFound);
         await Expect(Mutate(admin, $"{access}/grants/{grant}/revoke"), HttpStatusCode.NoContent);
         await Expect(reader.GetAsync(Path(first.Company)), HttpStatusCode.NotFound);
+        await Expect(admin.GetAsync(evidencePath), HttpStatusCode.OK);
         Assert.Empty((await Json(reader, "/api/bir/grants")).GetProperty("items").EnumerateArray());
         await Db(async db => Assert.True(await db.Set<RegulatorReadAudit>().AnyAsync(x => x.GrantId == grant && x.Export && x.Count == 1)));
     }

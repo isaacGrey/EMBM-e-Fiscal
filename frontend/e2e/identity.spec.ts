@@ -185,11 +185,17 @@ test.describe('PostgreSQL identity and onboarding', () => {
       const option = identity.locator('option').filter({ hasText: regulatorEmail })
       await identity.selectOption(await option.getAttribute('value') ?? '')
       await vendor.getByLabel('Authorization reference').fill('Fictional authorization for portfolio verification')
+      await vendor.getByLabel('Fictional signed authorization PDF (optional)').setInputFiles({
+        name: 'fictional-authorization.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% Fictional grant\n%%EOF'),
+      })
       const expiration = new Date(Date.now() + 86400_000).toISOString().slice(0, 16)
       await vendor.getByLabel('Expires at').fill(expiration)
       await vendor.getByRole('checkbox', { name: 'company', exact: true }).check()
       await vendor.getByRole('button', { name: 'Assign access' }).click()
       await expect(vendor.getByRole('status')).toHaveText('Company assignment recorded.')
+      const download = vendor.waitForEvent('download')
+      await vendor.getByRole('link', { name: 'Download fictional-authorization.pdf' }).click()
+      expect((await download).suggestedFilename()).toBe('fictional-authorization.pdf')
       await capture(vendor, info.project.name + '-vendor-bir-access')
 
       const reader = await readerContext.newPage()

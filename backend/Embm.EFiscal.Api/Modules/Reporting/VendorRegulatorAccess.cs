@@ -1,6 +1,9 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Identity;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace Embm.EFiscal.Api.Modules.Reporting;
@@ -8,6 +11,9 @@ namespace Embm.EFiscal.Api.Modules.Reporting;
 internal static class VendorRegulatorAccess
 {
     internal const string Manage = "Regulator.ManageDevelopmentAccess";
+    private const int EvidenceLimit = 2 * 1024 * 1024;
+    private const int GrantRequestLimit = EvidenceLimit + 16 * 1024;
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private sealed record ProvisionInput(string Email, string FullName, string Password);
     private sealed record GrantInput(Guid UserId, Guid? BranchId, string? RdoCode,
@@ -35,7 +41,9 @@ internal static class VendorRegulatorAccess
         });
         group.MapGet("", List);
         group.MapPost("/identities", Provision);
-        group.MapPost("/grants", Grant);
+        group.MapPost("/grants", Grant).WithMetadata(new RequestSizeLimitAttribute(GrantRequestLimit),
+            new RequestFormLimitsAttribute { MultipartBodyLengthLimit = GrantRequestLimit, ValueLengthLimit = 4096 });
+        group.MapGet("/grants/{id:guid}/evidence", DownloadEvidence);
         group.MapPost("/grants/{id:guid}/revoke", Revoke);
     }
 
@@ -48,7 +56,12 @@ internal static class VendorRegulatorAccess
                 x.User.DevelopmentFixture).OrderBy(x => x.NormalizedEmail)
             .Select(x => new { x.UserId, x.Email, x.User.FullName, status = x.User.Status.ToString() }).ToArrayAsync(ct);
         var items = await db.Set<RegulatorGrant>().AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company)
-            .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Skip((number - 1) * 25).Take(26).ToArrayAsync(ct);
+            .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Skip((number - 1) * 25).Take(26)
+            .Select(x => new { x.Id, x.UserId, x.SubscriberId, x.CompanyId, x.BranchId, x.RdoCode, x.Categories,
+                x.CanExport, x.Reference, x.StartsAt, x.ExpiresAt, x.CreatedBy, x.CreatedAt, x.RevokedAt,
+                evidence = db.Set<RegulatorGrantEvidence>().Where(file => file.SubscriberId == subscriber && file.CompanyId == company && file.GrantId == x.Id)
+                    .Select(file => new { file.Filename, file.Sha256 }).SingleOrDefault()
+            }).ToArrayAsync(ct);
         var companyName = await db.Companies.Where(x => x.SubscriberId == subscriber && x.Id == company)
             .Select(x => x.RegisteredName).SingleAsync(ct);
         return Results.Ok(new { companyName, branches, users, categories = RegulatorAccess.Categories,
@@ -75,11 +88,32 @@ internal static class VendorRegulatorAccess
         return Results.Ok(new { userId = user.Id });
     }
 
-    private static async Task<IResult> Grant(Guid subscriber, Guid company, GrantInput input, EfiscalDbContext db,
+    private static async Task<IResult> Grant(Guid subscriber, Guid company, EfiscalDbContext db,
         HttpContext http, CancellationToken ct)
     {
+        var request = http.Request;
+        GrantInput? input;
+        IFormFile? attachment = null;
+        try
+        {
+            if (request.HasFormContentType)
+            {
+                var form = await request.ReadFormAsync(ct);
+                input = JsonSerializer.Deserialize<GrantInput>(form["metadata"].ToString(), JsonOptions);
+                if (form.Files.Count != 1 || form.Files.GetFile("evidence") is not { Length: > 0 and <= EvidenceLimit } file)
+                    return ApiSupport.Invalid("evidence", "Upload one fictional authorization PDF up to 2 MiB.");
+                attachment = file;
+            }
+            else if (request.HasJsonContentType()) input = await request.ReadFromJsonAsync<GrantInput>(ct);
+            else return ApiSupport.Invalid("grant", "Provide JSON grant details or multipart grant details with a PDF.");
+        }
+        catch (Exception error) when (error is InvalidDataException or JsonException or BadHttpRequestException)
+        {
+            return ApiSupport.Invalid("grant", "Invalid assignment details or evidence.");
+        }
+
         var now = DateTimeOffset.UtcNow;
-        if (input.Categories is not { Length: > 0 } || input.Categories.Length > RegulatorAccess.Categories.Length ||
+        if (input is null || input.Categories is not { Length: > 0 } || input.Categories.Length > RegulatorAccess.Categories.Length ||
             input.Categories.Distinct().Count() != input.Categories.Length || !input.Categories.All(RegulatorAccess.Categories.Contains) ||
             !ApiSupport.Text(input.Reference, 160) || input.StartsAt >= input.ExpiresAt ||
             input.ExpiresAt <= now || input.ExpiresAt > now.AddDays(90))
@@ -100,10 +134,43 @@ internal static class VendorRegulatorAccess
             BranchId = input.BranchId, RdoCode = rdo, StartsAt = input.StartsAt.ToUniversalTime(),
             ExpiresAt = input.ExpiresAt.ToUniversalTime(), Reference = input.Reference.Trim(),
             Categories = input.Categories, CanExport = input.CanExport, CreatedBy = http.UserId(), CreatedAt = now };
+        if (attachment is not null)
+        {
+            var filename = Path.GetFileName(attachment.FileName.Replace('\\', '/'));
+            using var buffer = new MemoryStream((int)attachment.Length);
+            await attachment.CopyToAsync(buffer, ct);
+            var bytes = buffer.ToArray();
+            const string pdf = "application/pdf";
+            if (!ApiSupport.Text(filename, 180) || filename.Any(char.IsControl) ||
+                RegulatoryAuthorizations.EvidenceType(filename, bytes) != pdf)
+                return ApiSupport.Invalid("evidence", "Upload a PDF with a valid filename.");
+            if (!RegulatoryEvidenceScan.Allows(http, true, RegulatoryEvidenceScan.Inspect(http, true, bytes, pdf)))
+                return ApiSupport.Problem(409, "Evidence is unavailable pending safe scanning.");
+            db.Add(new RegulatorGrantEvidence { SubscriberId = subscriber, CompanyId = company, GrantId = grant.Id,
+                Filename = filename, Sha256 = Convert.ToHexString(SHA256.HashData(bytes)), Content = bytes });
+        }
         db.Add(grant);
-        db.Audit("Regulator.FixtureGrantIssued", http.UserId(), subscriber, grant.Id);
+        db.Audit("Regulator.FixtureGrantIssued", http.UserId(), subscriber, grant.Id, company);
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { grant.Id });
+    }
+
+    private static async Task<IResult> DownloadEvidence(Guid subscriber, Guid company, Guid id, HttpContext http,
+        EfiscalDbContext db, CancellationToken ct)
+    {
+        var file = await db.Set<RegulatorGrantEvidence>().AsNoTracking().SingleOrDefaultAsync(x => x.SubscriberId == subscriber &&
+            x.CompanyId == company && x.GrantId == id, ct);
+        if (file is null) return Results.NotFound();
+        if (Convert.ToHexString(SHA256.HashData(file.Content)) != file.Sha256)
+            return ApiSupport.Problem(409, "Evidence integrity check failed.");
+        if (!RegulatoryEvidenceScan.Allows(http, true, RegulatoryEvidenceScan.Inspect(http, true, file.Content, "application/pdf")))
+            return ApiSupport.Problem(409, "Evidence is unavailable pending safe scanning.");
+        db.Audit("Regulator.FixtureGrantEvidenceDownloaded", http.UserId(), subscriber, id, company);
+        await db.SaveChangesAsync(ct);
+        http.Response.Headers.CacheControl = "private, no-store";
+        http.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
+        http.Response.Headers.XContentTypeOptions = "nosniff";
+        return Results.File(file.Content, "application/octet-stream", file.Filename);
     }
 
     private static async Task<IResult> Revoke(Guid subscriber, Guid company, Guid id, EfiscalDbContext db,

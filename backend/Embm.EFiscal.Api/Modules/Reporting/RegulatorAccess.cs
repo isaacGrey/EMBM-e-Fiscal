@@ -44,6 +44,16 @@ internal sealed class RegulatorReadAudit
     public DateTimeOffset At { get; init; }
 }
 
+internal sealed class RegulatorGrantEvidence
+{
+    public Guid SubscriberId { get; init; }
+    public Guid CompanyId { get; init; }
+    public Guid GrantId { get; init; }
+    public required string Filename { get; init; }
+    public required string Sha256 { get; init; }
+    public required byte[] Content { get; init; }
+}
+
 internal static partial class RegulatorAccess
 {
     internal const string Setting = "Identity:EnableLocalRegulatorLogin";
@@ -77,6 +87,16 @@ internal static partial class RegulatorAccess
         {
             e.ToTable("CompanyRegulatorReadAudits");
             e.HasOne<RegulatorGrant>().WithMany().HasForeignKey(x => x.GrantId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<RegulatorGrantEvidence>(e =>
+        {
+            e.ToTable("CompanyRegulatorGrantEvidence", table =>
+                table.HasCheckConstraint("CK_RegulatorGrantEvidence_Size", """ octet_length("Content") BETWEEN 1 AND 2097152 """));
+            e.HasKey(x => new { x.SubscriberId, x.CompanyId, x.GrantId });
+            e.HasOne<RegulatorGrant>().WithOne().HasForeignKey<RegulatorGrantEvidence>(x => new { x.SubscriberId, x.CompanyId, x.GrantId })
+                .HasPrincipalKey<RegulatorGrant>(x => new { x.SubscriberId, x.CompanyId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            e.Property(x => x.Filename).HasMaxLength(180);
+            e.Property(x => x.Sha256).HasMaxLength(64);
         });
     }
 
