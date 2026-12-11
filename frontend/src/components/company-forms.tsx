@@ -77,7 +77,9 @@ export function BranchFields({ value, change, rdos }: { value: BranchInput; chan
 
 const steps = ['Registered Business Information', 'Taxpayer Registration', 'Branch Configuration', 'Review', 'Complete Company Setup']
 
-export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: RdoReference[]; complete: () => Promise<void> }) {
+export type CreatedCompany = { id: string; code: string; registeredName: string }
+
+export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: RdoReference[]; complete: (company: CreatedCompany) => void }) {
   const [index, setIndex] = useState(0)
   const [company, setCompany] = useState(emptyCompany)
   const [taxpayer, setTaxpayer] = useState({ ...emptyTaxpayer, effectiveFrom: manilaDate() })
@@ -104,8 +106,8 @@ export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: Rd
     setBusy(true)
     setError('')
     try {
-      await api(path + '/companies', 'POST', { company, taxpayer, branch })
-      await complete()
+      const created = await api<CreatedCompany>(path + '/companies', 'POST', { company, taxpayer, branch })
+      complete(created)
     } catch (failure) {
       setError(errorMessage(failure))
       setBusy(false)

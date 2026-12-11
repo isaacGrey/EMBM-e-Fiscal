@@ -268,7 +268,7 @@ function SubscriberWorkspace({ subscriber, user, active, section, startSetup }: 
       content = <ConnectWorkspace key={companyPath} base={companyPath + '/connect'} master={companyPath + '/master-data'}
         section={section} branches={branches.data ?? []} branch={active.branchId ?? undefined} />
     else if (section === 'company-setup') content = canEdit
-      ? <CompanySetup key={companyPath} base={companyPath} details={details.data} grants={grants} />
+      ? <CompanySetup key={companyPath} base={companyPath} details={details.data} grants={grants} branch={active.branchId ?? undefined} />
       : <ErrorState>Company setup requires Company.Manage permission.</ErrorState>
     else if (section === 'company' && canEdit) content = <CompanySettings key={companyPath} {...config} />
     else if (section === 'taxpayer' && canEdit) content = <TaxpayerSettings key={companyPath} {...config} rdos={rdos.data ?? []} />

@@ -121,8 +121,8 @@ async function createCompany(client: Page, code: string, name: string, screensho
     await page.getByRole('button', { name: 'Continue' }).click()
     await page.getByRole('button', { name: 'Complete Company Setup' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Company file created.' })).toBeVisible()
+    await expect(page.getByLabel('Company for invitation').locator('option:checked')).toHaveText(code + ' · ' + name)
     if (administratorEmail) {
-      await page.getByLabel('Company for invitation').selectOption({ label: code + ' · ' + name })
       await page.getByLabel('Client administrator email').fill(administratorEmail)
       await page.getByRole('button', { name: 'Send setup invitation' }).click()
       await expect(page.getByRole('status').filter({ hasText: 'Setup invitation created.' })).toBeVisible()
@@ -430,7 +430,15 @@ test.describe('PostgreSQL identity and onboarding', () => {
   })
 
 
-  test('commits a Sales Order, issues a partial invoice and delivers its original PDF', async ({ page }, info) => {
+  test('invited company administrator commits a Sales Order, issues an invoice and credits a return', async ({ page: owner, browser }, info) => {
+    const email = 'documents-' + suffix() + '@example.test'
+    await register(owner, email, randomUUID(), 'b2b')
+    await owner.getByRole('button', { name: 'Continue to checkout' }).click()
+    await owner.getByRole('button', { name: 'Simulate successful payment' }).click()
+    await owner.getByRole('link', { name: 'Open client workspace' }).click()
+    const administratorEmail = 'invoice-admin-' + suffix() + '@example.test'
+    await createCompany(owner, 'DOCS', 'Synthetic Invoice Company', undefined, administratorEmail)
+    const page = await browser.newPage({ baseURL: new URL(owner.url()).origin, viewport: owner.viewportSize()! })
     const faults: string[] = []
     const cdp = await page.context().newCDPSession(page)
     await cdp.send('Log.enable')
@@ -439,13 +447,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     })
     page.on('pageerror', error => faults.push(error.message))
     page.on('response', response => { if (response.status() >= 500) faults.push(response.url() + ': ' + response.status()) })
-    const email = 'documents-' + suffix() + '@example.test'
-    await register(page, email, randomUUID(), 'b2b')
-    await page.getByRole('button', { name: 'Continue to checkout' }).click()
-    await page.getByRole('button', { name: 'Simulate successful payment' }).click()
-    await page.getByRole('link', { name: 'Open client workspace' }).click()
-    await createCompany(page, 'DOCS', 'Synthetic Invoice Company')
-    const navigation = page.getByRole('navigation', { name: 'Client workspace', exact: true })
+    const navigation = owner.getByRole('navigation', { name: 'Client workspace', exact: true })
     await navigation.getByRole('button', { name: 'Integrations', exact: true }).click()
     await expect(navigation.getByRole('link', { name: 'My Connections', exact: true })).toBeVisible()
     await expect(navigation.getByRole('link', { name: 'External Company Files', exact: true })).toHaveCount(0)
@@ -454,13 +456,30 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await navigation.locator('summary:visible').filter({ hasText: 'More tools' }).click()
     await expect(navigation.getByRole('link', { name: 'Field Mapping', exact: true })).toBeVisible()
     await navigation.getByRole('link', { name: 'Integration Marketplace', exact: true }).click()
-    await page.getByLabel('Search integrations').fill('AccountingSuite')
-    await page.getByRole('link', { name: 'View Details for AccountingSuite / 1C' }).click()
-    await expect(page.getByText('1 per subscriber account', { exact: true })).toBeVisible()
-    await expect(page.getByText('Unavailable while live connection is being verified')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Review subscription' })).toHaveAttribute('href', '/portal/client/subscription')
-    await page.getByText('How to connect AccountingSuite', { exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Prepare your test database' })).toBeVisible()
+    await owner.getByLabel('Search integrations').fill('AccountingSuite')
+    await owner.getByRole('link', { name: 'View Details for AccountingSuite / 1C' }).click()
+    await expect(owner.getByText('1 per subscriber account', { exact: true })).toBeVisible()
+    await expect(owner.getByText('Unavailable while live connection is being verified')).toBeVisible()
+    await expect(owner.getByRole('link', { name: 'Review subscription' })).toHaveAttribute('href', '/portal/client/subscription')
+    await owner.getByText('How to connect AccountingSuite', { exact: true }).click()
+    await expect(owner.getByRole('heading', { name: 'Prepare your test database' })).toBeVisible()
+    await page.goto(await emailLink(administratorEmail, 'Your eFiscal invitation'))
+    await page.getByLabel('Full name').fill('Synthetic Invoice Administrator')
+    await page.getByLabel('Mobile number').fill('09000000000')
+    const administratorPassword = randomUUID()
+    await page.getByLabel('New password', { exact: true }).fill(administratorPassword)
+    await page.getByLabel('Confirm new password').fill(administratorPassword)
+    await page.getByRole('checkbox', { name: /acknowledge the development terms/ }).check()
+    await page.getByRole('checkbox', { name: /acknowledge the development privacy/ }).check()
+    await page.getByRole('button', { name: 'Create account and accept' }).click()
+    await expect(page.getByRole('heading', { name: 'Invitation accepted' })).toBeVisible()
+    await signIn(page, administratorEmail, administratorPassword)
+    await page.getByRole('button', { name: 'Start company setup' }).click()
+    await expect(page.getByRole('heading', { name: 'Company setup', exact: true })).toBeVisible()
+    await page.getByRole('link', { name: 'New Sales Invoice', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'New Sales Invoice' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Manage customers' })).toHaveAttribute('target', '_blank')
+    await expect(page.getByRole('link', { name: 'Manage items' })).toHaveAttribute('target', '_blank')
     const workspace = await (await page.request.get('/api/workspace')).json()
     const { subscriberId, companyId } = workspace.active
     const company = '/api/workspace/' + subscriberId + '/companies/' + companyId
@@ -484,10 +503,6 @@ test.describe('PostgreSQL identity and onboarding', () => {
       data: { itemType: 'Services', unit, price: '100', taxGroup, description: 'Synthetic consulting service' } })).id
     const customer = (await mutate(master + 'customers', { code: 'BUYER', name: 'Buyer Company', active: true,
       data: { classification: 'Corporate', registeredName: 'Buyer Company', email: 'synthetic-buyer@example.test' } })).id
-    await mutate(company + '/configuration/sender', { expectedRevision: 0, profile: {
-      senderName: 'Demo Seller', senderEmail: 'seller@example.test', provider: 'platform', cc: [], bcc: [],
-    } }, 'PUT')
-
     const root = '/portal/client/documents'
     await page.goto(root + '/numbering?type=SalesInvoice&date=2026-01-01')
     await expect(page.getByLabel('Document type', { exact: true })).toHaveValue('SalesInvoice')
@@ -498,7 +513,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
       await expect(page.getByRole('region', { name: 'Series revisions' })).toContainText(prefix + '000001')
     }
     async function balance() {
-      return (await (await page.request.get('/api/billing/subscribers/' + subscriberId + '/summary')).json()).wallet.available
+      return (await (await owner.request.get('/api/billing/subscribers/' + subscriberId + '/summary')).json()).wallet.available
     }
     const starting = await balance()
     await workspaceLink(page, 'Email & Templates', 'Settings')
@@ -556,6 +571,18 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByRole('button', { name: 'Calculate totals' }).click()
     await expect(page.getByLabel('Financial totals')).toContainText('212.8')
     await expect(page.getByText('Recipient · synthetic-buyer@example.test', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save & Send', exact: true })).toBeDisabled()
+    const senderPopup = page.waitForEvent('popup')
+    await page.getByRole('link', { name: 'Open sender settings in a new tab' }).click()
+    const sender = await senderPopup
+    await sender.getByLabel('Sender name').fill('Demo Seller')
+    await sender.getByLabel('Sender email').fill('seller@example.test')
+    await sender.getByRole('button', { name: 'Save sender settings' }).click()
+    await expect(sender.getByRole('status')).toContainText('Sender settings saved')
+    await sender.close()
+    await page.getByRole('button', { name: 'Refresh review' }).click()
+    await expect(page.getByRole('button', { name: 'Save & Send', exact: true })).toBeEnabled()
+    await expect(page.getByLabel('Quantity for line 1', { exact: true })).toHaveValue('2')
     await page.getByRole('button', { name: 'Preview PDF' }).click()
     const previewDownload = page.waitForEvent('download')
     await page.getByRole('link', { name: 'Download preview PDF' }).click()
@@ -682,12 +709,12 @@ test.describe('PostgreSQL identity and onboarding', () => {
     expect(await balance()).toBe(starting - 3)
     await capture(page, info.project.name + '-regulatory-authorizations')
     const reviewerEmail = 'reviewer-' + suffix() + '@example.test'
-    await workspaceLink(page, 'Users & Access', 'Settings')
-    await page.getByLabel('Invite Email').fill(reviewerEmail)
-    await page.getByLabel('Assigned Role').selectOption('regulatory-reviewer')
-    await page.getByRole('checkbox', { name: 'DOCS · Synthetic Invoice Company' }).check()
-    await page.getByRole('button', { name: 'Send invitation' }).click()
-    await expect(page.getByRole('table', { name: 'Team invitations' }).getByText(reviewerEmail)).toBeVisible()
+    await workspaceLink(owner, 'Users & Access', 'Settings')
+    await owner.getByLabel('Invite Email').fill(reviewerEmail)
+    await owner.getByLabel('Assigned Role').selectOption('regulatory-reviewer')
+    await owner.getByRole('checkbox', { name: 'DOCS · Synthetic Invoice Company' }).check()
+    await owner.getByRole('button', { name: 'Send invitation' }).click()
+    await expect(owner.getByRole('table', { name: 'Team invitations' }).getByText(reviewerEmail)).toBeVisible()
     await page.getByRole('button', { name: 'Sign Out' }).click()
     await expect(page).toHaveURL(/\/sign-in$/)
     await page.goto(await emailLink(reviewerEmail, 'Your eFiscal invitation'))
@@ -713,6 +740,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(authorization).toContainText('Accept evidence for internal review')
     expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
     expect(faults).toEqual([])
+    await page.close()
   })
 
 

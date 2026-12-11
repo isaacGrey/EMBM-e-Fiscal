@@ -216,7 +216,7 @@ public static partial class TenantEndpoints
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException error) when (ApiSupport.IsUniqueViolation(error)) { return ApiSupport.Problem(409, "Company file code already exists"); }
         await transaction.CommitAsync(ct);
-        return Results.Json(new { company.Id, branchId = branch.Id }, statusCode: StatusCodes.Status201Created);
+        return Results.Json(new { company.Id, company.Code, company.RegisteredName, branchId = branch.Id }, statusCode: StatusCodes.Status201Created);
     }
 
     private static async Task<IResult> UpdateCompany(Guid subscriberId, Guid companyId, CompanyInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct)

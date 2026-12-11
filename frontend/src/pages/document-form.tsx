@@ -18,9 +18,9 @@ export const mayChangeDocumentContext = () => window.dispatchEvent(new Event('ef
 const emptyHeader = { remarks: '', adjustmentReason: '', adjustmentKind: 'Return', requestedDeliveryDate: '', shippingAddress: '',
   salesperson: '', purchaseOrderReference: '', externalReference: '', warehouseReference: '' }
 
-export function DocumentForm({ base, master, type, options, branch, canManageNumbering, source, externalKey, historicalReference, onCommitted }: {
+export function DocumentForm({ base, master, type, options, branch, canManageCompany, source, externalKey, historicalReference, onCommitted }: {
   base: string; master: string; type: DocumentType; options: DocumentOptions; branch?: string; source: string; externalKey: string; historicalReference: string
-  canManageNumbering: boolean
+  canManageCompany: boolean
   onCommitted: (result: DocumentReceipt) => void
 }) {
   const order = type === 'SalesOrder'
@@ -230,6 +230,12 @@ export function DocumentForm({ base, master, type, options, branch, canManageNum
                   onChange={e => changeHeader('adjustmentKind', e.target.value)}><option value="Return">Quantity return</option>
                   <option value="PriceAdjustment">Price adjustment amount</option></Select></Field>}
               </div>
+              {sourcing === 'direct' && <div className="doc-actions" aria-label="Manage transaction records">
+                {menu.data?.definitions.some(definition => definition.key === 'customers' && definition.canWrite) &&
+                  <Link className="text-link" to={masterRoot + '/customers'} target="_blank" rel="noreferrer">Manage customers</Link>}
+                {menu.data?.definitions.some(definition => definition.key === 'items' && definition.canWrite) &&
+                  <Link className="text-link" to={masterRoot + '/items'} target="_blank" rel="noreferrer">Manage items</Link>}
+              </div>}
               {sourcing === 'internal' && <div className="doc-stack">
                 <div className="doc-grid">
                   <Field id="doc-source-search" label={'Search ' + documentLabels[sourceType]}><Input id="doc-source-search" type="search"
@@ -299,7 +305,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageNum
               ].filter(([section]) => menu.data?.definitions.some(definition => definition.key === (section === 'withholding-reference' ? 'tax-groups' : section)))
                 .map(([section, title]) => <Link className="text-link" key={section} to={masterRoot + '/' + section}
                   target="_blank" rel="noreferrer">{title}</Link>)}
-              {canManageNumbering && <Link className="text-link" to={numberingPath} target="_blank" rel="noreferrer">Document numbering</Link>}
+              {canManageCompany && <Link className="text-link" to={numberingPath} target="_blank" rel="noreferrer">Document numbering</Link>}
             </nav>
             <p className="doc-note">{credit ? 'Credit Memos use the original invoice’s eligible amounts.' :
               'Use the line grid for tax and discounts. Withholding rates are available for reference.'}</p>
@@ -352,20 +358,28 @@ export function DocumentForm({ base, master, type, options, branch, canManageNum
               <DocumentTotals totals={review.totals} currency={review.currency} />
               {!review.seriesConfigured && <div className="doc-warning doc-stack">
                 <p>This transaction needs an effective numbering series.</p>
-                {canManageNumbering
+                {canManageCompany
                   ? <Link className="text-link" to={numberingPath} target="_blank" rel="noreferrer">Open numbering in a new tab</Link>
                   : <p>Ask a company administrator to set up document numbering.</p>}
                 <Button type="button" variant="light" onClick={() => void preview('totals')}>Recheck numbering</Button>
               </div>}
               {!order && <p><strong>Recipient</strong> · {review.recipient ?? 'No authorized customer email'}</p>}
-              {!order && !review.senderConfigured && <p className="doc-warning">{review.senderProvider && review.senderProvider !== 'platform'
-                ? 'This company’s sender settings are saved. Live provider authorization is pending.'
-                : options.development ? 'Save a platform sender with a .test address under Email & Templates to send to the development mailbox.'
-                  : 'Live sender authorization is pending.'}</p>}
+              {!order && !review.senderConfigured && <div className="doc-warning doc-stack">
+                <p>{review.senderProvider && review.senderProvider !== 'platform'
+                  ? 'This company’s sender settings are saved. Live provider authorization is pending.'
+                  : options.development ? 'Save a platform sender with a .test address for the development mailbox.'
+                    : 'Live sender authorization is pending.'}</p>
+                {canManageCompany && <Link className="text-link" to="/portal/client/delivery" target="_blank" rel="noreferrer">Open sender settings in a new tab</Link>}
+              </div>}
               {!order && !review.recipientReady && <p className="doc-warning">{review.recipient
                 ? 'The development mailbox requires an authorized .test recipient.'
                 : 'Add an email under Master Data → Customers or select an authorized address in Delivery options.'}</p>}
-              {!order && (review.availableCredits ?? 0) < 1 && <p className="doc-warning">Available credits are insufficient. The form stays open while you buy credits in another tab.</p>}
+              {!order && (review.availableCredits ?? 0) < 1 && <p className="doc-warning">{options.canBuyCredits
+                ? 'Buy Save & Send Credits to continue.'
+                : 'Ask the Account Owner to add Save & Send Credits.'}</p>}
+              {!order && options.canCommit && review.seriesConfigured &&
+                (!review.senderConfigured || !review.recipientReady || (review.availableCredits ?? 0) < 1) &&
+                <Button type="button" variant="light" onClick={() => void preview('totals')}>Refresh review</Button>}
             </div>}
             {!order && <p className="doc-note">{review?.availableCredits ?? options.availableCredits ?? 0} credits available · 1 per Save &amp; Send</p>}
             {review && !order && (review.availableCredits ?? 0) < 1 && options.canBuyCredits &&

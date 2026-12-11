@@ -452,3 +452,11 @@ The migration applied in Development and EF reported no pending model changes. T
 Vendor Companies → BIR Access displays registered RDOs for the company and its branches. New read-only assignments pin the RDO applicable on the grant's start date in Manila. Company-level access covers this taxpayer's branches within that RDO. Records and exports resolve the effective district by company, branch and business date. Regulator sign-in can narrow the company list by an assigned RDO. Grants without a recorded RDO require reissuance by the vendor. Official BIR sign-in and transmission remain gated.
 
 The Release and frontend production builds passed. Three targeted PostgreSQL API tests and two desktop and mobile browser cases passed. The tests covered another RDO in the same company, another company, scoped export, the requested district filter at sign-in, and revocation. Refreshed the code-only Graphify graph. No migration was needed for mandatory RDO filtering.
+
+## Vendor to client transaction handoff
+
+The vendor's invitation selects the company returned by the creation API. After accepting the invitation, the assigned Company Administrator can open a Sales Invoice directly from Company Setup, review the subscriber credit balance and effective numbering, or open the other transaction types. Entry links open customer, item, numbering and sender settings in separate tabs. A client can refresh the invoice review after completing sender setup or after the Account Owner adds credits.
+
+Verified the separate Account Owner and Company Administrator roles with a synthetic purchase and company assignment. The invited administrator saved a Sales Order without a credit debit, issued a partial invoice using the 5% line discount and a customer email, and issued a linked Credit Memo. The local mailbox received the issued PDF. Production issuance, live email delivery and AccountingSuite posting still depend on their respective approved authorizations and providers.
+
+The Release API build and frontend production build passed. Five PostgreSQL API tests passed. The onboarding and invited-administrator transaction journeys passed on desktop and mobile, including a subscriber with multiple companies and sender setup without losing the open invoice. Refreshed the code-only Graphify graph. No migration was needed.
