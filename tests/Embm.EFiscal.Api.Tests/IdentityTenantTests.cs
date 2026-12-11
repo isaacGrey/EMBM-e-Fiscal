@@ -197,11 +197,74 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         await Expect(Mutate(owner, $"/api/workspace/{tenant}/team/members/{ownerId}", method: HttpMethod.Delete), HttpStatusCode.Conflict);
 
         var memberId = (await Json(member, "/api/auth/me")).GetProperty("id").GetGuid();
-        await Expect(Mutate(owner, $"/api/workspace/{tenant}/team/members/{memberId}", new { roleId = "readonly", companyIds = new[] { secondCompany } }, HttpMethod.Put), HttpStatusCode.NoContent);
+        var edit = new { roleId = "readonly", companyIds = new[] { secondCompany } };
+        var membershipPath = $"/api/workspace/{tenant}/team/members/{memberId}";
+        await Expect(Mutate(owner, membershipPath, edit, HttpMethod.Put), HttpStatusCode.Conflict);
+        await Expect(Mutate(owner, membershipPath, method: HttpMethod.Delete), HttpStatusCode.Conflict);
+        await Db(async db =>
+        {
+            var backup = NewIdentity(Email("backup-admin"));
+            db.AddRange(backup, new SubscriberMembership { SubscriberId = tenant, UserId = backup.Id, RoleId = Permissions.Administrator },
+                new CompanyMembership { SubscriberId = tenant, CompanyId = company, UserId = backup.Id });
+            await db.SaveChangesAsync();
+        });
+        await Expect(Mutate(owner, membershipPath, edit, HttpMethod.Put), HttpStatusCode.NoContent);
         await Expect(member.GetAsync(ownerPath), HttpStatusCode.NotFound);
         await Expect(Mutate(member, invitePath, new { email = Email("readonly"), roleId = "readonly", companyIds = new[] { secondCompany } }), HttpStatusCode.NotFound);
         await Expect(Mutate(owner, $"/api/workspace/{tenant}/team/members/{memberId}", method: HttpMethod.Delete), HttpStatusCode.NoContent);
         await Expect(member.GetAsync($"/api/workspace/{tenant}/companies/{secondCompany}"), HttpStatusCode.NotFound);
+    }
+
+    [PostgresFact]
+    public async Task CompanyTeamDelegatesSuspensionWithoutRemovingOtherCompanyAccess()
+    {
+        using var owner = Browser();
+        using var admin = Browser();
+        using var staff = Browser();
+        var (tenant, _, ownerEmail) = await SeedSubscriber();
+        await Login(owner, ownerEmail, _password);
+        var first = await CreateCompany(owner, tenant, "TEAM1");
+        var second = await CreateCompany(owner, tenant, "TEAM2");
+        var administrator = NewIdentity(Email("scope-admin"));
+        var member = NewIdentity(Email("scope-member"));
+        await Db(async db =>
+        {
+            db.AddRange(administrator, member,
+                new SubscriberMembership { SubscriberId = tenant, UserId = administrator.Id, RoleId = Permissions.Administrator },
+                new SubscriberMembership { SubscriberId = tenant, UserId = member.Id, RoleId = "encoder" },
+                new CompanyMembership { SubscriberId = tenant, CompanyId = first, UserId = administrator.Id },
+                new CompanyMembership { SubscriberId = tenant, CompanyId = first, UserId = member.Id },
+                new CompanyMembership { SubscriberId = tenant, CompanyId = second, UserId = member.Id });
+            await db.SaveChangesAsync();
+        });
+        await Login(admin, administrator.Identity.Email, _password);
+        await Login(staff, member.Identity.Email, _password);
+        var workspace = $"/api/workspace/{tenant}";
+        var firstCompany = workspace + "/companies/" + first;
+        var secondCompany = workspace + "/companies/" + second;
+        var memberStatus = $"/team/members/{member.Id}/status";
+        var suspend = new { suspended = true };
+        Assert.Equal(2, (await Json(admin, firstCompany + "/team")).GetProperty("members").GetArrayLength());
+        await Expect(admin.GetAsync(secondCompany + "/team"), HttpStatusCode.NotFound);
+        await Expect(staff.GetAsync(firstCompany + "/team"), HttpStatusCode.NotFound);
+        await Expect(Mutate(admin, secondCompany + memberStatus, suspend, HttpMethod.Put), HttpStatusCode.NotFound);
+        await Expect(Mutate(owner, firstCompany + $"/team/members/{administrator.Id}/status", suspend, HttpMethod.Put), HttpStatusCode.Conflict);
+        await Expect(Mutate(staff, workspace + "/context", new { companyId = first }), HttpStatusCode.NoContent);
+        await Expect(Mutate(admin, firstCompany + memberStatus, suspend, HttpMethod.Put), HttpStatusCode.NoContent);
+        await Expect(Mutate(admin, firstCompany + memberStatus, suspend, HttpMethod.Put), HttpStatusCode.NoContent);
+        Assert.Equal(JsonValueKind.Null, (await Json(staff, "/api/workspace")).GetProperty("active").ValueKind);
+        await Expect(staff.GetAsync(firstCompany), HttpStatusCode.NotFound);
+        await Expect(staff.GetAsync(secondCompany), HttpStatusCode.OK);
+        await Expect(Mutate(staff, workspace + "/context", new { companyId = first }), HttpStatusCode.NotFound);
+        await Expect(Mutate(owner, workspace + $"/team/members/{member.Id}", new { roleId = "encoder", companyIds = new[] { first, second } },
+            HttpMethod.Put), HttpStatusCode.NoContent);
+        await Expect(staff.GetAsync(firstCompany), HttpStatusCode.NotFound);
+        await Expect(Mutate(admin, firstCompany + memberStatus, new { suspended = false }, HttpMethod.Put), HttpStatusCode.NoContent);
+        await Expect(staff.GetAsync(firstCompany), HttpStatusCode.OK);
+        await Db(async db =>
+        {
+            Assert.Equal(2, await db.SecurityAudits.CountAsync(x => x.CompanyId == first && x.TargetId == member.Id));
+        });
     }
 
     [PostgresFact]

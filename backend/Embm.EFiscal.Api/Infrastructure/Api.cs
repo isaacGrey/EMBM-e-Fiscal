@@ -21,8 +21,10 @@ internal static class ApiSupport
     public static bool IsUniqueViolation(DbUpdateException error) =>
         error.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 
-    public static void Audit(this EfiscalDbContext db, string action, Guid? actor = null, Guid? subscriber = null, Guid? target = null) =>
-        db.SecurityAudits.Add(new SecurityAudit { Action = action, ActorId = actor, SubscriberId = subscriber, TargetId = target, At = DateTimeOffset.UtcNow });
+    public static void Audit(this EfiscalDbContext db, string action, Guid? actor = null, Guid? subscriber = null, Guid? target = null,
+        Guid? company = null) =>
+        db.SecurityAudits.Add(new SecurityAudit { Action = action, ActorId = actor, SubscriberId = subscriber,
+            CompanyId = company, TargetId = target, At = DateTimeOffset.UtcNow });
 
     public static async Task<IDbContextTransaction> LockSubscriberAsync(this EfiscalDbContext db, Guid subscriber, CancellationToken ct)
     {

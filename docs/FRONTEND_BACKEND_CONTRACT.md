@@ -35,6 +35,8 @@ JSON requests and responses use camelCase. Mutations require a token from `GET /
 | POST …/companies/{companyId}/evidence | Attach one private multipart PDF in field `file`. |
 | POST /api/workspace/{subscriberId}/context | Validate and save active company and optional branch in the server session. |
 | GET …/team; POST …/team/invitations; PUT or DELETE …/team/members/{userId} | Read authorized team data, invite users, manage role and company access or remove a non-owner member. |
+| GET …/companies/{companyId}/team | List assigned company members, roles, suspension times and server-derived access actions. Requires authorized company access and the invite grant. |
+| PUT …/companies/{companyId}/team/members/{userId}/status | Set `{ "suspended": true }` to suspend or `{ "suspended": false }` to restore the company assignment. Checked against delegation and the last active administrator under the subscriber lock. |
 | POST /api/invitations/accept, /register | Accept as the verified matching identity or create a new verified identity using the emailed proof. |
 
 A verified, unprovisioned registration reports Pending Payment. Registration does not activate a subscription, provision an owner, or allocate credits. Email links are delivered through the adapter, with no token returned in an API response.

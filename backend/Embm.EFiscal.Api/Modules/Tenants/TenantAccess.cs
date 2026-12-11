@@ -28,7 +28,7 @@ internal static class TenantAccess
 
     public static IQueryable<Company> Companies(EfiscalDbContext db, Guid subscriber, Guid user, TenantGrant grant) =>
         db.Companies.Where(c => c.SubscriberId == subscriber && (grant.IsOwner ||
-            db.CompanyMemberships.Any(x => x.SubscriberId == subscriber && x.CompanyId == c.Id && x.UserId == user)));
+            db.CompanyMemberships.Any(x => x.SubscriberId == subscriber && x.CompanyId == c.Id && x.UserId == user && x.SuspendedAt == null)));
 
     public static async Task<Company?> CompanyAsync(EfiscalDbContext db, HttpContext http, Guid subscriber,
         Guid company, string permission, CancellationToken ct, bool existingRecords = false)

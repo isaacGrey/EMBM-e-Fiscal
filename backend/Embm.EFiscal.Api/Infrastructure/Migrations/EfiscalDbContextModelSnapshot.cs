@@ -2518,6 +2518,9 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("At")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("CompanyId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("SubscriberId")
                         .HasColumnType("uuid");
 
@@ -4590,6 +4593,9 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("SuspendedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.HasKey("SubscriberId", "CompanyId", "UserId");
 

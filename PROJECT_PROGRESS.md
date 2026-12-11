@@ -432,3 +432,11 @@ Vendor administrators with the onboarding grant can provision a company for an e
 The company administrator can upload a PNG logo. Newly committed Sales Invoices and Credit Memos pin the logo alongside the shared PDF layout. The invoice review shows the selected customer recipient and relevant readiness checks. The sender form validates and stores non-secret SMTP preferences. Local sender and template tests use synthetic data through the Development mailbox. Live client invitations and SMTP verification, testing and delivery still need approved mail transport, scoped credentials and sender authorization.
 
 The Release API and production frontend builds passed. Applied both migrations to the development database, reviewed the upgrade SQL, and verified EF reports no pending model changes. All 68 API tests passed against an isolated PostgreSQL test schema. Four Playwright cases passed on desktop and mobile, including vendor invitation, first sign-in, company branding, local sender testing, and linked sales entry and delivery. Inspected all four pages of the branded synthetic invoice. The code-only Graphify graph was refreshed.
+
+## Company team access
+
+Users & Access lists members of the selected company. The Account Owner can suspend or restore an assigned member. A Company Administrator can perform those actions for eligible roles in an assigned company. Suspension applies to one company, clears matching session selections and preserves the member's other assignments. The API rechecks scope and status for invitation acceptance, document commitment and reconciliation, and records the company and member in the audit. Suspending, removing or demoting the last active Company Administrator returns a conflict until another administrator is assigned.
+
+Independent per-company role assignment and custom roles remain open. Live provider credentials and official authorization remain external dependencies.
+
+All 69 API tests and two desktop and mobile Playwright cases passed. The development database migration applied and EF reported no pending model changes. Refreshed the code-only Graphify graph.

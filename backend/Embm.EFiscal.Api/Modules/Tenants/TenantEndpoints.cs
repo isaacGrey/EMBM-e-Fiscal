@@ -166,6 +166,7 @@ public static partial class TenantEndpoints
 
     private static async Task<IResult> SetContext(Guid subscriberId, ContextRequest input, HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
+        await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
         if (await TenantAccess.CompanyAsync(db, http, subscriberId, input.CompanyId, Permissions.CompanyView, ct, existingRecords: true) is null ||
             (input.BranchId is Guid branch && !await BranchQuery(db, subscriberId, input.CompanyId).AnyAsync(x => x.Id == branch, ct)))
             return TenantAccess.Missing();
@@ -174,6 +175,7 @@ public static partial class TenantEndpoints
         session.ActiveCompanyId = input.CompanyId;
         session.ActiveBranchId = input.BranchId;
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return Results.NoContent();
     }
 

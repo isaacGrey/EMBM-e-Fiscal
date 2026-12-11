@@ -58,6 +58,7 @@ public sealed class CompanyMembership
     public Guid SubscriberId { get; set; }
     public Guid CompanyId { get; set; }
     public Guid UserId { get; set; }
+    public DateTimeOffset? SuspendedAt { get; set; }
 }
 public sealed class TaxpayerProfile
 {

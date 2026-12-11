@@ -150,7 +150,55 @@ function MemberEditor({ member, roles, companies, path, reload }: TeamProps & { 
   </div>
 }
 
-export function TeamSettings({ path, companies }: TeamProps) {
+type CompanyTeamMember = { userId: string; fullName: string; role: string; suspendedAt: string | null; canChangeAccess: boolean }
+
+function CompanyTeam({ path, name }: { path: string; name: string }) {
+  const team = useQuery({ queryKey: ['company-team', path], queryFn: () => api<{ members: CompanyTeamMember[] }>(path) })
+  const [changing, setChanging] = useState<CompanyTeamMember>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [status, setStatus] = useState('')
+
+  async function update(member: CompanyTeamMember) {
+    setBusy(true)
+    setError('')
+    setStatus('')
+    try {
+      await api(path + '/members/' + member.userId + '/status', 'PUT', { suspended: !member.suspendedAt })
+      await team.refetch()
+      setStatus(member.suspendedAt ? 'Company access restored.' : 'Company access suspended.')
+      setChanging(undefined)
+    } catch (failure) { setError(errorMessage(failure)) }
+    finally { setBusy(false) }
+  }
+
+  return <Card className="workspace-card"><h2>Company access</h2><p>{name}</p>
+    {team.isPending ? <LoadingState /> : team.isError ? <ErrorState>{errorMessage(team.error)}</ErrorState> :
+      team.data.members.length ? <Table className="workspace-table" aria-label="Company access">
+        <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Access</th><th scope="col">Action</th></tr></thead>
+        <tbody>{team.data.members.map(member => <tr key={member.userId}>
+          <td>{member.fullName}</td><td>{member.role}</td><td>{member.suspendedAt ? 'Suspended' : 'Active'}</td>
+          <td>{member.canChangeAccess && <Button type="button" variant="light" disabled={busy}
+            onClick={() => { setChanging(member); setError(''); setStatus('') }}>
+            {member.suspendedAt ? 'Restore' : 'Suspend'} {member.fullName}
+          </Button>}</td>
+        </tr>)}</tbody>
+      </Table> : <p>No team members are assigned to this company.</p>}
+    {changing && <div className="workspace-stack">
+      <p>{changing.suspendedAt ? 'Restore' : 'Suspend'} access for {changing.fullName} in {name}?</p>
+      <div className="access-actions">
+        <Button type="button" variant="light" disabled={busy} onClick={() => { setChanging(undefined); setError('') }}>Cancel</Button>
+        <Button type="button" disabled={busy} onClick={() => void update(changing)}>
+          {changing.suspendedAt ? 'Restore company access' : 'Suspend company access'}
+        </Button>
+      </div>
+    </div>}
+    {error && <ErrorState>{error}</ErrorState>}
+    {status && <p role="status" className="workspace-success">{status}</p>}
+  </Card>
+}
+
+export function TeamSettings({ path, companies, companyTeam }: TeamProps & { companyTeam?: { path: string; name: string } }) {
   const team = useQuery({ queryKey: ['team', path], queryFn: () => api<TeamData>(path) })
   const [memberId, setMemberId] = useState('')
   if (team.isPending) return <LoadingState />
@@ -158,6 +206,7 @@ export function TeamSettings({ path, companies }: TeamProps) {
   const data = team.data
   const selected = data.members.find(member => member.userId === memberId && member.roleId !== 'owner')
   return <>
+    {companyTeam && <CompanyTeam key={companyTeam.path} {...companyTeam} />}
     <SettingsForm title="Team Members" action="Send invitation" submit={async form => {
       await api(path + '/invitations', 'POST', { email: form.get('email'), roleId: form.get('role'), companyIds: form.getAll('companies') }); await team.refetch()
     }}>

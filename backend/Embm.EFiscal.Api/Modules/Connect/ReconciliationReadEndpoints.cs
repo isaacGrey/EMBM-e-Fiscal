@@ -117,7 +117,7 @@ internal static partial class ClientConnectEndpoints
                             join user in db.Users on member.UserId equals user.Id
                             where member.SubscriberId == subscriber && role.PermissionId == Coverage.Review &&
                                 (member.RoleId == Permissions.Owner || db.CompanyMemberships.Any(m => m.SubscriberId == subscriber &&
-                                    m.CompanyId == company && m.UserId == member.UserId))
+                                    m.CompanyId == company && m.UserId == member.UserId && m.SuspendedAt == null))
                             orderby user.FullName
                             select new { user.Id, user.FullName };
         var reviewers = canAssign ? await reviewerQuery.Take(150).ToArrayAsync(ct) : [];
@@ -185,7 +185,8 @@ internal static partial class ClientConnectEndpoints
             from member in db.SubscriberMemberships
             join role in db.RolePermissions on member.RoleId equals role.RoleId
             where member.SubscriberId == subscriber && member.UserId == reviewer && role.PermissionId == Coverage.Review
-                && (member.RoleId == Permissions.Owner || db.CompanyMemberships.Any(m => m.SubscriberId == subscriber && m.CompanyId == company && m.UserId == reviewer))
+                && (member.RoleId == Permissions.Owner || db.CompanyMemberships.Any(m => m.SubscriberId == subscriber && m.CompanyId == company &&
+                    m.UserId == reviewer && m.SuspendedAt == null))
             select member).AnyAsync(ct))) return TenantAccess.Missing();
         var entry = new ReconciliationReview
         {

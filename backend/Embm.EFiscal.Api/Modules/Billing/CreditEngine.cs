@@ -155,7 +155,7 @@ internal sealed class CreditEngine(EfiscalDbContext db)
             where membership.SubscriberId == subscriber && account.Status == CommercialStatus.Active
                 && membership.UserId == actor && workspace.Id == company && grant.PermissionId == permission
                 && (membership.RoleId == Permissions.Owner || db.CompanyMemberships.Any(x =>
-                    x.SubscriberId == subscriber && x.CompanyId == company && x.UserId == actor))
+                    x.SubscriberId == subscriber && x.CompanyId == company && x.UserId == actor && x.SuspendedAt == null))
             select membership).AnyAsync(ct);
         if (!authorized || document == Guid.Empty || !ApiSupport.Text(operation, 128))
             throw new CommercialConflict("The document action is unavailable.");

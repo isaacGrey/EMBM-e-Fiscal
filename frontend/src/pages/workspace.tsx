@@ -215,7 +215,10 @@ function SubscriberWorkspace({ subscriber, user, active, section, startSetup }: 
       <ul className="grants-grid">{grants.map(grant => <li key={grant}>{grant}</li>)}</ul>
     </Card>
   } else if (section === 'team') {
-    content = grants.includes('Users.Invite') ? <TeamSettings path={base + '/team'} companies={companies.companies} /> : <ErrorState>Team management is unavailable for your role.</ErrorState>
+    const selected = companies.companies.find(company => company.id === active?.companyId)
+    content = grants.includes('Users.Invite') ? <TeamSettings path={base + '/team'} companies={companies.companies}
+      companyTeam={selected ? { path: companyPath + '/team', name: selected.registeredName } : undefined} />
+      : <ErrorState>Team management is unavailable for your role.</ErrorState>
   } else if (!active) {
     content = <Card className="workspace-card"><h2>{companies.companies.length ? 'Choose a company file' : 'Waiting for company setup'}</h2>
       <p>{companies.companies.length ? 'Select a Company File in the sidebar.' : 'Your EMBM eFiscal administrator sets up your company file.'}</p>

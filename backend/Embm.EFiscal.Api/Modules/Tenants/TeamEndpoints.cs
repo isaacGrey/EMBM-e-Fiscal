@@ -11,6 +11,7 @@ namespace Embm.EFiscal.Api.Modules.Tenants;
 public sealed record InviteRequest(string Email, string RoleId, Guid[] CompanyIds);
 public sealed record CompanyAdministratorInvite(string Email);
 public sealed record RoleRequest(string RoleId, Guid[] CompanyIds);
+public sealed record CompanyAccessStatus(bool? Suspended);
 public sealed record InvitationRegistration(string Token, string FullName, string Mobile, string Password, string Confirmation, bool TermsAccepted, bool PrivacyAccepted);
 
 public static class TeamEndpoints
@@ -23,6 +24,11 @@ public static class TeamEndpoints
         team.MapPost("/invitations", Invite).RequireRateLimiting("identity");
         team.MapPut("/members/{userId:guid}", Assign);
         team.MapDelete("/members/{userId:guid}", Remove);
+        var companyTeam = app.MapGroup("/api/workspace/{subscriberId:guid}/companies/{companyId:guid}/team")
+            .RequireAuthorization("customer").WithTags("Company team");
+        companyTeam.AddEndpointFilter(ApiSupport.Protect);
+        companyTeam.MapGet("/", CompanyTeam);
+        companyTeam.MapPut("/members/{userId:guid}/status", SetCompanyAccessStatus);
         var links = app.MapGroup("/api/invitations").WithTags("Team");
         links.AddEndpointFilter(ApiSupport.Protect);
         links.MapPost("/accept", (TokenRequest input, HttpContext http, EfiscalDbContext db, IPasswordHasher<User> hasher, CancellationToken ct) =>
@@ -50,6 +56,70 @@ public static class TeamEndpoints
             roles = Permissions.Roles.Where(role => Permissions.CanAssign(access.Role, role.Id))
                 .Select(role => new { role.Id, role.Name, permissions = role.Grants }) });
     }
+
+    private static async Task<IResult> CompanyTeam(Guid subscriberId, Guid companyId, HttpContext http, EfiscalDbContext db, CancellationToken ct)
+    {
+        var access = await TenantAccess.ResolveAsync(db, http, subscriberId, Permissions.UsersInvite, ct);
+        if (access is null || !await TenantAccess.Companies(db, subscriberId, http.UserId(), access).AnyAsync(x => x.Id == companyId, ct))
+            return TenantAccess.Missing();
+        http.Response.Headers.CacheControl = "private, no-store";
+        var members = await (
+            from assignment in db.CompanyMemberships
+            join member in db.SubscriberMemberships on new { assignment.SubscriberId, assignment.UserId } equals new { member.SubscriberId, member.UserId }
+            join user in db.Users on member.UserId equals user.Id
+            join role in db.Roles on member.RoleId equals role.Id
+            where assignment.SubscriberId == subscriberId && assignment.CompanyId == companyId
+            orderby user.FullName, user.Id
+            select new { user.Id, user.FullName, member.RoleId, role.Name, assignment.SuspendedAt }).AsNoTracking().ToListAsync(ct);
+        return Results.Ok(new { members = members.Select(member => new
+        {
+            userId = member.Id, member.FullName, role = member.Name, member.SuspendedAt,
+            canChangeAccess = member.Id != http.UserId() && Permissions.CanAssign(access.Role, member.RoleId)
+        }) });
+    }
+
+    private static async Task<IResult> SetCompanyAccessStatus(Guid subscriberId, Guid companyId, Guid userId, CompanyAccessStatus input,
+        HttpContext http, EfiscalDbContext db, CancellationToken ct)
+    {
+        if (input.Suspended is not bool suspended) return ApiSupport.Invalid("suspended", "Specify whether to suspend company access.");
+        var actor = http.UserId();
+        await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
+        var access = await TenantAccess.ResolveAsync(db, http, subscriberId, Permissions.UsersInvite, ct);
+        if (access is null || actor == userId || !await TenantAccess.Companies(db, subscriberId, actor, access).AnyAsync(x => x.Id == companyId, ct))
+            return TenantAccess.Missing();
+        var assignment = await db.CompanyMemberships.FindAsync([subscriberId, companyId, userId], ct);
+        var member = await db.SubscriberMemberships.FindAsync([subscriberId, userId], ct);
+        if (assignment is null || member is null || !Permissions.CanAssign(access.Role, member.RoleId)) return TenantAccess.Missing();
+        if (suspended == assignment.SuspendedAt.HasValue) return Results.NoContent();
+        if (suspended && member.RoleId == Permissions.Administrator &&
+            await LosesLastAdministrator(db, subscriberId, userId, [companyId], ct))
+            return LastAdministrator();
+
+        assignment.SuspendedAt = suspended ? DateTimeOffset.UtcNow : null;
+        if (suspended)
+            await db.Sessions.Where(x => x.UserId == userId && x.ActiveSubscriberId == subscriberId && x.ActiveCompanyId == companyId)
+                .ExecuteUpdateAsync(sessions => sessions.SetProperty(x => x.ActiveCompanyId, (Guid?)null)
+                    .SetProperty(x => x.ActiveBranchId, (Guid?)null).SetProperty(x => x.ActiveSubscriberId, (Guid?)null), ct);
+        db.Audit(suspended ? "CompanyAccessSuspended" : "CompanyAccessRestored", actor, subscriberId, userId, companyId);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static Task<bool> LosesLastAdministrator(EfiscalDbContext db, Guid subscriberId, Guid userId, Guid[] companyIds, CancellationToken ct)
+    {
+        var administrators =
+            from assignment in db.CompanyMemberships
+            join member in db.SubscriberMemberships on new { assignment.SubscriberId, assignment.UserId } equals new { member.SubscriberId, member.UserId }
+            join user in db.Users on member.UserId equals user.Id
+            where assignment.SubscriberId == subscriberId && assignment.SuspendedAt == null &&
+                member.RoleId == Permissions.Administrator && user.Status == IdentityStatus.Verified
+            select assignment;
+        return administrators.AnyAsync(x => x.UserId == userId && companyIds.Contains(x.CompanyId) &&
+            !administrators.Any(other => other.CompanyId == x.CompanyId && other.UserId != userId), ct);
+    }
+
+    private static IResult LastAdministrator() => ApiSupport.Problem(409, "Assign another active Company Administrator before removing this access.");
 
     private static async Task<IResult> Invite(Guid subscriberId, InviteRequest input, HttpContext http, EfiscalDbContext db, IIdentityEmail delivery, CancellationToken ct)
     {
@@ -161,7 +231,8 @@ public static class TeamEndpoints
         if (!vendorInvitation && (actorRole is null || !Permissions.CanAssign(actorRole, invite.RoleId) ||
             !await db.RolePermissions.AnyAsync(x => x.RoleId == actorRole && x.PermissionId == Permissions.UsersInvite, ct))) return InvalidLink();
         if (companies.Length == 0 || (!vendorInvitation && actorRole != Permissions.Owner &&
-            await db.CompanyMemberships.CountAsync(x => x.SubscriberId == subscriberId && x.UserId == invite.InvitedById && companies.Contains(x.CompanyId), ct) != companies.Length))
+            await db.CompanyMemberships.CountAsync(x => x.SubscriberId == subscriberId && x.UserId == invite.InvitedById &&
+                x.SuspendedAt == null && companies.Contains(x.CompanyId), ct) != companies.Length))
             return InvalidLink();
         if (await db.SubscriberMemberships.CountAsync(x => x.SubscriberId == subscriberId, ct) >= subscriber.UserLimit)
             return ApiSupport.Problem(409, "Subscriber user allowance reached");
@@ -204,7 +275,7 @@ public static class TeamEndpoints
     }
 
     // Authorization and the subscriber lock must be acquired before calling this method.
-    internal static async Task<IResult> AssignLocked(Guid subscriberId, Guid userId, RoleRequest input, Guid actor,
+    private static async Task<IResult> AssignLocked(Guid subscriberId, Guid userId, RoleRequest input, Guid actor,
         string auditAction, EfiscalDbContext db, CancellationToken ct)
     {
         if (!Permissions.CanAssign(Permissions.Owner, input.RoleId)) return ApiSupport.Problem(403, "This role cannot be assigned");
@@ -215,9 +286,16 @@ public static class TeamEndpoints
         if (membership.RoleId == Permissions.Owner) return ApiSupport.Problem(409, "Owner changes require a secure transfer");
         if (await db.Companies.CountAsync(x => x.SubscriberId == subscriberId && companies.Contains(x.Id), ct) != companies.Length)
             return TenantAccess.Missing();
-        await db.CompanyMemberships.Where(x => x.SubscriberId == subscriberId && x.UserId == userId).ExecuteDeleteAsync(ct);
+        var assignments = await db.CompanyMemberships.Where(x => x.SubscriberId == subscriberId && x.UserId == userId).ToListAsync(ct);
+        var removed = assignments.Where(x => !companies.Contains(x.CompanyId)).ToArray();
+        var losingAdministrator = input.RoleId == Permissions.Administrator ? removed : assignments.ToArray();
+        if (membership.RoleId == Permissions.Administrator && losingAdministrator.Length > 0 &&
+            await LosesLastAdministrator(db, subscriberId, userId, losingAdministrator.Select(x => x.CompanyId).ToArray(), ct))
+            return LastAdministrator();
+        db.CompanyMemberships.RemoveRange(removed);
         membership.RoleId = input.RoleId;
-        db.CompanyMemberships.AddRange(companies.Select(company => new CompanyMembership { SubscriberId = subscriberId, CompanyId = company, UserId = userId }));
+        db.CompanyMemberships.AddRange(companies.Except(assignments.Select(x => x.CompanyId))
+            .Select(company => new CompanyMembership { SubscriberId = subscriberId, CompanyId = company, UserId = userId }));
         db.Audit(auditAction, actor, subscriberId, userId);
         await db.SaveChangesAsync(ct);
         await db.Database.CurrentTransaction!.CommitAsync(ct);
@@ -232,6 +310,12 @@ public static class TeamEndpoints
         var membership = await db.SubscriberMemberships.FindAsync([subscriberId, userId], ct);
         if (membership is null) return TenantAccess.Missing();
         if (membership.RoleId == Permissions.Owner) return ApiSupport.Problem(409, "Owner changes require a secure transfer");
+        if (membership.RoleId == Permissions.Administrator)
+        {
+            var companies = await db.CompanyMemberships.Where(x => x.SubscriberId == subscriberId && x.UserId == userId && x.SuspendedAt == null)
+                .Select(x => x.CompanyId).ToArrayAsync(ct);
+            if (companies.Length > 0 && await LosesLastAdministrator(db, subscriberId, userId, companies, ct)) return LastAdministrator();
+        }
         db.Remove(membership);
         db.Audit("MembershipRemoved", http.UserId(), subscriberId, userId);
         await db.SaveChangesAsync(ct);
