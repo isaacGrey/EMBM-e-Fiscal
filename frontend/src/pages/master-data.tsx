@@ -40,7 +40,7 @@ export function MasterData({ base, section }: { base: string; section: string })
     {withholding ? <section className="master-panel"><h2>Withholding Tax</h2>
       <p>Use these references to review transactions where withholding may apply.</p>
       {withholdingChoices.length > 0 ? <ul>{withholdingChoices.map(choice => <li key={choice.id}>
-        <strong>{choice.label}</strong> {choice.note} {choice.source && <a className="text-link" href={choice.source}
+        <strong>{choice.label}{choice.rate != null ? ' · ' + choice.rate + '%' : ''}</strong> {choice.note} {choice.source && <a className="text-link" href={choice.source}
           target="_blank" rel="noreferrer">Official source</a>}
       </li>)}</ul> : <p>There are no published withholding references.</p>}
       <p>Confirm the payer, payment type and applicable rate. Special categories have their own rates.</p>
@@ -71,7 +71,7 @@ function Records({ base, menu, definition }: { base: string; menu: MasterMenu; d
     queryFn: () => api<MasterPage>(path + '?' + params), retry: false })
   const detail = useQuery({ queryKey: [...masterQueryKey(base), 'record', selected],
     queryFn: () => api<MasterDetail>(path + '/' + selected), enabled: !!selected && (mode === 'view' || mode === 'edit'), retry: false })
-  const bulk = definition.key === 'customers' || definition.key === 'items'
+  const bulk = ['customers', 'items', 'accounts'].includes(definition.key)
   const filterField = definition.fields.find(field => field.type === 'choice')
   function open(next: typeof mode, id = '') { setNotice(''); select(id); setMode(next) }
   function order(key: SortKey) { setSort(prior => ({ key, descending: prior.key === key && !prior.descending })); setPage(1) }

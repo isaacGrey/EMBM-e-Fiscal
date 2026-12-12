@@ -26,9 +26,11 @@ JSON requests and responses use camelCase. Mutations require a token from `GET /
 | GET /api/workspace/{subscriberId}/rdos | List active reference offices for an authorized subscriber. |
 | GET /api/workspace/{subscriberId}/companies | List authorized companies and permissions. Clients can select assigned files. |
 | POST /api/vendor/onboarding/lookup | With the vendor onboarding grant, find active subscribers by exact verified owner email and load their company summaries and RDO options. |
-| POST /api/vendor/onboarding/{subscriberId}/companies | With the vendor onboarding grant, create the company, taxpayer, RDO and first branch in one transaction. Check subscription eligibility and company allowance under the subscriber lock. Return the company ID, code, registered name and branch ID. The vendor invitation form selects the returned company. |
-| POST /api/vendor/onboarding/{subscriberId}/companies/{companyId}/invitations | With the vendor onboarding grant, reserve a user seat and invite a Company Administrator for that company. The standard invitation acceptance flow rechecks the grant and company scope. Development accepts synthetic `.test` recipients only. |
-| GET /api/vendor/onboarding/{subscriberId}/companies/{companyId}/invitations | With the vendor onboarding grant, list the latest 25 vendor-issued Company Administrator invitations for the exact subscriber and company. Returns recipient, expiry, and Pending, Accepted or Expired status. |
+| POST /api/vendor/onboarding/{subscriberId}/companies | Create the company, taxpayer, RDO, first branch, optional PNG logo and initial document series under the subscriber lock. Supply all three document types when configuring numbering. Return the company ID, code, registered name and branch ID for the invitation and regulator assignment screens. |
+| POST /api/vendor/onboarding/{subscriberId}/companies/{companyId}/invitations | Reserve a seat and invite a Company Administrator or Client Operator for that company. Acceptance rechecks the vendor grant and company scope. Development accepts synthetic `.test` recipients only. |
+| GET /api/vendor/onboarding/{subscriberId}/companies/{companyId}/invitations | List the latest 25 vendor-issued invitations for the exact subscriber and company, including recipient, role, expiry and status. |
+| GET /api/vendor/onboarding/{subscriberId}/companies/{companyId}/operators | Search verified Client Operators on the selected subscriber and see assignment status for the exact company. |
+| PUT /api/vendor/onboarding/{subscriberId}/companies/{companyId}/operators/{operatorId} | Set `suspended` to false to grant company access or true to suspend it. The server checks the recipient's subscriber role and company scope under the subscriber lock. |
 | GET or PUT …/companies/{companyId} | Read scoped details or save authorized company information. |
 | PUT …/companies/{companyId}/branding | Set or clear the company PNG logo, up to 64 KiB. Newly committed documents pin the effective logo. |
 | PUT …/companies/{companyId}/taxpayer | Save taxpayer configuration and preserve prior effective-dated RDO assignments. |
@@ -113,13 +115,13 @@ Calculation results distinguish a Credit Memo reversal direction from its amount
 
 ## Platform fiscal defaults
 
-Vendor sessions with `FiscalDefaults.Manage` can call `GET /api/vendor/fiscal-defaults` for the catalog and current revision. `PUT` to the same route expects `expectedRevision`, the selected `choiceIds`, and `invoicePaper` set to `A4` or `Letter`. Publish appends an audited version and returns 409 when another publish supersedes the loaded revision. `POST /api/vendor/fiscal-defaults/invoice-preview` takes `paper` and renders a fictional invoice. Writes and previews require the existing CSRF header.
+Vendor sessions with `FiscalDefaults.Manage` can call `GET /api/vendor/fiscal-defaults` for the catalog and current revision. `PUT` expects `expectedRevision`, selected `choiceIds`, and `invoicePaper`, with optional `invoiceStyle` and `customChoices`. Publishing appends an audited version and returns 409 for stale revisions. `POST /api/vendor/fiscal-defaults/invoice-preview` takes `paper` and optional `style` and renders fictional invoice data. Writes and previews require the CSRF header.
 
 The Development bootstrap grants this permission to new synthetic vendor administrators. For an existing local synthetic vendor, operators can run the API with `--grant-local-fiscal-defaults-admin <development-email>` against the designated loopback database.
 
 The published fiscal choices control suggestions and references in company master data. Supported presets populate a new form for company review. Client writes still require company permissions and existing financial rule validation. Withholding choices are references, and company withholding components may be configured for calculation preview. Platform publishing uses no document credits and writes only platform configuration.
 
-New Sales Invoices pin the shared layout version at commitment. The platform invoice version advances on a paper-format change. Company previews and issued invoices use the same fixed layout and paper setting. Historical files are preserved.
+New Sales Invoices pin the shared layout version at commitment. The template version advances when paper size or appearance changes. The chart of accounts is a company-scoped master list with CSV/XLSX import. Sales lines can select an active account from that list. The client wallet directory supports lookup by subscriber or company name and uses the existing permission-gated, idempotent credit adjustment API.
 
 
 ## Company document API

@@ -21,6 +21,7 @@ internal static class VendorBillingEndpoints
         var vendor = app.MapGroup("/api/vendor/billing").RequireAuthorization("vendor").AddEndpointFilter(ApiSupport.Protect);
         vendor.MapGet("/catalog", Catalog);
         vendor.MapGet("/monitor", Monitor);
+        vendor.MapGet("/wallets", Wallets).AddEndpointFilter(RequireManagement);
         vendor.MapPost("/plans", Plan).AddEndpointFilter(RequireManagement);
         vendor.MapPost("/packages", Package).AddEndpointFilter(RequireManagement);
         vendor.MapPost("/wallets/{subscriber:guid}/adjustments", Adjust).AddEndpointFilter(RequireManagement);
@@ -118,11 +119,37 @@ internal static class VendorBillingEndpoints
                 x.Payment.ProviderPaymentId, status = CheckoutService.DisplayStatus(x, now).ToString() }) });
     }
 
-    private static async Task<IResult> Adjust(Guid subscriber, WalletAdjustment input, HttpContext http, CreditEngine engine, CancellationToken ct)
+    private static async Task<IResult> Adjust(Guid subscriber, WalletAdjustment input, HttpContext http, CreditEngine engine,
+        EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
     {
+        if (!await db.Subscribers.AnyAsync(x => x.Id == subscriber && x.DevelopmentFixture == env.IsDevelopment(), ct))
+            return Results.NotFound();
         try { await engine.Adjust(subscriber, http.UserId(), input.Quantity, input.Reference, input.Reason, DateTimeOffset.UtcNow, ct); }
         catch (CommercialConflict error) { return ApiSupport.Problem(409, error.Message); }
         return Results.NoContent();
+    }
+
+    private static async Task<IResult> Wallets(string? q, int? page, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
+    {
+        if (!ApiSupport.Optional(q, 120)) return ApiSupport.Invalid("q", "Use a shorter subscriber or company name.");
+        var search = (q ?? "").Trim().ToUpperInvariant();
+        var number = Math.Clamp(page ?? 1, 1, 100_000);
+        var development = env.IsDevelopment();
+        var now = DateTimeOffset.UtcNow;
+        var rows = await (from wallet in db.CreditWallets.AsNoTracking()
+                          join subscriber in db.Subscribers on wallet.SubscriberId equals subscriber.Id
+                          where subscriber.DevelopmentFixture == development && (search == "" || subscriber.Name.ToUpper().Contains(search) ||
+                              db.Companies.Any(x => x.SubscriberId == subscriber.Id &&
+                                  (x.RegisteredName.ToUpper().Contains(search) || x.Code.Contains(search))))
+                          orderby subscriber.Name, subscriber.Id
+                          select new
+                          {
+                              SubscriberId = subscriber.Id, subscriber.Name,
+                              available = db.CreditLots.Where(x => x.WalletId == wallet.Id && x.EffectiveAt <= now &&
+                                  (x.ExpiresAt == null || x.ExpiresAt > now)).Sum(x => (long)(x.Remaining - x.Reserved)),
+                              used = db.CreditLedgerEntries.Where(x => x.WalletId == wallet.Id && x.EventType == "Consumption").Sum(x => (long)x.Quantity)
+                          }).Skip((number - 1) * 25).Take(26).ToArrayAsync(ct);
+        return Results.Ok(new { items = rows.Take(25), hasMore = rows.Length > 25 });
     }
 
     private static bool ValidCode(string? code) => code is { Length: >= 2 and <= 40 } && code[0] != '-' && code[^1] != '-'

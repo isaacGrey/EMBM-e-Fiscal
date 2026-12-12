@@ -27,7 +27,7 @@ export function VendorOverview({ section, canOnboard, canConnect, canAssignBir }
   const displayed = section === 'credits' ? metrics.slice(-2) : metrics
   const operations = [
     { path: 'companies', label: 'Onboard a client company', icon: Building2, allowed: canOnboard },
-    { path: 'client-users', label: 'Invite a client administrator', icon: Users, allowed: canOnboard },
+    { path: 'client-users', label: 'Manage client user access', icon: Users, allowed: canOnboard },
     { path: 'subscriptions', label: 'Monitor subscriptions and payments', icon: CreditCard, allowed: true },
     { path: 'connectors', label: 'Manage API integrations', icon: Plug, allowed: canConnect },
     { path: 'bir-access', label: 'Assign company BIR access', icon: ShieldCheck, allowed: canAssignBir },
@@ -54,14 +54,14 @@ export function VendorOverview({ section, canOnboard, canConnect, canAssignBir }
   </section>
 }
 
-export function VendorDirectory({ type, canAssignBir }: { type: Directory; canAssignBir?: boolean }) {
+export function VendorDirectory({ type, canAssignBir, canOnboard }: { type: Directory; canAssignBir?: boolean; canOnboard?: boolean }) {
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
   const results = useQuery({ queryKey: ['vendor-monitoring', type, q, page], queryFn: () =>
     api<Page<Row>>('/vendor/monitoring/' + type + '?' + new URLSearchParams({ q, page: String(page) })), retry: false })
   const headers = type === 'security' ? ['Event', 'Time'] : type === 'companies'
     ? ['Code', 'Company', 'Subscriber', 'Status', 'Access'] : ['Subscriber', 'Plan', 'Status']
-  return <Card className="workspace-card">
+  return <Card className={type === 'companies' ? 'workspace-card vendor-company-register' : 'workspace-card'}>
     <h2>{registerTitles[type]}</h2>
     <form className="connect-actions vendor-register-toolbar" onSubmit={event => { event.preventDefault(); setPage(1); setQ(String(new FormData(event.currentTarget).get('q') ?? '').trim()) }}>
       <Field id="vendor-directory-search" label={'Search ' + labels[type]}><Input id="vendor-directory-search" name="q" type="search" maxLength={120} /></Field>
@@ -73,9 +73,15 @@ export function VendorDirectory({ type, canAssignBir }: { type: Directory; canAs
           <tbody>{results.data.items.map(item => <tr key={item.id}>{type === 'security' ? <>
             <td>{item.action}</td><td>{item.at && dateTime(item.at)}</td>
           </> : type === 'companies' ? <>
-            <td>{item.code}</td><td>{item.name}</td><td>{item.subscriberName}</td><td><Badge>{item.status}</Badge></td>
-            <td>{item.developmentFixture && canAssignBir ? <Link className="text-link"
-              to={'/portal/vendor/bir-access?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>BIR Access</Link> : '—'}</td>
+            <td>{item.code}</td><td>{item.name}<small className="vendor-company-register-meta">
+              {item.subscriberName} · {item.status}
+            </small></td><td>{item.subscriberName}</td><td><Badge>{item.status}</Badge></td>
+            <td><div className="access-actions">
+              {canOnboard && <Link className="text-link"
+                to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>Client users</Link>}
+              {item.developmentFixture && canAssignBir && <Link className="text-link"
+                to={'/portal/vendor/bir-access?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>BIR Access</Link>}
+            </div></td>
           </> : <><td>{item.name}</td><td>{item.planId}</td><td><Badge tone={item.status === 'Active' ? 'success' : 'neutral'}>{item.status}</Badge></td></>}</tr>)}</tbody>
         </ScrollTable>
       </>}

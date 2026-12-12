@@ -23,13 +23,26 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
   const custom = menu.customFields.filter(field => asList(field.data.recordTypes).includes(definition.key))
   const path = base + '/' + definition.key
   const change = (key: string, value: MasterValue) => setValues(prior => ({ ...prior, [key]: value }))
-  const vatChoices = menu.fiscalChoices.filter(choice => choice.group === 'VAT')
+  const vatChoices = menu.fiscalChoices.filter(choice => choice.group === 'VAT' || choice.group === 'WHT' && choice.rate != null)
   const discountChoices = menu.fiscalChoices.filter(choice => choice.group === 'Discount')
   const discountReferences = menu.regulatoryReferences.filter(rule => discountChoices.some(choice => choice.id === rule.id))
   const presets = discountReferences.filter(rule => rule.verificationStatus === 'VerifiedScope' && rule.discountCategory)
   const commercial = discountChoices.find(choice => choice.id === 'commercial-5')
 
   function loadTaxPreset() {
+    const customChoice = vatChoices.find(choice => choice.id === taxPreset && choice.rate != null)
+    if (customChoice?.classification && customChoice.treatment) {
+      const withholding = customChoice.group === 'WHT'
+      setCode(customChoice.id.toUpperCase())
+      setName(customChoice.label)
+      setActive(false)
+      setValues({ effectiveFrom: manilaDate(), classification: withholding ? 'Other' : customChoice.classification,
+        treatment: withholding ? 'Exclusive' : customChoice.treatment, rounding: 'HalfAway', companyAuthorized: false,
+        description: customChoice.note ?? '',
+        components: withholding ? [{ kind: customChoice.classification, basis: customChoice.treatment, rate: String(customChoice.rate) }]
+          : customChoice.classification === 'VATable' ? [{ kind: 'VAT', basis: 'NetSales', rate: String(customChoice.rate) }] : [] })
+      return
+    }
     const nonVat = taxPreset === 'non-vat'
     setCode(nonVat ? 'PH-NONVAT' : 'PH-VAT12-' + taxPreset.toUpperCase())
     setName(nonVat ? 'Non-VAT seller' : 'Domestic VAT 12% · ' + taxPreset)
@@ -43,6 +56,16 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
   }
 
   function loadDiscountPreset() {
+    const customChoice = discountChoices.find(choice => choice.id === discountPreset && choice.rate != null)
+    if (customChoice?.classification && customChoice.treatment) {
+      setCode(customChoice.id.toUpperCase())
+      setName(customChoice.label)
+      setActive(false)
+      setValues({ effectiveFrom: manilaDate(), category: customChoice.classification, method: 'Percentage',
+        amount: String(customChoice.rate), scope: customChoice.treatment, priority: '10', combination: 'Exclusive',
+        taxTreatment: 'ReduceBase', companyAuthorized: false, evidence: customChoice.note ?? '' })
+      return
+    }
     if (discountPreset === commercial?.id) {
       setCode('COMMERCIAL-5')
       setName('5% commercial line discount')
@@ -100,7 +123,7 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
           <Field id="master-tax-preset" label="VAT preset">
             <Select id="master-tax-preset" value={taxPreset} onChange={event => setTaxPreset(event.target.value)}>
               <option value="">Select a preset</option>
-              {vatChoices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+              {vatChoices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}{choice.rate != null ? ' · ' + choice.rate + '%' : ''}</option>)}
             </Select>
           </Field>
           <Button type="button" variant="light" disabled={!taxPreset} onClick={loadTaxPreset}>Load VAT preset</Button>
@@ -108,11 +131,13 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
         {definition.key === 'discount-groups' && !initial && discountChoices.length > 0 && <div className="master-wide master-record-section">
           <h3>Philippine discount presets</h3>
           <p>Load a preset into your new company record. For statutory discounts, choose eligible items and verify eligibility before use.</p>
-          {(presets.length > 0 || commercial) && <><Field id="master-discount-preset" label="Discount preset">
+          {(presets.length > 0 || commercial || discountChoices.some(choice => choice.rate != null)) && <><Field id="master-discount-preset" label="Discount preset">
             <Select id="master-discount-preset" value={discountPreset} onChange={event => setDiscountPreset(event.target.value)}>
               <option value="">Select a preset</option>
               {presets.map(rule => <option key={rule.id} value={rule.id}>{rule.label} · {rule.discountRate}%</option>)}
               {commercial && <option value={commercial.id}>{commercial.label}</option>}
+              {discountChoices.filter(choice => choice.rate != null).map(choice =>
+                <option key={choice.id} value={choice.id}>{choice.label} · {choice.rate}%</option>)}
             </Select>
           </Field>
           <Button type="button" variant="light" disabled={!discountPreset} onClick={loadDiscountPreset}>Load preset</Button></>}
@@ -179,6 +204,7 @@ function configurationHeading(kind: string) {
 }
 
 export function singular(label: string) {
+  if (label === 'Chart of Accounts') return 'Account'
   if (label === 'Units of Measure') return 'Unit of Measure'
   return label === 'Items and Services' ? 'Item or Service' : label.endsWith('ies') ? label.slice(0, -3) + 'y' : label.replace(/s$/, '')
 }

@@ -53,8 +53,21 @@
 .vendor-fiscal-choice label input { flex: none; accent-color: var(--action); }
 .vendor-fiscal-choice p, .vendor-fiscal-choice a { margin: 4px 0 0 23px; }
 .vendor-fiscal-choice a { display: block; }
+.onboarding-logo { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.onboarding-logo img { width: 100px; height: 72px; object-fit: contain; }
+.onboarding-numbering { border: 1px solid var(--color-line); border-radius: 8px; padding: 12px; min-width: 0; }
+.onboarding-numbering legend { padding-inline: 5px; font-weight: 650; }
+.vendor-company-register-meta { display: none; }
 
 @media (max-width: 760px) {
+  .vendor-company-register .connect-table { --connect-table-min-width: 0; }
+  .vendor-company-register .connect-table table { table-layout: fixed; }
+  .vendor-company-register .connect-table th, .vendor-company-register .connect-table td { padding: 8px 5px; font-size: 13px; }
+  .vendor-company-register th:first-child { width: 18%; }
+  .vendor-company-register th:last-child { width: 24%; }
+  .vendor-company-register :is(th, td):nth-child(3), .vendor-company-register :is(th, td):nth-child(4) { display: none; }
+  .vendor-company-register-meta { display: block; margin-top: 4px; color: var(--color-secondary); }
+  .vendor-company-register .access-actions { align-items: flex-start; flex-direction: column; gap: 6px; }
   .vendor-fiscal-publish { grid-template-columns: minmax(0, 1fr); }
   .vendor-console-body { grid-template-columns: minmax(0, 1fr); }
   .vendor-console-nav { display: flex; gap: 10px; padding: 8px 12px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--color-line); }

@@ -49,21 +49,27 @@ public sealed partial class IdentityTenantTests
         var before = await Commit();
         try
         {
+            var style = new InvoiceTemplateStyle("serif", 11, "#215880", 15, "Synthetic footer");
+            var classification = new FiscalChoice("custom-promo", "Discount", "Test company promotion",
+                Rate: 3.5m, Classification: "Commercial", Treatment: "Line");
             await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = new[] { "invented" }, invoicePaper = paper },
                 HttpMethod.Put), HttpStatusCode.BadRequest);
-            await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = changedChoices, invoicePaper = paper },
+            await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = changedChoices.Append(classification.Id), invoicePaper = paper,
+                invoiceStyle = style, customChoices = new[] { classification } },
                 HttpMethod.Put), HttpStatusCode.OK);
             await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = initialChoices, invoicePaper = priorPaper },
                 HttpMethod.Put), HttpStatusCode.Conflict);
             var choices = (await Json(owner, master)).GetProperty("fiscalChoices").EnumerateArray().Select(x => x.GetProperty("id").GetString()).ToArray();
-            Assert.Equal(changedChoices, choices);
-            Assert.Equal(paper, (await Json(owner, config)).GetProperty("defaultContent").GetProperty("pageSize").GetString());
+            Assert.Equal(changedChoices.Append(classification.Id), choices);
+            var defaultContent = (await Json(owner, config)).GetProperty("defaultContent");
+            Assert.Equal(paper, defaultContent.GetProperty("pageSize").GetString());
+            Assert.Equal(style.Footer, defaultContent.GetProperty("footer").GetString());
             await Expect(Mutate(owner, config, new { }), HttpStatusCode.Forbidden);
             var after = await Commit();
             Assert.Equal(before.Version + 1, after.Version);
             Assert.Equal(before.Pdf, await owner.GetByteArrayAsync(before.Path + "/pdf"));
             using var issued = PdfReader.Open(new MemoryStream(after.Pdf));
-            using var previewResponse = await Mutate(vendor, path + "/invoice-preview", new { paper });
+            using var previewResponse = await Mutate(vendor, path + "/invoice-preview", new { paper, style });
             Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
             using var sample = PdfReader.Open(new MemoryStream(await previewResponse.Content.ReadAsByteArrayAsync()));
             Assert.Equal(paper == "A4" ? 595 : 612, (int)Math.Round(issued.Pages[0].Width.Point));

@@ -62,7 +62,40 @@ export function VendorBilling({ monitoring = false, canManage = false }: { monit
     {!monitoring && canManage && monitor.data && <WalletAdjustmentForm subscribers={monitor.data.subscriptions} />}
   </section>
 }
-function WalletAdjustmentForm({ subscribers }: { subscribers: Monitor['subscriptions'] }) {
+type WalletSubscriber = { subscriberId: string; name: string; available: number; used: number }
+
+export function VendorCreditManagement() {
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [selected, setSelected] = useState('')
+  const query = useQuery({ queryKey: ['vendor-commercial', 'wallets', search, page], retry: false,
+    queryFn: () => api<{ items: WalletSubscriber[]; hasMore: boolean }>('/vendor/billing/wallets?' +
+      new URLSearchParams({ q: search, page: String(page) })) })
+  const wallet = query.data?.items.find(item => item.subscriberId === selected)
+  return <>
+    <Card className="workspace-card billing-card"><h2>Client credits</h2>
+      <p>Each subscriber's wallet funds its company files. Add credits to the selected client wallet.</p>
+      <form className="connect-actions" onSubmit={event => {
+        event.preventDefault(); setPage(1); setSelected(''); setSearch(String(new FormData(event.currentTarget).get('q')).trim())
+      }}><Field id="credit-wallet-search" label="Search by subscriber or company"><Input id="credit-wallet-search" name="q" type="search" maxLength={120} /></Field>
+        <Button type="submit">Search</Button></form>
+      {query.isPending ? <LoadingState /> : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState> :
+        query.data.items.length ? <div className="billing-table" role="region" aria-label="Client credit wallets" tabIndex={0}><Table>
+          <thead><tr><th scope="col">Subscriber</th><th scope="col">Available</th><th scope="col">Used</th><th scope="col">Action</th></tr></thead>
+          <tbody>{query.data.items.map(item => <tr key={item.subscriberId}><td>{item.name}</td>
+            <td>{item.available.toLocaleString('en-PH')}</td><td>{Math.abs(item.used).toLocaleString('en-PH')}</td>
+            <td><Button type="button" variant="light" onClick={() => setSelected(item.subscriberId)}>Add credits</Button></td></tr>)}</tbody>
+        </Table></div> : <p>No matching client wallets.</p>}
+      {query.data && (page > 1 || query.data.hasMore) && <div className="access-actions">
+        <Button variant="light" disabled={page === 1} onClick={() => { setPage(page - 1); setSelected('') }}>Previous page</Button>
+        <Button variant="light" disabled={!query.data.hasMore} onClick={() => { setPage(page + 1); setSelected('') }}>Next page</Button>
+      </div>}
+    </Card>
+    {wallet && <WalletAdjustmentForm key={wallet.subscriberId} subscribers={[wallet]} initial={wallet.subscriberId} />}
+  </>
+}
+
+function WalletAdjustmentForm({ subscribers, initial = '' }: { subscribers: { subscriberId: string; name: string }[]; initial?: string }) {
   const client = useQueryClient()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -77,13 +110,15 @@ function WalletAdjustmentForm({ subscribers }: { subscribers: Monitor['subscript
         { quantity: num(form, 'quantity'), reference: form.get('reference'), reason: form.get('reason') })
       element.reset()
       await client.invalidateQueries({ queryKey: ['vendor-commercial', 'monitor'] })
+      await client.invalidateQueries({ queryKey: ['vendor-commercial', 'wallets'] })
+      await client.invalidateQueries({ queryKey: ['vendor-monitoring', 'overview'] })
       setComplete(true)
     } catch (failure) { setError(errorMessage(failure)) }
     finally { setPending(false) }
   }
   return <Card className="workspace-card billing-card"><h2>Authorize additional credits</h2>
     <form onSubmit={event => void submit(event)}><fieldset disabled={pending || !subscribers.length} className="billing-fields">
-      <Field id="adjust-subscriber" label="Subscriber"><Select id="adjust-subscriber" name="subscriber" required>
+      <Field id="adjust-subscriber" label="Subscriber"><Select id="adjust-subscriber" name="subscriber" defaultValue={initial} required>
         <option value="">Select a subscriber</option>{subscribers.map(x => <option key={x.subscriberId} value={x.subscriberId}>{x.name} · {x.subscriberId.slice(0, 8)}</option>)}
       </Select></Field>
       <Field id="adjust-quantity" label="Additional credits"><Input id="adjust-quantity" name="quantity" type="number" min="1" max="100000" required /></Field>

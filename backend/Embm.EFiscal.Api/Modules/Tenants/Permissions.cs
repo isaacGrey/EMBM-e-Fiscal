@@ -9,6 +9,7 @@ public static class Permissions
 {
     public const string Owner = "owner";
     public const string Administrator = "company-admin";
+    public const string ClientOperator = "client-operator";
     public const string CompanyView = "Company.View";
     public const string CompanyManage = "Company.Manage";
     public const string BranchView = "Branch.View";
@@ -25,8 +26,8 @@ public static class Permissions
     private static readonly string[] CompanyAdmin = [CompanyManage, BranchManage, UsersInvite, "Integration.Manage", "Mapping.Manage",
         ..RegulatoryAuthorizations.ReaderGrants, RegulatoryAuthorizations.Submit];
 
-    private static readonly string[] MasterRead = [MasterSchema.View, "Customers.View", "Items.View", "TaxGroups.View", "DiscountGroups.View", "PriceLists.View"];
-    private static readonly string[] MasterManage = ["Customers.Manage", "Customers.Import", "Items.Manage", "Items.Import", "PriceLists.Manage", MasterSchema.Export];
+    private static readonly string[] MasterRead = [MasterSchema.View, "Customers.View", "Items.View", "TaxGroups.View", "DiscountGroups.View", "PriceLists.View", "Accounts.View"];
+    private static readonly string[] MasterManage = ["Customers.Manage", "Customers.Import", "Items.Manage", "Items.Import", "PriceLists.Manage", "Accounts.Manage", "Accounts.Import", MasterSchema.Export];
     private static readonly string[] FinancialManage = ["TaxGroups.Manage", "DiscountGroups.Manage", MasterSchema.Configure, MasterSchema.Custom];
 
     public static readonly (string Id, string Name, string[] Grants)[] Roles =
@@ -35,6 +36,7 @@ public static class Permissions
         (Administrator, "Company Administrator", [..Reader, ..FinancialView, ..MasterRead, ..Encoder, ..Reports, ..ReconcileWork, ..ReconcileAdmin, ..CompanyAdmin, ..MasterManage, ..FinancialManage, DocumentEndpoints.ExportPermission, DocumentEndpoints.ResendPermission, MasterSchema.Calculate]),
         ("accountant", "Accountant", [..Reader, ..FinancialView, ..MasterRead, ..Encoder, ..Reports, ..ReconcileWork, ..MasterManage, ..FinancialManage, DocumentEndpoints.ExportPermission, DocumentEndpoints.ResendPermission, MasterSchema.Calculate]),
         ("encoder", "Transaction Encoder", [..Reader, ..FinancialView, ..MasterRead, ..Encoder, MasterSchema.Calculate]),
+        (ClientOperator, "Client Operator", [..Reader, ..FinancialView, ..MasterRead, ..Encoder, MasterSchema.Calculate, "Customers.Import", "Accounts.Import"]),
         ("auditor", "Auditor", [..Reader, ..FinancialView, ..MasterRead, ..Reports, ..RegulatoryAuthorizations.ReaderGrants]),
         ("regulatory-reviewer", "Regulatory Reviewer", [..Reader, ..RegulatoryAuthorizations.ReviewerGrants]),
         ("readonly", "Read-Only User", [..Reader, ..FinancialView, ..MasterRead])

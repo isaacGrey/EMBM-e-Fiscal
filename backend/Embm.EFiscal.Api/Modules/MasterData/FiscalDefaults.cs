@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Embm.EFiscal.Api.Infrastructure;
+using Embm.EFiscal.Api.Modules.CompanyConfiguration;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -10,12 +12,28 @@ internal sealed class FiscalDefaultsVersion
     public string[] ChoiceIds { get; set; } = [];
     public string InvoicePaper { get; set; } = "A4";
     public int InvoiceVersion { get; set; } = 2;
+    public string? InvoiceStyleJson { get; set; }
+    public string? CustomChoicesJson { get; set; }
     public DateTimeOffset? PublishedAt { get; set; }
     public Guid? PublishedBy { get; set; }
 }
 
-internal record FiscalChoice(string Id, string Group, string Label, string? Note = null, string? Source = null);
-internal record FiscalDefaultsInput(int ExpectedRevision, string[]? ChoiceIds, string? InvoicePaper);
+internal record FiscalChoice(string Id, string Group, string Label, string? Note = null, string? Source = null,
+    decimal? Rate = null, string? Classification = null, string? Treatment = null);
+internal record FiscalDefaultsInput(int ExpectedRevision, string[]? ChoiceIds, string? InvoicePaper,
+    InvoiceTemplateStyle? InvoiceStyle = null, FiscalChoice[]? CustomChoices = null);
+
+internal record InvoiceTemplateStyle(string Font = "sans", int FontSize = 10, string AccentColor = "#244769",
+    int MarginMm = 18, string? Footer = null)
+{
+    internal PdfLayout Layout(string paper, string? logo = null) => TemplateRules.Defaults("invoice").Layout with
+    {
+        PageSize = paper, Logo = logo, Font = Font, FontSize = FontSize, AccentColor = AccentColor, MarginMm = MarginMm, Footer = Footer
+    };
+
+    internal bool Valid(string paper) =>
+        MarginMm is >= 12 and <= 24 && FontSize is >= 9 and <= 11 && TemplateRules.ValidLayout(Layout(paper));
+}
 
 internal static class FiscalDefaults
 {
@@ -41,6 +59,15 @@ internal static class FiscalDefaults
 
     public static bool ValidPaper(string? paper) => paper is "A4" or "Letter";
 
+    internal static InvoiceTemplateStyle Style(FiscalDefaultsVersion row) => row.InvoiceStyleJson is null ? new()
+        : JsonSerializer.Deserialize<InvoiceTemplateStyle>(row.InvoiceStyleJson, TemplateRules.Json)!;
+
+    private static FiscalChoice[] Custom(FiscalDefaultsVersion row) => row.CustomChoicesJson is null ? []
+        : JsonSerializer.Deserialize<FiscalChoice[]>(row.CustomChoicesJson, TemplateRules.Json)!;
+
+    internal static IEnumerable<FiscalChoice> PublishedChoices(FiscalDefaultsVersion row) =>
+        Choices.Concat(Custom(row)).Where(x => row.ChoiceIds.Contains(x.Id));
+
     public static void MapFiscalDefaults(this WebApplication app)
     {
         var routes = app.MapGroup("/api/vendor/fiscal-defaults").RequireAuthorization("vendor")
@@ -60,24 +87,35 @@ internal static class FiscalDefaults
     }
 
     private static IResult View(FiscalDefaultsVersion row) =>
-        Results.Ok(new { row.Revision, row.ChoiceIds, row.InvoicePaper, row.InvoiceVersion, row.PublishedAt, choices = Choices });
+        Results.Ok(new { row.Revision, row.ChoiceIds, row.InvoicePaper, row.InvoiceVersion, row.PublishedAt, invoiceStyle = Style(row),
+            choices = Choices.Concat(Custom(row)), customChoices = Custom(row) });
 
     private static async Task<IResult> Publish(FiscalDefaultsInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
         if (!ValidPaper(input.InvoicePaper)) return ApiSupport.Invalid("invoicePaper", "Choose A4 or Letter.");
-        var selected = input.ChoiceIds;
-        if (selected is null || selected.Length > Choices.Length || selected.Distinct().Count() != selected.Length ||
-            selected.Any(id => !Choices.Any(choice => choice.Id == id)))
-            return ApiSupport.Invalid("choiceIds", "Choose unique entries from the available fiscal defaults.");
         var current = await Current(db, ct);
         if (input.ExpectedRevision != current.Revision) return Conflict();
-        if (current.InvoicePaper == input.InvoicePaper && current.ChoiceIds.ToHashSet().SetEquals(selected)) return View(current);
+        var previousStyle = Style(current);
+        var style = input.InvoiceStyle ?? previousStyle;
+        if (!style.Valid(input.InvoicePaper!)) return ApiSupport.Invalid("invoiceStyle", "Check the font, color, margins, and plain-text footer.");
+        var custom = input.CustomChoices ?? Custom(current);
+        if (custom.Length > 60 || custom.Any(x => !ValidChoice(x)) || custom.Select(x => x.Id).Distinct().Count() != custom.Length)
+            return ApiSupport.Invalid("customChoices", "Provide unique classification codes, labels, valid rates, and applicable treatment.");
+        var available = Choices.Concat(custom).ToArray();
+        var selected = input.ChoiceIds;
+        if (selected is null || selected.Length > available.Length || selected.Distinct().Count() != selected.Length ||
+            selected.Any(id => !available.Any(choice => choice.Id == id)))
+            return ApiSupport.Invalid("choiceIds", "Choose unique entries from the available fiscal defaults.");
+        var changedLayout = current.InvoicePaper != input.InvoicePaper || style != previousStyle;
+        if (!changedLayout && current.ChoiceIds.ToHashSet().SetEquals(selected) && Custom(current).SequenceEqual(custom)) return View(current);
         var row = new FiscalDefaultsVersion
         {
             Revision = current.Revision + 1,
-            ChoiceIds = Choices.Where(x => selected.Contains(x.Id)).Select(x => x.Id).ToArray(),
+            ChoiceIds = available.Where(x => selected.Contains(x.Id)).Select(x => x.Id).ToArray(),
             InvoicePaper = input.InvoicePaper!,
-            InvoiceVersion = current.InvoiceVersion + (current.InvoicePaper == input.InvoicePaper ? 0 : 1),
+            InvoiceVersion = current.InvoiceVersion + (changedLayout ? 1 : 0),
+            InvoiceStyleJson = JsonSerializer.Serialize(style, TemplateRules.Json),
+            CustomChoicesJson = JsonSerializer.Serialize(custom, TemplateRules.Json),
             PublishedAt = DateTimeOffset.UtcNow,
             PublishedBy = http.UserId()
         };
@@ -90,6 +128,24 @@ internal static class FiscalDefaults
         }
         return View(row);
     }
+
+    private static bool ValidChoice(FiscalChoice? choice) => choice is not null &&
+        choice.Id is { Length: >= 8 and <= 31 } && choice.Id.StartsWith("custom-", StringComparison.Ordinal) &&
+        choice.Id.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-') &&
+        ApiSupport.Text(choice.Label, 100) && ApiSupport.Optional(choice.Note, 240) &&
+        choice.Source is null && choice.Rate is >= 0 and <= 100 && decimal.Round(choice.Rate.Value, 4) == choice.Rate &&
+        (choice.Group switch
+        {
+            "VAT" => choice.Classification is "VATable" or "VATExempt" or "ZeroRated" or "NonVAT" or "Other" &&
+                (choice.Classification == "VATable"
+                    ? choice.Rate > 0 && choice.Treatment is "Inclusive" or "Exclusive"
+                    : choice.Rate == 0 && choice.Treatment == "Exclusive"),
+            "WHT" => choice.Rate > 0 && choice.Classification is "CreditableWithholding" or "WithholdingVAT" &&
+                choice.Treatment is "NetSales" or "GrossTotal",
+            "Discount" => choice.Rate > 0 && choice.Classification is "Commercial" or "OtherStatutory" &&
+                choice.Treatment is "Line" or "Document",
+            _ => false
+        });
 
     private static IResult Conflict() => ApiSupport.Problem(409, "Platform defaults changed. Reload before publishing.");
 }

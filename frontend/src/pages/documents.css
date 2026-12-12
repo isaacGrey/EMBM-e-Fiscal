@@ -99,6 +99,18 @@
 }
 .doc-column-headings { padding: .45rem .75rem; background: #e8f0ee; color: var(--desk-ink); font-size: .8rem; font-weight: 700; }
 .doc-column-headings span:nth-child(7) { text-align: right; }
+.record-select { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px; min-width: 0; }
+.record-search { position: relative; }
+.record-search-trigger.button { height: 100%; min-height: 2rem; padding: 0 .38rem; }
+.record-search-menu { position: absolute; z-index: 10; inset-block-start: calc(100% + .25rem); inset-inline-end: 0;
+  display: grid; gap: .35rem; padding: .5rem; inline-size: min(18rem, 76vw); border: 1px solid var(--desk-line);
+  border-radius: .4rem; background: #fff; box-shadow: 0 8px 24px #132e3830; }
+.record-search-menu ul { list-style: none; padding: 0; margin: 0; overflow-y: auto; max-height: 13rem; }
+.record-search-menu [role=option] { cursor: pointer; padding: .4rem .45rem; border-radius: .25rem; font-size: .84rem; overflow-wrap: anywhere; }
+.record-search-menu [aria-selected=true] { background: var(--desk-stone); color: var(--desk-accent); }
+.record-search-menu p { font-size: .8rem; padding: .2rem; }
+.doc-entry .record-select :is(select, .button), .doc-entry .doc-line-grid input { font-size: .85rem; min-height: 2.125rem; }
+.doc-entry .record-select select { padding-inline: .45rem 1.15rem; text-overflow: ellipsis; }
 .doc-entry .doc-line { padding-block: .38rem; }
 .doc-entry .doc-line-grid:not(.doc-credit-line) .doc-remove-line { margin-top: 0; }
 .doc-row-number, .doc-line-source, .doc-line-total { padding-top: .6rem; font-size: .82rem; }

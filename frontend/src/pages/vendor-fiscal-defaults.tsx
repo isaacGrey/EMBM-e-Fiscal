@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PdfSample } from '@/components/company-template-fields'
-import { Badge, Button, Card, ErrorState, Field, LoadingState, Select } from '@/components/ui'
+import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
 import type { FiscalChoice } from '@/lib/master-data'
 import './documents.css'
@@ -18,6 +18,8 @@ const groups = [
 type Defaults = {
   revision: number; publishedAt: string | null; choiceIds: string[]; choices: FiscalChoice[]
   invoicePaper: 'A4' | 'Letter'; invoiceVersion: number
+  invoiceStyle: { font: string; fontSize: number; accentColor: string; marginMm: number; footer: string | null }
+  customChoices: FiscalChoice[]
 }
 
 export function VendorFiscalDefaults() {
@@ -34,7 +36,9 @@ function DefaultsEditor({ published }: { published: Defaults }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const dirty = draft.invoicePaper !== published.invoicePaper || draft.choiceIds.length !== published.choiceIds.length ||
-    draft.choiceIds.some(id => !published.choiceIds.includes(id))
+    draft.choiceIds.some(id => !published.choiceIds.includes(id)) ||
+    JSON.stringify(draft.invoiceStyle) !== JSON.stringify(published.invoiceStyle) ||
+    JSON.stringify(draft.customChoices) !== JSON.stringify(published.customChoices)
 
   async function reload() {
     setError(''); setNotice(''); setBusy(true)
@@ -49,7 +53,8 @@ function DefaultsEditor({ published }: { published: Defaults }) {
   async function publish() {
     setError(''); setNotice(''); setBusy(true)
     try {
-      const saved = await api<Defaults>(path, 'PUT', { expectedRevision: draft.revision, choiceIds: draft.choiceIds, invoicePaper: draft.invoicePaper })
+      const saved = await api<Defaults>(path, 'PUT', { expectedRevision: draft.revision, choiceIds: draft.choiceIds,
+        invoicePaper: draft.invoicePaper, invoiceStyle: draft.invoiceStyle, customChoices: draft.customChoices })
       cache.setQueryData(queryKey, saved)
       setDraft(saved)
       setNotice('Fiscal defaults published.')
@@ -59,6 +64,15 @@ function DefaultsEditor({ published }: { published: Defaults }) {
 
   function toggle(id: string, checked: boolean) {
     setDraft(current => ({ ...current, choiceIds: checked ? [...current.choiceIds, id] : current.choiceIds.filter(choice => choice !== id) }))
+  }
+  function style<K extends keyof Defaults['invoiceStyle']>(key: K, value: Defaults['invoiceStyle'][K]) {
+    setDraft(current => ({ ...current, invoiceStyle: { ...current.invoiceStyle, [key]: value } }))
+  }
+
+  function addChoice(choice: FiscalChoice) {
+    if (draft.customChoices.some(item => item.id === choice.id)) return 'This classification code already exists.'
+    setDraft(current => ({ ...current, customChoices: [...current.customChoices, choice], choiceIds: [...current.choiceIds, choice.id] }))
+    return ''
   }
 
   return <>
@@ -86,16 +100,36 @@ function DefaultsEditor({ published }: { published: Defaults }) {
         </Field>
         <p>Current template version {published.invoiceVersion} · {published.invoicePaper}</p>
       </div>
-      <PdfSample key={draft.invoicePaper} title="Sales Invoice" path={path + '/invoice-preview'} payload={{ paper: draft.invoicePaper }} />
+      <fieldset className="form-grid onboarding-numbering" disabled={busy}><legend>Template appearance</legend>
+        <Field id="invoice-style-font" label="Typeface"><Select id="invoice-style-font" value={draft.invoiceStyle.font}
+          onChange={event => style('font', event.target.value)}>
+          <option value="sans">Sans serif</option><option value="serif">Serif</option><option value="mono">Monospace</option>
+        </Select></Field>
+        <Field id="invoice-style-size" label="Text size"><Select id="invoice-style-size" value={draft.invoiceStyle.fontSize}
+          onChange={event => style('fontSize', Number(event.target.value))}>
+          {[9, 10, 11].map(size => <option key={size} value={size}>{size} pt</option>)}
+        </Select></Field>
+        <Field id="invoice-style-color" label="Accent color"><Input id="invoice-style-color" type="color" value={draft.invoiceStyle.accentColor}
+          onChange={event => style('accentColor', event.target.value)} /></Field>
+        <Field id="invoice-style-margin" label="Page margins"><Select id="invoice-style-margin" value={draft.invoiceStyle.marginMm}
+          onChange={event => style('marginMm', Number(event.target.value))}>
+          {[12, 15, 18, 21, 24].map(size => <option key={size} value={size}>{size} mm</option>)}
+        </Select></Field>
+        <Field id="invoice-style-footer" label="Print footer"><Input id="invoice-style-footer" maxLength={500} value={draft.invoiceStyle.footer ?? ''}
+          onChange={event => style('footer', event.target.value || null)} /></Field>
+      </fieldset>
+      <PdfSample key={draft.invoicePaper + JSON.stringify(draft.invoiceStyle)} title="Sales Invoice" path={path + '/invoice-preview'}
+        payload={{ paper: draft.invoicePaper, style: draft.invoiceStyle }} />
       <a className="text-link" href={reference} target="_blank" rel="noreferrer">BIR RMC 77-2024 invoice examples</a>
     </Card>
     <div className="vendor-fiscal-groups">
       {groups.map(([group, title, description]) => <Card className="workspace-card" key={group}>
         <h2>{title}</h2><p>{description}</p>
         <div className="vendor-fiscal-choices" role="group" aria-label={title}>
-          {published.choices.filter(choice => choice.group === group).map(choice => <div className="vendor-fiscal-choice" key={choice.id}>
+          {[...published.choices.filter(choice => !choice.id.startsWith('custom-')), ...draft.customChoices]
+            .filter(choice => choice.group === group).map(choice => <div className="vendor-fiscal-choice" key={choice.id}>
             <label><input type="checkbox" disabled={busy} checked={draft.choiceIds.includes(choice.id)}
-              onChange={event => toggle(choice.id, event.target.checked)} />{choice.label}</label>
+              onChange={event => toggle(choice.id, event.target.checked)} />{choice.label}{choice.rate != null ? ' · ' + choice.rate + '%' : ''}</label>
             {choice.note && <p>{choice.note}</p>}
             {choice.source && <a className="text-link" href={choice.source} target="_blank" rel="noreferrer"
               aria-label={'Official source for ' + choice.label}>Official source</a>}
@@ -103,5 +137,55 @@ function DefaultsEditor({ published }: { published: Defaults }) {
         </div>
       </Card>)}
     </div>
+    <AddClassification add={addChoice} disabled={busy || draft.customChoices.length >= 60} />
   </>
+}
+
+const classifications = {
+  VAT: [['VATable', 'VATable'], ['VATExempt', 'VAT-exempt'], ['ZeroRated', 'Zero-rated'], ['NonVAT', 'Non-VAT'], ['Other', 'Other tax classification']],
+  WHT: [['CreditableWithholding', 'Creditable withholding'], ['WithholdingVAT', 'Withholding VAT']],
+  Discount: [['Commercial', 'Commercial'], ['OtherStatutory', 'Statutory reference']],
+}
+const treatments = {
+  VAT: [['Exclusive', 'VAT-exclusive'], ['Inclusive', 'VAT-inclusive']],
+  WHT: [['NetSales', 'Net sales'], ['GrossTotal', 'Gross total']],
+  Discount: [['Line', 'Item line'], ['Document', 'Entire document']],
+}
+
+function AddClassification({ add, disabled }: { add: (choice: FiscalChoice) => string; disabled: boolean }) {
+  const [group, setGroup] = useState<FiscalChoice['group']>('VAT')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const label = String(form.get('label')).trim()
+    const failure = add({ id: 'custom-' + String(form.get('code')).trim().toLowerCase(), group, label,
+      rate: Number(form.get('rate')), classification: String(form.get('classification')), treatment: String(form.get('treatment')),
+      note: String(form.get('note')).trim() || null, source: null })
+    setError(failure)
+    setNotice(failure ? '' : label + ' added to the draft. Publish defaults to share it with clients.')
+    if (!failure) event.currentTarget.reset()
+  }
+  return <Card className="workspace-card"><h2>Add a fiscal classification</h2>
+    <form onSubmit={submit}><fieldset className="form-grid onboarding-numbering" disabled={disabled}>
+      <Field id="new-fiscal-group" label="Fiscal group"><Select id="new-fiscal-group" value={group}
+        onChange={event => setGroup(event.target.value as FiscalChoice['group'])}>
+        {groups.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+      </Select></Field>
+      <Field id="new-fiscal-code" label="Classification code"><Input id="new-fiscal-code" name="code" pattern="[A-Za-z0-9][A-Za-z0-9\-]{0,23}" required /></Field>
+      <Field id="new-fiscal-label" label="Classification name"><Input id="new-fiscal-label" name="label" maxLength={100} required /></Field>
+      <Field id="new-fiscal-kind" label="Classification type"><Select key={group} id="new-fiscal-kind" name="classification">
+        {classifications[group].map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+      </Select></Field>
+      <Field id="new-fiscal-rate" label="Rate (%)"><Input id="new-fiscal-rate" name="rate" type="number" min="0" max="100" step="0.0001" required /></Field>
+      <Field id="new-fiscal-treatment" label="Treatment"><Select key={group} id="new-fiscal-treatment" name="treatment">
+        {treatments[group].map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+      </Select></Field>
+      <Field id="new-fiscal-note" label="Applicability note"><Input id="new-fiscal-note" name="note" maxLength={240} /></Field>
+      <div><Button type="submit">Add classification</Button></div>
+    </fieldset></form>
+    {error && <ErrorState>{error}</ErrorState>}
+    {notice && <p role="status">{notice}</p>}
+  </Card>
 }

@@ -13,7 +13,9 @@ public sealed record CompanyInput(string Code, string RegisteredName, string? Tr
 public sealed record TaxpayerInput(string Tin, string VatStatus, string RdoCode, DateOnly EffectiveFrom,
     string? RegistrationDetails, string? PermitReference);
 public sealed record BranchInput(string Type, string Code, string Name, string Address, string? TaxRegistration, string? RdoCode, string? Contact);
-public sealed record CreateCompanyRequest(CompanyInput Company, TaxpayerInput Taxpayer, BranchInput Branch);
+public sealed record FirstDocumentSeries(string Type, string Prefix, int Digits, long InitialNumber, DateOnly EffectiveFrom);
+public sealed record CreateCompanyRequest(CompanyInput Company, TaxpayerInput Taxpayer, BranchInput Branch,
+    string? Logo = null, FirstDocumentSeries[]? Numbering = null);
 public sealed record CompanyBrandingInput(string? Logo);
 public sealed record ContextRequest(Guid CompanyId, Guid? BranchId);
 public sealed record SubscriberInput(string Name);
@@ -61,6 +63,8 @@ public static partial class TenantEndpoints
         onboarding.MapGet("/{subscriberId:guid}/companies/{companyId:guid}/invitations", TeamEndpoints.CompanyAdministratorInvitations);
         onboarding.MapPost("/{subscriberId:guid}/companies/{companyId:guid}/invitations", TeamEndpoints.InviteCompanyAdministrator)
             .RequireRateLimiting("identity");
+        onboarding.MapGet("/{subscriberId:guid}/companies/{companyId:guid}/operators", TeamEndpoints.CompanyOperators);
+        onboarding.MapPut("/{subscriberId:guid}/companies/{companyId:guid}/operators/{operatorId:guid}", TeamEndpoints.SetCompanyOperator);
     }
 
     private sealed record OwnerLookup(string? Email);
@@ -185,6 +189,11 @@ public static partial class TenantEndpoints
         if (ValidateCompany(input.Company) is { } companyError) return companyError;
         if (ValidateTax(input.Taxpayer) is { } taxError) return taxError;
         if (ValidateBranch(input.Branch) is { } branchError) return branchError;
+        if (!TemplateRules.ValidLogo(input.Logo)) return ApiSupport.Invalid("logo", "Upload a PNG logo up to 64 KB.");
+        var numbering = input.Numbering ?? [];
+        if (numbering.Length != 0 && (numbering.Length != 3 || numbering.Any(x => x is null) ||
+            !numbering.Select(x => x.Type).ToHashSet().SetEquals(["SalesInvoice", "SalesOrder", "CreditMemo"])))
+            return ApiSupport.Invalid("numbering", "Supply one series each for Sales Invoice, Sales Order, and Credit Memo.");
 
         await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
         var subscriber = await db.Subscribers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == subscriberId, ct);
@@ -207,12 +216,24 @@ public static partial class TenantEndpoints
 
         var company = new Company { SubscriberId = subscriberId, CreatedAt = DateTimeOffset.UtcNow, ConfigurationStatus = ConfigurationStatus.Configured };
         ApplyCompany(company, input.Company);
+        company.Logo = input.Logo;
         var taxpayer = new TaxpayerProfile { SubscriberId = subscriberId, CompanyId = company.Id };
         ApplyTax(taxpayer, input.Taxpayer);
         var branch = new Branch { SubscriberId = subscriberId, CompanyId = company.Id };
         ApplyBranch(branch, input.Branch);
         db.AddRange(company, taxpayer, branch, Assignment(company, null, reference, input.Taxpayer.EffectiveFrom));
         if (branchReference is not null) db.RdoAssignments.Add(Assignment(company, branch.Id, branchReference, input.Taxpayer.EffectiveFrom));
+        var documentSettings = new Modules.Documents.DocumentSettings(db);
+        try
+        {
+            foreach (var series in numbering)
+                await documentSettings.AddSeries(subscriberId, company.Id, http.UserId(), series.Type,
+                    new(null, series.EffectiveFrom, series.Prefix, series.Digits, series.InitialNumber, 0), ct);
+        }
+        catch (Modules.MasterData.MasterValidation error)
+        {
+            return ApiSupport.Invalid(error.Field, error.Message);
+        }
         db.Audit("CompanyConfigured", http.UserId(), subscriberId, company.Id);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException error) when (ApiSupport.IsUniqueViolation(error)) { return ApiSupport.Problem(409, "Company file code already exists"); }

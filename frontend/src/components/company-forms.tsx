@@ -76,6 +76,11 @@ export function BranchFields({ value, change, rdos }: { value: BranchInput; chan
 }
 
 const steps = ['Registered Business Information', 'Taxpayer Registration', 'Branch Configuration', 'Review', 'Complete Company Setup']
+const initialSeries = [
+  { type: 'SalesInvoice', label: 'Sales Invoice', prefix: 'SI-', digits: 6, initialNumber: 1 },
+  { type: 'CreditMemo', label: 'Credit Memo', prefix: 'CM-', digits: 6, initialNumber: 1 },
+  { type: 'SalesOrder', label: 'Sales Order', prefix: 'SO-', digits: 6, initialNumber: 1 },
+]
 
 export type CreatedCompany = { id: string; code: string; registeredName: string }
 
@@ -84,6 +89,12 @@ export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: Rd
   const [company, setCompany] = useState(emptyCompany)
   const [taxpayer, setTaxpayer] = useState({ ...emptyTaxpayer, effectiveFrom: manilaDate() })
   const [branch, setBranch] = useState(emptyBranch)
+  const [logo, setLogo] = useState<string | null>(null)
+  const [logoError, setLogoError] = useState('')
+  const [loadingLogo, setLoadingLogo] = useState(false)
+  const [configureSeries, setConfigureSeries] = useState(true)
+  const [series, setSeries] = useState(initialSeries)
+  const [startDate, setStartDate] = useState(manilaDate())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const review = [
@@ -95,10 +106,30 @@ export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: Rd
     ['Effective date', taxpayer.effectiveFrom],
     ['Branch', branch.code + ' · ' + branch.name],
     ['Branch address', branch.address],
+    ['Company logo', logo ? 'PNG uploaded' : 'No logo selected'],
   ]
+
+  async function loadLogo(file?: File) {
+    setLogo(null)
+    setLogoError('')
+    if (!file) return
+    if (file.type !== 'image/png' || file.size > 65_536) { setLogoError('Choose a PNG logo up to 64 KB.'); return }
+    setLoadingLogo(true)
+    try {
+      const value = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result))
+        reader.onerror = reject
+        reader.readAsDataURL(file)
+      })
+      setLogo(value)
+    } catch { setLogoError('The logo could not be read. Choose the file again.') }
+    finally { setLoadingLogo(false) }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (loadingLogo || logoError) return
     if (index < steps.length - 1) {
       setIndex(index + 1)
       return
@@ -106,7 +137,8 @@ export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: Rd
     setBusy(true)
     setError('')
     try {
-      const created = await api<CreatedCompany>(path + '/companies', 'POST', { company, taxpayer, branch })
+      const numbering = configureSeries ? series.map(({ type, prefix, digits, initialNumber }) => ({ type, prefix, digits, initialNumber, effectiveFrom: startDate })) : []
+      const created = await api<CreatedCompany>(path + '/companies', 'POST', { company, taxpayer, branch, logo, numbering })
       complete(created)
     } catch (failure) {
       setError(errorMessage(failure))
@@ -118,15 +150,43 @@ export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: Rd
       <li key={step} aria-current={position === index ? 'step' : undefined}><span>{position < index ? <Check size={13} /> : position + 1}</span>{step}</li>)}</ol>
     <h2>{steps[index]}</h2>
     <form className="workspace-form" onSubmit={event => void submit(event)}>
-      {index === 0 && <CompanyFields value={company} change={setCompany} />}
+      {index === 0 && <><CompanyFields value={company} change={setCompany} />
+        <Field id="setup-company-logo" label="Company logo (PNG)" error={logoError || undefined}>
+          <Input id="setup-company-logo" type="file" accept="image/png" disabled={loadingLogo} onChange={event => void loadLogo(event.target.files?.[0])} />
+        </Field>
+        {logo && <div className="onboarding-logo"><img alt="Company logo preview" src={logo} />
+          <Button type="button" variant="light" onClick={() => setLogo(null)}>Remove logo</Button></div>}
+      </>}
       {index === 1 && <TaxpayerFields value={taxpayer} change={setTaxpayer} rdos={rdos} />}
       {index === 2 && <BranchFields value={branch} change={setBranch} rdos={rdos} />}
-      {index === 3 && <dl className="workspace-definitions">{review.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
-      {index === 4 && <p>Company setup creates the company file and first branch. Issuance stays disabled pending a separate regulatory review. Setup uses no Save &amp; Send Credits.</p>}
+      {index === 3 && <><dl className="workspace-definitions">{review.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        <h3>Document numbering</h3>
+        <label className="master-check"><input type="checkbox" checked={configureSeries}
+          onChange={event => setConfigureSeries(event.target.checked)} /> Set up document numbering now</label>
+        {configureSeries && <>
+          <Field id="series-start" label="Numbering effective date"><Input id="series-start" value={startDate} type="date" required
+            onChange={event => setStartDate(event.target.value)} /></Field>
+          {series.map((row, i) => <fieldset key={row.type} className="form-grid onboarding-numbering"><legend>{row.label}</legend>
+            {(['prefix', 'digits', 'initialNumber'] as const).map(field => {
+              const id = 'setup-series-' + row.type + '-' + field
+              const label = { prefix: 'Prefix', digits: 'Digits', initialNumber: 'Next number' }[field]
+              return <Field id={id} key={field} label={row.label + ' ' + label.toLowerCase()}>
+                <Input id={id} value={row[field]} required type={field === 'prefix' ? 'text' : 'number'}
+                  min={field === 'digits' ? 3 : field === 'initialNumber' ? 1 : undefined}
+                  max={field === 'digits' ? 12 : field === 'initialNumber' ? 10 ** row.digits - 1 : undefined}
+                  maxLength={field === 'prefix' ? 24 : undefined}
+                  onChange={event => setSeries(previous => previous.map((item, index) =>
+                    index === i ? { ...item, [field]: field === 'prefix' ? event.target.value : Number(event.target.value) } : item))} />
+              </Field>
+            })}
+          </fieldset>)}
+        </>}
+      </>}
+      {index === 4 && <p>Company setup creates the company file, first branch, and any selected numbering series. The next step is to grant company access.</p>}
       {error && <ErrorState>{error}</ErrorState>}
       <div className="access-actions">
         {index > 0 && <Button type="button" variant="light" disabled={busy} onClick={() => { setError(''); setIndex(index - 1) }}><ChevronLeft size={16} /> Back</Button>}
-        <Button type="submit" disabled={busy || (index === 1 && !rdos.length)}>
+        <Button type="submit" disabled={busy || loadingLogo || !!logoError || (index === 1 && !rdos.length)}>
           {index === 4 ? busy ? 'Completing setup…' : 'Complete Company Setup' : 'Continue'} <ChevronRight size={16} />
         </Button>
       </div>

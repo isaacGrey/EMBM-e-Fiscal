@@ -53,7 +53,7 @@ internal static class MasterEndpoints
             x.Kind == "custom-fields" && x.Active).ToArrayAsync(ct)).OrderBy(x => x.Data.Num("displayOrder")).ThenBy(x => x.Code)
             .Select(x => ToRow(x, Definition(x.Kind)!));
         var defaults = await FiscalDefaults.Current(db, ct);
-        var fiscalChoices = FiscalDefaults.Choices.Where(x => defaults.ChoiceIds.Contains(x.Id) &&
+        var fiscalChoices = FiscalDefaults.PublishedChoices(defaults).Where(x =>
             grants.Contains(x.Group == "Discount" ? "DiscountGroups.View" : "TaxGroups.View"));
         return Results.Ok(new { definitions = visible, rdos, regulatoryReferences = RegulatoryCatalog.Rules, fiscalChoices,
             customFields, recordTypes = MasterSchema.RecordTypes, canCalculate = grants.Contains(MasterSchema.Calculate) });

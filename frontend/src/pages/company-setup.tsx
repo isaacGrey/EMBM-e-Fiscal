@@ -32,9 +32,18 @@ export function CompanySetup({ base, details, grants, branch }: { base: string; 
       numbering.isPending ? 'Checking' : missing.length ? 'Series needed' : 'Series recorded',
       description: numbering.isSuccess && missing.length ? 'Publish an effective series for ' + missing.join(', ') + ' for the entry branch.' :
         'Review the effective dates and branches for all three document types.' },
-    { title: 'Customers, items and tax rules', path: 'master-data', status: 'Review',
-      description: 'Set customer recipient emails, products or services, tax groups, discounts and withholding references.',
-      permission: 'MasterData.View' },
+    { title: 'Customers', path: 'master-data/customers', status: 'Set up',
+      description: 'Upload customer records and the email addresses that receive invoices.', permission: 'Customers.View' },
+    { title: 'Items and services', path: 'master-data/items', status: 'Set up',
+      description: 'Upload the item list with units, pricing, and default rules.', permission: 'Items.View' },
+    { title: 'Chart of accounts', path: 'master-data/accounts', status: 'Set up',
+      description: 'Upload the accounting account codes for this company.', permission: 'Accounts.View' },
+    { title: 'Tax groups and classifications', path: 'master-data/tax-groups', status: 'Review',
+      description: 'Review published VAT choices and set up company tax groups.', permission: 'TaxGroups.View' },
+    { title: 'Withholding tax', path: 'master-data/withholding-reference', status: 'Review',
+      description: 'Review withholding references and applicable company rules.', permission: 'TaxGroups.View' },
+    { title: 'Discount groups', path: 'master-data/discount-groups', status: 'Review',
+      description: 'Choose published discounts and set up company discount groups.', permission: 'DiscountGroups.View' },
     { title: 'Accounting and e-commerce connections', path: 'integrations/marketplace', status: 'Optional',
       description: 'Connect an available integration for your company, or use eFiscal standalone.' },
     { title: 'PTI and other BIR authorization evidence', path: 'regulatory-authorizations', status: 'Review required',
@@ -43,6 +52,8 @@ export function CompanySetup({ base, details, grants, branch }: { base: string; 
   ]
   return <div className="workspace-stack">
     <Card className="workspace-card"><h2>Company setup</h2><p>{details.company.registeredName}</p></Card>
+    <Card className="workspace-card"><h3>{tasks[2].title}</h3><Badge>{tasks[2].status}</Badge><p>{tasks[2].description}</p>
+      <Button asChild><Link to="/portal/client/delivery">Open SMTP and sender test</Link></Button></Card>
     {canViewInvoice && <Card className="workspace-card workspace-stack">
       <h3>Sales transactions</h3>
       {invoice.data?.canWrite && <p>{invoice.data.canCommit
@@ -59,7 +70,7 @@ export function CompanySetup({ base, details, grants, branch }: { base: string; 
         <Link className="text-link" to={masterRoot + '/tax-groups'}>Tax groups</Link>
       </div>}
     </Card>}
-    <div className="transaction-choices">{tasks.filter(task => !task.permission || grants.includes(task.permission)).map(task =>
+    <div className="transaction-choices">{tasks.filter(task => task.path !== 'delivery' && (!task.permission || grants.includes(task.permission))).map(task =>
       <Card className="workspace-card transaction-choice" key={task.path}>
         <h3>{task.title}</h3><Badge>{task.status}</Badge><p>{task.description}</p>
         <Link className="text-link" to={'/portal/client/' + task.path}>Open {task.title}</Link>

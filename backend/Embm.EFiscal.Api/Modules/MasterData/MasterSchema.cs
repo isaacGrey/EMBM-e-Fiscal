@@ -90,6 +90,9 @@ internal static class MasterSchema
         new("exchange-rates", "Exchange Rates", View, Configure, false,
             [R("currency", "Foreign currency", "currencies", true), F("rate", "PHP per unit", "decimal", true),
              F("date", "Exchange rate date", "date", true), F("source", "Authorized source", req: true)]),
+        new("accounts", "Chart of Accounts", "Accounts.View", "Accounts.Manage", true,
+            [E("accountType", "Account type", true, "Asset", "Liability", "Equity", "Revenue", "Expense"),
+             F("description", "Description", "multiline", max: 600)]),
         new("dimensions", "Accounting Dimensions", View, Configure, false,
             [E("dimensionType", "Dimension type", true, "Project", "Department", "Location", "AccountReference", "Other"),
              F("description", "Description"), F("externalCode", "External mapping code", max: 120)]),
@@ -105,7 +108,12 @@ internal static class MasterSchema
 
     public static readonly string[] RecordTypes = ["customers", "items", "sales-invoice-header", "sales-invoice-line",
         "credit-memo-header", "credit-memo-line", "sales-order"];
-    public static string ImportPermission(string kind) => kind == "customers" ? "Customers.Import" : "Items.Import";
+    public static string ImportPermission(string kind) => kind switch
+    {
+        "customers" => "Customers.Import",
+        "accounts" => "Accounts.Import",
+        _ => "Items.Import"
+    };
 
     public static string? Str(this JsonElement data, string key) =>
         data.ValueKind == JsonValueKind.Object && data.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

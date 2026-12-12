@@ -60,16 +60,22 @@ internal static partial class DocumentEndpoints
             return TenantAccess.Missing();
         var layout = TemplateRules.Defaults(TemplateType(type)).Layout;
         if (type == "SalesInvoice")
-            layout = layout with { PageSize = (await FiscalDefaults.Current(db, ct)).InvoicePaper };
+        {
+            var published = await FiscalDefaults.Current(db, ct);
+            layout = FiscalDefaults.Style(published).Layout(published.InvoicePaper);
+        }
         return SampleLayout(renderer, layout, type);
     }
 
-    internal record PlatformInvoicePreview(string? Paper);
+    internal record PlatformInvoicePreview(string? Paper, InvoiceTemplateStyle? Style = null);
 
-    internal static IResult PreviewPlatformInvoice(PlatformInvoicePreview input, DocumentPdf renderer) =>
-        FiscalDefaults.ValidPaper(input.Paper)
-            ? SampleLayout(renderer, TemplateRules.Defaults("invoice").Layout with { PageSize = input.Paper! }, "SalesInvoice")
-            : ApiSupport.Invalid("paper", "Choose A4 or Letter.");
+    internal static IResult PreviewPlatformInvoice(PlatformInvoicePreview input, DocumentPdf renderer)
+    {
+        var style = input.Style ?? new();
+        return FiscalDefaults.ValidPaper(input.Paper) && style.Valid(input.Paper!)
+            ? SampleLayout(renderer, style.Layout(input.Paper!), "SalesInvoice")
+            : ApiSupport.Invalid("style", "Check the paper size, font, color, margins, and plain-text footer.");
+    }
 
     private static IResult SampleLayout(DocumentPdf renderer, PdfLayout layout, string type)
     {

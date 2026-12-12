@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button, ErrorState, Field, Input, Select } from '@/components/ui'
+import { SearchDropdown } from '@/components/search-dropdown'
 import { api, errorMessage } from '@/lib/account-api'
 import { asList, asObject, asText, masterQueryKey, optionLabel, type LookupRow, type MasterField, type MasterMenu, type MasterValue } from '@/lib/master-data'
 
-export function Reference({ base, kind, id, label, value, onChange, required = false, disabled = false, emptyLabel = 'Select a record', error, extraOptions = [] }: {
+export function Reference({ base, kind, id, label, value, onChange, required = false, disabled = false, emptyLabel = 'Select a record', error, extraOptions = [], searchable = false }: {
   base: string; kind: string; id: string; label: string; value: string; onChange: (value: string) => void
-  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string; extraOptions?: { value: string; label: string }[]
+  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string; extraOptions?: { value: string; label: string }[]; searchable?: boolean
 }) {
   const [search, setSearch] = useState('')
   const params = new URLSearchParams()
@@ -16,15 +17,18 @@ export function Reference({ base, kind, id, label, value, onChange, required = f
   const query = useQuery({ queryKey: [...masterQueryKey(base), 'lookup', kind, suffix],
     placeholderData: (previous, query) => query?.queryKey[1] === base && query.queryKey[3] === kind ? previous : undefined,
     queryFn: () => api<LookupRow[]>(base + '/' + kind + '/lookup?' + suffix), retry: false })
-  return <div className="master-reference">
+  const options = [...extraOptions, ...(query.data ?? []).map(item => ({
+    value: item.id, label: item.code + ' · ' + item.name + (item.active ? '' : ' (inactive)'),
+  }))]
+  return <div className={searchable ? 'master-reference searchable-reference' : 'master-reference'}>
     <Field id={id} label={label} error={error}>
-      <Select id={id} value={value} required={required} disabled={disabled || query.isPending} onChange={event => onChange(event.target.value)}>
+      <div className={searchable ? 'record-select' : undefined}><Select id={id} value={value} required={required} disabled={disabled || query.isPending} onChange={event => onChange(event.target.value)}>
         <option value="">{query.isPending ? 'Loading records…' : emptyLabel}</option>
-        {extraOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-        {query.data?.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}{item.active ? '' : ' (inactive)'}</option>)}
-      </Select>
+        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </Select>{searchable && !disabled && <SearchDropdown id={id} label={label} options={options} loading={query.isFetching}
+        onSearch={setSearch} choose={onChange} />}</div>
     </Field>
-    {!disabled && (query.data?.length === 50 || search) && <Input type="search" aria-label={'Search ' + label.toLowerCase()} value={search}
+    {!searchable && !disabled && (query.data?.length === 50 || search) && <Input type="search" aria-label={'Search ' + label.toLowerCase()} value={search}
       placeholder="Search by code or name" maxLength={120} onChange={event => setSearch(event.target.value)} />}
     {query.isError && <ErrorState>{errorMessage(query.error)}</ErrorState>}
   </div>

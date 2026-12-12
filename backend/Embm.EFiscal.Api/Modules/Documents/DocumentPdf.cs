@@ -66,6 +66,7 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
         private readonly XFont bold;
         private readonly XFont title;
         private readonly XSolidBrush accent;
+        private readonly XBrush accentText;
         private readonly double margin;
         private readonly int[] weights;
         private PdfPage page = null!;
@@ -97,7 +98,17 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             bold = new XFont(family, layout.FontSize, XFontStyleEx.Bold, font);
             title = new XFont(family, 18, XFontStyleEx.Bold, font);
             var rgb = int.Parse(layout.AccentColor[1..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-            accent = new XSolidBrush(XColor.FromArgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255));
+            var red = (rgb >> 16) & 255;
+            var green = (rgb >> 8) & 255;
+            var blue = rgb & 255;
+            accent = new XSolidBrush(XColor.FromArgb(red, green, blue));
+            static double Linear(int channel)
+            {
+                var srgb = channel / 255d;
+                return srgb <= .04045 ? srgb / 12.92 : Math.Pow((srgb + .055) / 1.055, 2.4);
+            }
+            var luminance = .2126 * Linear(red) + .7152 * Linear(green) + .0722 * Linear(blue);
+            accentText = AnnexInvoice && 1.05 / (luminance + .05) < 4.5 ? XBrushes.Black : accent;
             margin = layout.MarginMm * 72d / 25.4;
             weights = layout.ColumnWeights ?? [36, 11, 14, 12, 12, 15];
         }
@@ -168,7 +179,7 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             Graphics.DrawRectangle(accent, margin, y, Width, 8);
             y += 20;
             var titleLeft = x + width * .62;
-            DrawAt("INVOICE", titleLeft, y, width * .38, title, accent, true);
+            DrawAt("INVOICE", titleLeft, y, width * .38, title, accentText, true);
             var subtitle = parties.Seller.VatStatus == "VAT"
                 ? ExemptInvoice ? "VAT-EXEMPT SALE" : ZeroRatedInvoice ? "ZERO-RATED SALE" : null
                 : null;
@@ -215,6 +226,11 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             y += 10;
             Ensure(Leading * 3 + 8);
             AnnexRow(margin, Width, [.51, .49], ["Permit to Use No.\nDate issued", "Authority to Print No. / OCN\nDate issued\nApproved serial range"]);
+            if (!string.IsNullOrWhiteSpace(layout.Footer))
+            {
+                y += Leading;
+                Block(layout.Footer, margin, Width);
+            }
         }
 
         private void DrawAnnexItems(double x, double width)
@@ -435,7 +451,7 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             right = page.Width.Point - margin;
             limit = page.Height.Point - margin - 28;
             y = margin;
-            Block(preview ? "PREVIEW — NOT ISSUED" : "DEVELOPMENT FIXTURE — NOT FOR TAX USE", margin, Width, bold, accent);
+            Block(preview ? "PREVIEW — NOT ISSUED" : "DEVELOPMENT FIXTURE — NOT FOR TAX USE", margin, Width, bold, accentText);
             if (AnnexInvoice)
             {
                 Block(continuation ? "INVOICE · " + (preview ? "Preview" : document.Number) : InvoiceTitle(), margin, Width, bold);

@@ -45,7 +45,7 @@ export function DiscountSelections({ id, label, base, values, change }: {
 }) {
   return <div className="doc-stack">
     {values.map((value, index) => <div className="doc-grid" key={index}>
-      <Reference base={base} kind="discount-groups" id={id + '-' + index} label={label + ' ' + (index + 1)} value={value}
+      <Reference searchable base={base} kind="discount-groups" id={id + '-' + index} label={label + ' ' + (index + 1)} value={value}
         onChange={next => change(values.map((x, n) => n === index ? next : x))} required />
       <Button type="button" variant="light" onClick={() => change(values.filter((_, n) => n !== index))}>Remove discount {index + 1}</Button>
     </div>)}
@@ -70,7 +70,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
     <div className={credit ? 'doc-line-grid doc-credit-line' : 'doc-line-grid'}>
       {!credit && <span className="doc-row-number" aria-hidden="true">{index + 1}</span>}
       {!credit && linked && source && <span className="doc-line-source">{source.itemCode}</span>}
-      {(!linked || !source && !credit) && <Reference base={master} kind="items" id={id + '-item'} label={'Item for line ' + (index + 1)}
+      {(!linked || !source && !credit) && <Reference searchable base={master} kind="items" id={id + '-item'} label={'Item for line ' + (index + 1)}
         value={line.itemId} onChange={itemId => change({ itemId, unitId: '' })} required disabled={linked} />}
       {amountOnly ? <Field id={id + '-amount'} label={'Credit amount for line ' + (index + 1)}>
         <Input id={id + '-amount'} value={line.adjustmentAmount} onChange={event => change({ adjustmentAmount: event.target.value })}
@@ -83,7 +83,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           <Input id={id + '-price'} aria-label={'Unit price override for line ' + (index + 1)} value={line.unitPrice} onChange={event => change({ unitPrice: event.target.value })} inputMode="decimal" placeholder={calculated?.unitPrice ?? "Default price"} />
         </Field>
         <div className="doc-line-breakdown">
-          <Reference base={master} kind="discount-groups" id={id + '-quick-discount'} label={'Discount for line ' + (index + 1)}
+          <Reference searchable base={master} kind="discount-groups" id={id + '-quick-discount'} label={'Discount for line ' + (index + 1)}
             value={multiple ? 'multiple' : discounts === null ? '' : discounts[0] ?? 'none'} disabled={multiple}
             extraOptions={discountOptions} emptyLabel="Default discount"
             onChange={value => change({ discountGroupIds: !value ? null : value === 'none' ? [] : [value] })} />
@@ -92,7 +92,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           </output>}
         </div>
         <div className="doc-line-breakdown">
-          <Reference base={master} kind="tax-groups" id={id + '-tax'} label={'Tax group for line ' + (index + 1)}
+          <Reference searchable base={master} kind="tax-groups" id={id + '-tax'} label={'Tax group for line ' + (index + 1)}
             value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Default tax" />
           {calculated && <output aria-label={'Applied VAT for line ' + (index + 1)}>VAT {calculated.vat}</output>}
         </div>
@@ -106,7 +106,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
       <div className="doc-stack">
         {!credit && <>
           <div className="doc-grid">
-            <Reference base={master} kind="units" id={id + '-unit'} label={'Unit for line ' + (index + 1)}
+            <Reference searchable base={master} kind="units" id={id + '-unit'} label={'Unit for line ' + (index + 1)}
               value={line.unitId} onChange={unitId => change(linked ? { unitId, unitPrice: '' } : { unitId })} emptyLabel="Item base unit" />
             <Field id={id + '-description'} label={'Description for line ' + (index + 1)}>
               <Input id={id + '-description'} value={line.description} onChange={event => change({ description: event.target.value })} maxLength={600} />
@@ -122,7 +122,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
         </>}
         <details><summary>Accounting dimensions</summary>
           <div className="doc-grid">{(['projectId', 'departmentId', 'locationId', 'accountId'] as const).map((key, index) =>
-            <Reference key={key} base={master} kind="dimensions" id={id + '-' + key}
+            <Reference searchable key={key} base={master} kind={key === 'accountId' ? 'accounts' : 'dimensions'} id={id + '-' + key}
               label={['Project', 'Department', 'Location', 'Accounting account'][index]} value={line[key]} onChange={value => change({ [key]: value })} />)}</div>
         </details>
         <DocumentCustomFields id={id + '-custom'} type={type} line values={line.custom} change={custom => change({ custom })} master={master} menu={menu} />

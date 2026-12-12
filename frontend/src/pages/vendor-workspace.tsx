@@ -10,7 +10,7 @@ import { api, errorMessage, sessionQuery, type Session } from '@/lib/account-api
 import { AccountShell } from './identity'
 import { VendorAccess } from './vendor-access'
 import { VendorAccreditationWorkspace } from './vendor-accreditation'
-import { VendorBilling } from './vendor-billing'
+import { VendorBilling, VendorCreditManagement } from './vendor-billing'
 import { VendorBirConnector } from './vendor-bir-connector'
 import { VendorConnect } from './vendor-connect'
 import { VendorFiscalDefaults } from './vendor-fiscal-defaults'
@@ -29,7 +29,7 @@ const navigation = [
     ['client-users', 'Client User Access', Users],
     ['subscribers', 'Subscribers & Purchasers', Users],
     ['subscriptions', 'Subscription Monitoring', CreditCard],
-    ['credits', 'Credit Usage', Wallet],
+    ['credits', 'Client Credits', Wallet],
   ]],
   ['Platform', [
     ['connectors', 'API Integrations', Plug],
@@ -107,8 +107,8 @@ function VendorConsole({ user }: { user: Session }) {
       break
     case 'companies':
       content = <>
-        {canOnboard && <VendorOnboarding canReview={canReview} />}
-        <VendorDirectory key="companies" type="companies" canAssignBir={canAssignBir} />
+        {canOnboard && <VendorOnboarding canReview={canReview} canAssignBir={canAssignBir} />}
+        <VendorDirectory key="companies" type="companies" canAssignBir={canAssignBir} canOnboard={canOnboard} />
       </>
       break
     case 'client-users':
@@ -120,7 +120,10 @@ function VendorConsole({ user }: { user: Session }) {
     case 'subscriptions': case 'platform':
       content = <VendorBilling key={section} monitoring={section === 'subscriptions'} canManage={has('Billing.ManagePlatform')} />
       break
-    case 'credits': case 'system':
+    case 'credits':
+      content = has('Billing.ManagePlatform') ? <VendorCreditManagement /> : <VendorOverview section="credits" />
+      break
+    case 'system':
       content = <VendorOverview section={section} canConnect={canConnect} />
       break
     case 'bir-access':

@@ -9,6 +9,7 @@ import { DocumentsWorkspace } from './documents'
 import { mayChangeDocumentContext } from './document-form'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Money, Select } from '@/components/ui'
 import { api, errorMessage, sessionQuery, type ActiveContext, type Branch, type CompanyDetails, type CompanyList, type PendingSubscription, type RdoReference, type Session, type Subscriber, type WorkspaceData } from '@/lib/account-api'
+import type { SenderData } from '@/lib/company-configuration'
 import { billingPeriods, catalogQuery } from '@/lib/subscriptions'
 import { BillingWorkspace, CheckoutButton, HostedCheckout } from './billing'
 import { MasterData } from './master-data'
@@ -85,6 +86,9 @@ function WorkspaceNavigation({ subscriber, grants, section, onNavigate }: { subs
   const visible = links.filter(link => {
     if (link.path === '' || ['profile', 'security'].includes(link.path)) return true
     if (!subscriber || link.billing && subscriber.roleId !== 'owner') return false
+    if (subscriber.roleId === 'client-operator')
+      return ['workstations', 'documents/SalesInvoice', 'documents/CreditMemo', 'documents/SalesOrder', 'master-data'].includes(link.path) &&
+        (!link.grant || grants.includes(link.grant))
     return (!link.grant || grants.includes(link.grant)) && (!link.fixture || subscriber.developmentFixture)
   })
   const groups = navigationGroups.map(group => ({
@@ -100,6 +104,9 @@ function WorkspaceNavigation({ subscriber, grants, section, onNavigate }: { subs
 
   return <nav aria-label="Client workspace" className="workspace-navigation">
     <div className="workspace-primary-links">{visible.filter(link => link.path === '').map(renderLink)}</div>
+    {subscriber?.roleId === 'client-operator' && <div className="workspace-primary-links">
+      {visible.filter(link => link.path === 'master-data').map(renderLink)}
+    </div>}
     <div className="workspace-navigation-groups">{groups.map(({ id, label, icon: Icon, entries }) => <div key={id}>
       {id === 'connections' && visible.filter(link => link.path === 'master-data').map(renderLink)}
       {id === 'compliance' && visible.filter(link => link.path === 'reconciliation').map(renderLink)}
@@ -301,6 +308,11 @@ function WorkspaceShell({ user }: { user: Session }) {
   const companies = useQuery({ queryKey: ['companies', subscriberPath], queryFn: () => api<CompanyList>(subscriberPath + '/companies'), enabled: !!subscriber })
   const branches = useQuery({ queryKey: ['branches', companyPath], queryFn: () => api<Branch[]>(companyPath + '/branches'), enabled: !!active })
   const company = companies.data?.companies.find(item => item.id === active?.companyId)
+  const adminLanding = section === '' && subscriber?.roleId === 'company-admin' && !!active &&
+    !!companies.data?.permissions.includes('Company.Manage')
+  const senderBase = companyPath + '/configuration'
+  const sender = useQuery({ queryKey: ['company-sender', senderBase], queryFn: () => api<SenderData>(senderBase + '/sender'),
+    enabled: adminLanding, retry: false })
   const [switching, setSwitching] = useState(false)
 
   async function setContext(companyId: string, branchId?: string) {
@@ -326,6 +338,8 @@ function WorkspaceShell({ user }: { user: Session }) {
     catch (failure) { setError(errorMessage(failure)) }
   }
 
+  if (adminLanding && sender.isSuccess && !sender.data.profile)
+    return <Navigate replace to={root + '/company-setup'} />
   return <main className={'portal client-workspace' + (showNavigation ? '' : ' workspace-nav-collapsed')} id="main-content">
     <header className="portal-header"><div className="workspace-header-context">
       <Button variant="light" type="button" aria-expanded={showNavigation} aria-controls="client-navigation"
@@ -339,7 +353,10 @@ function WorkspaceShell({ user }: { user: Session }) {
     <aside id="client-navigation" className="portal-sidebar" hidden={!showNavigation}>
       <Brand />
       {companies.data && <CompanySelectors companies={companies.data} selected={active} branches={branches.data ?? []}
-        setContext={async (companyId, branchId) => { await setContext(companyId, branchId) }} busy={switching} />}
+        setContext={async (companyId, branchId) => {
+          const firstCompany = !active && subscriber?.roleId === 'company-admin' && section === ''
+          if (await setContext(companyId, branchId) && firstCompany) navigate(root + '/company-setup')
+        }} busy={switching} />}
       <WorkspaceNavigation key={section} subscriber={subscriber} grants={companies.data?.permissions ?? []} section={section}
         onNavigate={() => { if (window.matchMedia('(max-width: 760px)').matches) setNavigationVisible(false) }} />
     </aside>

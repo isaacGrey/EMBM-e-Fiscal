@@ -312,6 +312,58 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task VendorOnboardingPinsNumberingAndScopesClientOperatorImports()
+    {
+        using var owner = Browser();
+        using var client = Browser();
+        using var vendor = await ConnectorVendor(TenantEndpoints.OnboardClients);
+        var (tenant, _, email) = await SeedSubscriber();
+        await Login(owner, email, _password);
+        var create = $"/api/vendor/onboarding/{tenant}/companies";
+        var numbering = new[] { new FirstDocumentSeries("SalesInvoice", "SI-", 6, 51, ManilaToday()),
+            new FirstDocumentSeries("CreditMemo", "CM-", 6, 1, ManilaToday()), new FirstDocumentSeries("SalesOrder", "SO-", 6, 1, ManilaToday()) };
+        var input = Form("VENDOR-SETUP") with { Logo = SampleCompanyLogo, Numbering = numbering };
+        await Expect(Mutate(vendor, create, input with { Numbering = [numbering[0]] }), HttpStatusCode.BadRequest);
+        using var created = await Mutate(vendor, create, input);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var company = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var second = await CreateCompany(owner, tenant, "VENDOR-SECOND");
+        var prefix = $"/api/workspace/{tenant}/companies/{company}";
+        Assert.Equal(SampleCompanyLogo, (await Json(owner, prefix)).GetProperty("company").GetProperty("logo").GetString());
+        var series = (await Json(owner, prefix + "/documents/numbering")).GetProperty("series").EnumerateArray();
+        Assert.Contains(series, x => x.GetProperty("type").GetString() == "SalesInvoice" && x.GetProperty("nextNumber").GetInt64() == 51);
+
+        var operatorEmail = Email("operator");
+        var invite = $"{create}/{company}/invitations";
+        await Expect(Mutate(vendor, invite, new { email = operatorEmail, roleId = "owner" }), HttpStatusCode.BadRequest);
+        await Expect(Mutate(vendor, invite, new { email = operatorEmail, roleId = Permissions.ClientOperator }), HttpStatusCode.Accepted);
+        await Expect(Mutate(client, "/api/invitations/register", new InvitationRegistration(Mail(operatorEmail, "Your eFiscal invitation"),
+            "Company operator", "09000000000", _password, _password, true, true)), HttpStatusCode.NoContent);
+        await Login(client, operatorEmail, _password);
+        var path = MasterPath(tenant, company);
+        var other = MasterPath(tenant, second);
+        await Expect(client.GetAsync(prefix + "/configuration/sender"), HttpStatusCode.NotFound);
+        await Expect(client.GetAsync(other + "/accounts"), HttpStatusCode.NotFound);
+        await Expect(Mutate(client, path + "/tax-groups", new { }), HttpStatusCode.NotFound);
+        var csv = "code,name,accountType\n4100,Service income,Revenue\n"u8.ToArray();
+        var preview = await Upload(client, path + "/accounts/import/preview", "accounts.csv", csv);
+        var token = preview.GetProperty("previewToken").GetString();
+        await Expect(UploadResponse(client, other + "/accounts/import/confirm", "accounts.csv", csv, token), HttpStatusCode.NotFound);
+        await Upload(client, path + "/accounts/import/confirm", "accounts.csv", csv, token);
+        Assert.Single((await Json(client, path + "/accounts")).GetProperty("items").EnumerateArray());
+        var operators = $"{create}/{second}/operators";
+        var candidate = Assert.Single((await Json(vendor, operators)).GetProperty("members").EnumerateArray());
+        var id = candidate.GetProperty("id").GetGuid();
+        Assert.False(candidate.GetProperty("assigned").GetBoolean());
+        await Expect(Mutate(client, operators + "/" + id, new { suspended = false }, HttpMethod.Put), HttpStatusCode.Forbidden);
+        await Expect(Mutate(vendor, operators + "/" + id, new { suspended = false }, HttpMethod.Put), HttpStatusCode.NoContent);
+        Assert.Empty((await Json(client, other + "/accounts")).GetProperty("items").EnumerateArray());
+        await Expect(Mutate(vendor, operators + "/" + id, new { suspended = true }, HttpMethod.Put), HttpStatusCode.NoContent);
+        await Expect(client.GetAsync(other + "/accounts"), HttpStatusCode.NotFound);
+        Assert.Single((await Json(client, path + "/accounts")).GetProperty("items").EnumerateArray());
+    }
+
+    [PostgresFact]
     public async Task ProductionRejectsLocalIdentitiesAndRegulatorAccess()
     {
         var (_, _, email) = await SeedSubscriber();

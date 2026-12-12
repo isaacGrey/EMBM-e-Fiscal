@@ -2703,10 +2703,16 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<string>("CustomChoicesJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("InvoicePaper")
                         .IsRequired()
                         .HasMaxLength(6)
                         .HasColumnType("character varying(6)");
+
+                    b.Property<string>("InvoiceStyleJson")
+                        .HasColumnType("text");
 
                     b.Property<int>("InvoiceVersion")
                         .HasColumnType("integer");
@@ -4795,6 +4801,10 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         },
                         new
                         {
+                            Id = "Accounts.View"
+                        },
+                        new
+                        {
                             Id = "Invoice.Create"
                         },
                         new
@@ -4912,6 +4922,14 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         new
                         {
                             Id = "PriceLists.Manage"
+                        },
+                        new
+                        {
+                            Id = "Accounts.Manage"
+                        },
+                        new
+                        {
+                            Id = "Accounts.Import"
                         },
                         new
                         {
@@ -5132,6 +5150,11 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         },
                         new
                         {
+                            Id = "client-operator",
+                            Name = "Client Operator"
+                        },
+                        new
+                        {
                             Id = "auditor",
                             Name = "Auditor"
                         },
@@ -5216,6 +5239,11 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         {
                             RoleId = "owner",
                             PermissionId = "PriceLists.View"
+                        },
+                        new
+                        {
+                            RoleId = "owner",
+                            PermissionId = "Accounts.View"
                         },
                         new
                         {
@@ -5366,6 +5394,16 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         {
                             RoleId = "owner",
                             PermissionId = "PriceLists.Manage"
+                        },
+                        new
+                        {
+                            RoleId = "owner",
+                            PermissionId = "Accounts.Manage"
+                        },
+                        new
+                        {
+                            RoleId = "owner",
+                            PermissionId = "Accounts.Import"
                         },
                         new
                         {
@@ -5490,6 +5528,11 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         new
                         {
                             RoleId = "company-admin",
+                            PermissionId = "Accounts.View"
+                        },
+                        new
+                        {
+                            RoleId = "company-admin",
                             PermissionId = "Invoice.Create"
                         },
                         new
@@ -5640,6 +5683,16 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         new
                         {
                             RoleId = "company-admin",
+                            PermissionId = "Accounts.Manage"
+                        },
+                        new
+                        {
+                            RoleId = "company-admin",
+                            PermissionId = "Accounts.Import"
+                        },
+                        new
+                        {
+                            RoleId = "company-admin",
                             PermissionId = "MasterData.Export"
                         },
                         new
@@ -5731,6 +5784,11 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         {
                             RoleId = "accountant",
                             PermissionId = "PriceLists.View"
+                        },
+                        new
+                        {
+                            RoleId = "accountant",
+                            PermissionId = "Accounts.View"
                         },
                         new
                         {
@@ -5815,6 +5873,16 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         new
                         {
                             RoleId = "accountant",
+                            PermissionId = "Accounts.Manage"
+                        },
+                        new
+                        {
+                            RoleId = "accountant",
+                            PermissionId = "Accounts.Import"
+                        },
+                        new
+                        {
+                            RoleId = "accountant",
                             PermissionId = "MasterData.Export"
                         },
                         new
@@ -5910,6 +5978,11 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         new
                         {
                             RoleId = "encoder",
+                            PermissionId = "Accounts.View"
+                        },
+                        new
+                        {
+                            RoleId = "encoder",
                             PermissionId = "Invoice.Create"
                         },
                         new
@@ -5931,6 +6004,101 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         {
                             RoleId = "encoder",
                             PermissionId = "MasterData.Calculate"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "Company.View"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "Branch.View"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "Invoice.View"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "CreditMemo.View"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "SalesOrder.View"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "MasterData.View"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "Customers.View"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "Items.View"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "TaxGroups.View"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "DiscountGroups.View"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "PriceLists.View"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "Accounts.View"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "Invoice.Create"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "Invoice.SaveAndSend"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "CreditMemo.SaveAndSend"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "SalesOrder.Save"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "MasterData.Calculate"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "Customers.Import"
+                        },
+                        new
+                        {
+                            RoleId = "client-operator",
+                            PermissionId = "Accounts.Import"
                         },
                         new
                         {
@@ -5986,6 +6154,11 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         {
                             RoleId = "auditor",
                             PermissionId = "PriceLists.View"
+                        },
+                        new
+                        {
+                            RoleId = "auditor",
+                            PermissionId = "Accounts.View"
                         },
                         new
                         {
@@ -6111,6 +6284,11 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         {
                             RoleId = "readonly",
                             PermissionId = "PriceLists.View"
+                        },
+                        new
+                        {
+                            RoleId = "readonly",
+                            PermissionId = "Accounts.View"
                         });
                 });
 

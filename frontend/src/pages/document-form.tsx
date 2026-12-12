@@ -9,6 +9,7 @@ import {
   type DocumentRegisterData, type DocumentType, type EmailPreview, type ExternalSource, type SourceDocument,
 } from '@/lib/document-api'
 import { Reference } from './master-fields'
+import { SearchDropdown } from '@/components/search-dropdown'
 import { blankLine, DiscountSelections, DocumentCustomFields, DocumentLineFields, type LineDraft } from './document-line-fields'
 import { CalculationDetails, DocumentTotals, LineTable } from './document-viewer'
 
@@ -217,7 +218,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             <section className="doc-stack doc-entry-context" aria-labelledby="doc-details-title">
               <h2 id="doc-details-title">{credit ? 'Invoice to credit' : 'Transaction details'}</h2>
               <div className="doc-grid">
-                {sourcing === 'direct' && <Reference base={master} id="doc-customer" label="Customer" kind="customers" value={customerId} required
+                {sourcing === 'direct' && <Reference searchable base={master} id="doc-customer" label="Customer" kind="customers" value={customerId} required
                   onChange={value => { modify(); setCustomerId(value); setRecipient(''); setAuthorizedRecipients([]) }} />}
                 <Field id="doc-date" label="Document date"><Input id="doc-date" type="date" value={date}
                   onChange={e => { modify(); setDate(e.target.value) }} required /></Field>
@@ -238,17 +239,17 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               </div>}
               {sourcing === 'internal' && <div className="doc-stack">
                 <div className="doc-grid">
-                  <Field id="doc-source-search" label={'Search ' + documentLabels[sourceType]}><Input id="doc-source-search" type="search"
-                    value={sourceSearch} placeholder="Document number or customer" onChange={e => setSourceSearch(e.target.value)} /></Field>
                   <Field id="doc-source" label={credit ? 'Original Sales Invoice' : 'Committed Sales Order'}>
-                    <Select id="doc-source" value={sourceId} required onChange={e => {
+                    <div className="record-select"><Select id="doc-source" value={sourceId} required onChange={e => {
                       modify(); setSourceId(e.target.value); setLines([]); setRecipient(''); setAuthorizedRecipients([])
                     }}>
                       <option value="">Select source document</option>
                       {linked.data && !pick.data?.items.some(item => item.document.id === sourceId) &&
                         <option value={sourceId}>{linked.data.document.number} · {linked.data.document.customerName}</option>}
                       {pick.data?.items.map(({ document }) => <option key={document.id} value={document.id}>{document.number} · {document.customerName}</option>)}
-                    </Select>
+                    </Select><SearchDropdown id="doc-source" label={documentLabels[sourceType]} loading={pick.isFetching} onSearch={setSourceSearch}
+                      options={pick.data?.items.map(({ document }) => ({ value: document.id, label: document.number + ' · ' + document.customerName })) ?? []}
+                      choose={value => { modify(); setSourceId(value); setLines([]); setRecipient(''); setAuthorizedRecipients([]) }} /></div>
                   </Field>
                 </div>
                 {(pick.isError || linked.isError) && <ErrorState>{errorMessage(pick.error ?? linked.error)}</ErrorState>}
@@ -313,9 +314,9 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               {!credit && <>
                 <Field id="doc-currency" label="Currency code"><Input id="doc-currency" maxLength={3} placeholder="Customer default or PHP" value={currency}
                   onChange={e => { modify(); setCurrency(e.target.value) }} /></Field>
-                <Reference base={master} id="doc-price-list" label="Price list" kind="price-lists" value={priceListId}
+                <Reference searchable base={master} id="doc-price-list" label="Price list" kind="price-lists" value={priceListId}
                   onChange={value => { modify(); setPriceListId(value) }} emptyLabel="Company defaults" />
-                <Reference base={master} id="doc-payment-term" label="Payment terms" kind="payment-terms" value={paymentTermId}
+                <Reference searchable base={master} id="doc-payment-term" label="Payment terms" kind="payment-terms" value={paymentTermId}
                   onChange={value => { modify(); setPaymentTermId(value) }} emptyLabel="Customer defaults" />
               </>}
               {(['salesperson', 'purchaseOrderReference', 'externalReference'] as const).map((key, index) =>

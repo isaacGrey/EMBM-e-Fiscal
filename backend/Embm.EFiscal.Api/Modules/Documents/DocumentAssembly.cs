@@ -193,12 +193,15 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
         (Guid? Id, string Category)[] dimensions = [(input.ProjectId, "Project"), (input.DepartmentId, "Department"),
             (input.LocationId, "Location"), (input.AccountId, "AccountReference")];
         var ids = dimensions.Where(x => x.Id.HasValue).Select(x => x.Id!.Value).ToArray();
-        var records = await registry.Scope(subscriber, company).AsNoTracking().Where(x => ids.Contains(x.Id) && x.Active && x.Kind == "dimensions")
+        var records = await registry.Scope(subscriber, company).AsNoTracking().Where(x => ids.Contains(x.Id) && x.Active &&
+            (x.Kind == "dimensions" || x.Kind == "accounts" && x.Id == input.AccountId))
             .ToDictionaryAsync(x => x.Id, ct);
         foreach (var (id, category) in dimensions)
             if (id.HasValue)
-                Need(records.TryGetValue(id.Value, out var found) && found.Data.Str("dimensionType") == category, "dimensions", "Select a matching company dimension.");
-        return new { dimensions = records.Values.OrderBy(x => x.Id).Select(x => new { x.Id, x.Code, x.Name, x.Revision, category = x.Data.Str("dimensionType") }),
+                Need(records.TryGetValue(id.Value, out var found) && (found.Data.Str("dimensionType") == category ||
+                    found.Kind == "accounts" && category == "AccountReference"), "dimensions", "Select a matching company dimension or account.");
+        return new { dimensions = records.Values.OrderBy(x => x.Id).Select(x => new { x.Id, x.Code, x.Name, x.Revision,
+                category = x.Kind == "accounts" ? "AccountReference" : x.Data.Str("dimensionType") }),
             custom = await Custom(subscriber, company, kind, input.Custom, ct) };
     }
 
