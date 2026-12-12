@@ -107,7 +107,8 @@ internal static class ConnectionRequests
                 x.ContactedAt, x.SubscriberId, x.NotifiedAt,
                 company = db.Companies.Where(c => c.SubscriberId == x.SubscriberId).Select(c => new { c.Id, c.RegisteredName }).FirstOrDefault() })
             .ToArrayAsync(ct);
-        return Results.Ok(new { items, total, page = number, pageSize = size, mailbox = notifier.Mailbox });
+        var mailbox = await notifier.Settings(ct);
+        return Results.Ok(new { items, total, page = number, pageSize = size, mailbox = mailbox.Email, mailbox.NotificationReady });
     }
 
     private static async Task<IResult> MarkContacted(Guid id, HttpContext http, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)

@@ -29,7 +29,8 @@ internal static class LocalCommands
             return;
         }
         if (!ApiSupport.Email(args[1])) throw new ArgumentException("Supply a valid development email.");
-        if (args[0] is "--grant-local-access-admin" or "--grant-local-regulator-admin" or "--grant-local-billing-admin" or "--grant-local-onboarding-admin" or "--grant-local-fiscal-defaults-admin")
+        if (args[0] is "--grant-local-access-admin" or "--grant-local-regulator-admin" or "--grant-local-billing-admin" or
+            "--grant-local-onboarding-admin" or "--grant-local-fiscal-defaults-admin" or "--grant-local-official-email-admin")
         {
             if (!app.Configuration.GetValue<bool>("Identity:EnableLocalVendorLogin"))
                 throw new InvalidOperationException("Enable local vendor login explicitly before granting access.");
@@ -46,6 +47,7 @@ internal static class LocalCommands
                 "--grant-local-billing-admin" => Modules.Billing.VendorBillingEndpoints.Manage,
                 "--grant-local-onboarding-admin" => TenantEndpoints.OnboardClients,
                 "--grant-local-fiscal-defaults-admin" => Modules.MasterData.FiscalDefaults.Manage,
+                "--grant-local-official-email-admin" => OfficialEmail.Manage,
                 _ => VendorAccessEndpoints.Manage
             };
             if (!await db.VendorConnectorGrants.AnyAsync(x => x.UserId == target.UserId && x.Permission == permission))

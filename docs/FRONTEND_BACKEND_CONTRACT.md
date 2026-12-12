@@ -28,6 +28,8 @@ JSON requests and responses use camelCase. Mutations require a token from `GET /
 | POST /api/vendor/onboarding/lookup | With the vendor onboarding grant, find active subscribers by exact verified owner email and load their company summaries and RDO options. |
 | POST /api/connection-requests | Accept bounded company and contact details, connection type, optional setup notes and consent. Anonymous with CSRF protection and rate limiting. Return a reference. |
 | GET /api/vendor/onboarding/requests | List connection requests by status and page for vendor onboarding staff. Include the configured notification mailbox and status. |
+| GET or PUT /api/vendor/official-email | Read or save the platform intake mailbox with `Platform.ManageOfficialEmail`. A write submits `email` and `expectedRevision`. Return the saved address, revision and notification readiness. |
+| POST /api/vendor/official-email/test | Send a rate-limited test to the saved mailbox through the configured transport. Return a test reference. |
 | PUT /api/vendor/onboarding/requests/{id}/contacted | Record that authorized vendor staff followed up. |
 | POST /api/vendor/onboarding/requests/{id}/prepare | Approve a contacted request with a user limit. Create one active manual client account and zero-balance wallet in one transaction. Repeated approval returns the original account. |
 | GET /api/vendor/onboarding/requests/{id}/setup | Load the approved client, permitted RDO references and any company already created. |

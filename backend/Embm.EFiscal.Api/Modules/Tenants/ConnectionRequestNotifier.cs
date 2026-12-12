@@ -6,30 +6,50 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Embm.EFiscal.Api.Modules.Tenants;
 
-internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostEnvironment env) : IDisposable
+internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostEnvironment env, EfiscalDbContext db) : IDisposable
 {
     private readonly string? developmentMailbox = config["ClientIntake:DevelopmentMailbox"];
-    private readonly string? recipient = Address(config["ClientIntake:Mailbox"]);
-    private readonly string? sender = Address(config["ClientIntake:Smtp:Sender"]);
+    private readonly string? approvedMailbox = OfficialEmail.Address(config["ClientIntake:Mailbox"]);
+    private readonly string? sender = OfficialEmail.Address(config["ClientIntake:Smtp:Sender"]);
     private readonly string? host = config["ClientIntake:Smtp:Host"];
     private readonly int port = config.GetValue("ClientIntake:Smtp:Port", 587);
     private readonly Uri? origin = PublicOrigin(config["ClientIntake:PublicOrigin"], env.IsDevelopment());
     private SmtpClient? client;
 
-    internal string? Mailbox => origin is not null && (env.IsDevelopment()
-        ? !string.IsNullOrWhiteSpace(developmentMailbox) && recipient?.EndsWith(".test", StringComparison.OrdinalIgnoreCase) == true
-        : sender is not null && !string.IsNullOrWhiteSpace(host) && port is > 0 and <= 65535) ? recipient : null;
+    internal async Task<OfficialEmailView> Settings(CancellationToken ct)
+    {
+        var development = env.IsDevelopment();
+        var saved = await db.Set<OfficialEmailSettings>().AsNoTracking()
+            .SingleOrDefaultAsync(x => x.DevelopmentFixture == development, ct);
+        var email = saved?.Email ?? approvedMailbox;
+        return new(email, saved?.Revision ?? 0, CanDeliver(email), development);
+    }
 
-    internal async Task Send(Guid request, CancellationToken ct)
+    private bool CanDeliver(string? email) => origin is not null && email is not null && (env.IsDevelopment()
+        ? !string.IsNullOrWhiteSpace(developmentMailbox) && email.EndsWith(".test", StringComparison.OrdinalIgnoreCase)
+        : sender is not null && !string.IsNullOrWhiteSpace(host) && port is > 0 and <= 65535 &&
+          string.Equals(email, approvedMailbox, StringComparison.OrdinalIgnoreCase));
+
+    internal Task SendTest(string recipient, Guid reference, CancellationToken ct) =>
+        Send(recipient, "EMBM eFiscal official email test", $"Official eFiscal notification test.\nTest reference: {reference:D}",
+            $"official-email-test-{reference:N}", ct);
+
+    internal Task SendRequest(string recipient, Guid request, CancellationToken ct)
     {
         var url = new Uri(origin!, "/portal/vendor/connection-requests");
         const string subject = "New EMBM eFiscal connection request";
         var body = $"Request reference: {request:D}\nReview and reply from the vendor portal: {url}";
+        return Send(recipient, subject, body, $"connection-request-{request:N}", ct, url.AbsoluteUri);
+    }
+
+    private async Task Send(string recipient, string subject, string body, string file, CancellationToken ct, string? url = null)
+    {
+        if (!CanDeliver(recipient)) throw new InvalidOperationException("Official email delivery is unavailable.");
         if (env.IsDevelopment())
         {
             Directory.CreateDirectory(developmentMailbox!);
-            var path = Path.Combine(developmentMailbox!, $"connection-request-{request:N}.json");
-            await File.WriteAllTextAsync(path + ".tmp", JsonSerializer.Serialize(new { recipient, subject, body, url = url.AbsoluteUri }), ct);
+            var path = Path.Combine(developmentMailbox!, file + ".json");
+            await File.WriteAllTextAsync(path + ".tmp", JsonSerializer.Serialize(new { recipient, subject, body, url }), ct);
             File.Move(path + ".tmp", path, overwrite: true);
             return;
         }
@@ -45,9 +65,6 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
         using var message = new MailMessage(sender!, recipient!, subject, body);
         await client.SendMailAsync(message, ct);
     }
-
-    private static string? Address(string? value) =>
-        MailAddress.TryCreate(value, out var address) && address.Address == value ? value : null;
 
     private static Uri? PublicOrigin(string? value, bool development) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.UserInfo.Length == 0 && (development
@@ -80,7 +97,8 @@ internal sealed class ConnectionRequestMailWorker(IServiceScopeFactory scopes, I
     {
         await using var scope = scopes.CreateAsyncScope();
         var notifier = scope.ServiceProvider.GetRequiredService<ConnectionRequestNotifier>();
-        if (notifier.Mailbox is null) return false;
+        var settings = await notifier.Settings(ct);
+        if (!settings.NotificationReady) return false;
         var db = scope.ServiceProvider.GetRequiredService<EfiscalDbContext>();
         var now = DateTimeOffset.UtcNow;
         var development = env.IsDevelopment();
@@ -95,7 +113,7 @@ internal sealed class ConnectionRequestMailWorker(IServiceScopeFactory scopes, I
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
-            await notifier.Send(request.Id, timeout.Token);
+            await notifier.SendRequest(settings.Email!, request.Id, timeout.Token);
             request.NotifiedAt = DateTimeOffset.UtcNow;
         }
         catch (Exception) when (!ct.IsCancellationRequested)

@@ -4861,6 +4861,25 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.ToTable("InvitationCompanies");
                 });
 
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.Tenants.OfficialEmailSettings", b =>
+                {
+                    b.Property<bool>("DevelopmentFixture")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("DevelopmentFixture");
+
+                    b.ToTable("OfficialEmailSettings", (string)null);
+                });
+
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.Tenants.PermissionDefinition", b =>
                 {
                     b.Property<string>("Id")

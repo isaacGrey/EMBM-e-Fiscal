@@ -32,8 +32,29 @@ public sealed partial class IdentityTenantTests
         using var vendor = await ConnectorVendor(TenantEndpoints.OnboardClients, VendorBillingEndpoints.Manage);
         using var ungranted = await ConnectorVendor();
         using var onboardingOnly = await ConnectorVendor(TenantEndpoints.OnboardClients);
+        using var emailManager = await ConnectorVendor(OfficialEmail.Manage);
+        using var mailSettings = manual.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        const string official = "/api/vendor/official-email";
         const string inbox = "/api/vendor/onboarding/requests";
         var email = Email("manual-client");
+        var vendorEmail = (await Json(emailManager, "/api/auth/me")).GetProperty("email").GetString();
+        await Expect(Mutate(mailSettings, "/api/auth/vendor/login", new { email = vendorEmail, password = _password }), HttpStatusCode.NoContent);
+        await Expect(onboardingOnly.GetAsync(official), HttpStatusCode.Forbidden);
+        await Expect(Mutate(onboardingOnly, official, new { email, expectedRevision = 0 }, HttpMethod.Put), HttpStatusCode.Forbidden);
+        var existing = await Json(mailSettings, official);
+        var revision = existing.GetProperty("revision").GetInt32();
+        var officialAddress = Email("official");
+        await Expect(Mutate(mailSettings, official, new { email = "Name <mail@example.test>", expectedRevision = revision }, HttpMethod.Put),
+            HttpStatusCode.BadRequest);
+        await Expect(Mutate(mailSettings, official, new { email = officialAddress, expectedRevision = revision }, HttpMethod.Put), HttpStatusCode.OK);
+        await Expect(Mutate(mailSettings, official, new { email = Email("stale"), expectedRevision = revision }, HttpMethod.Put), HttpStatusCode.Conflict);
+        using (var test = await Mutate(mailSettings, official + "/test"))
+        {
+            Assert.Equal(HttpStatusCode.OK, test.StatusCode);
+            var testReference = (await test.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reference").GetGuid();
+            using var testMail = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(notificationDirectory, $"official-email-test-{testReference:N}.json")));
+            Assert.Equal(officialAddress, testMail.RootElement.GetProperty("recipient").GetString());
+        }
         await Expect(Mutate(contact, "/api/auth/register", Registration(email)), HttpStatusCode.NotFound);
         var catalog = await Json(contact, "/api/billing/catalog");
         Assert.False(catalog.GetProperty("checkoutAvailable").GetBoolean());
@@ -49,7 +70,7 @@ public sealed partial class IdentityTenantTests
         var mailPath = Path.Combine(notificationDirectory, $"connection-request-{reference:N}.json");
         for (var i = 0; i < 3 && !File.Exists(mailPath); i++) await notifier.DeliverNext(default);
         using var mail = JsonDocument.Parse(await File.ReadAllTextAsync(mailPath));
-        Assert.Equal("intake@example.test", mail.RootElement.GetProperty("recipient").GetString());
+        Assert.Equal(officialAddress, mail.RootElement.GetProperty("recipient").GetString());
         Assert.DoesNotContain(email, mail.RootElement.GetProperty("body").GetString());
 
         await Expect(contact.GetAsync(inbox), HttpStatusCode.Unauthorized);
@@ -82,6 +103,7 @@ public sealed partial class IdentityTenantTests
         await Expect(Mutate(contact, "/api/invitations/register", registration), HttpStatusCode.NoContent);
         await Login(contact, email, _password);
         await Expect(contact.GetAsync(inbox), HttpStatusCode.Forbidden);
+        await Expect(contact.GetAsync(official), HttpStatusCode.Forbidden);
         await Expect(Mutate(contact, "/api/billing/checkout", new { }), HttpStatusCode.NotFound);
         var credits = $"/api/billing/subscribers/{tenant}/summary";
         var wallet = (await Json(contact, credits)).GetProperty("wallet");

@@ -91,7 +91,7 @@ internal static class ConnectorRules
         db.VendorConnectorGrants.AddRange(VendorGrants.Concat(Reporting.VendorAccreditation.Grants).Append(Reporting.VendorRegulatoryReview.Manage).Concat(Reporting.RegulatoryConnector.Grants)
             .Append(Identity.VendorAccessEndpoints.Manage).Append(Reporting.VendorRegulatorAccess.Manage)
             .Append(Billing.VendorBillingEndpoints.Manage).Append(Tenants.TenantEndpoints.OnboardClients)
-            .Append(MasterData.FiscalDefaults.Manage).Except(current)
+            .Append(MasterData.FiscalDefaults.Manage).Append(Tenants.OfficialEmail.Manage).Except(current)
             .Select(permission => new VendorConnectorGrant { UserId = user, Permission = permission }));
     }
 }

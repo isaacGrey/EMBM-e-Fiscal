@@ -514,3 +514,9 @@ Public subscription registration, checkout, automatic top-up settings and paymen
 The `20261212141242_VendorConnectionRequests` migration applied to the local development database and a fresh test schema. EF found no pending model changes. The Release API and frontend builds passed. All 73 PostgreSQL API tests passed, including request authorization, invitation acceptance and idempotent credit allocation. Fifteen Chromium checks passed across desktop, tablet and mobile, including request submission, company setup, invitation and credit allocation. The local mailbox received synthetic request notifications. Refreshed the code-only Graphify graph.
 
 The next rollout step is to configure the verified eFiscal intake mailbox and approved SMTP relay and verify delivery in the intended environment. Live identity invitations and vendor sign-in retain their existing production email and authentication requirements. Direct payments are deferred.
+
+## Vendor official email settings
+
+Vendor Platform Administration now includes Official Email. An authorized operator saves the platform inbox, checks delivery readiness and sends a test. The Connection Requests portal shows the selected address and its delivery status. In production, the saved address must match the mailbox approved for the server relay. Local delivery uses synthetic addresses.
+
+Migration `20261212143902_PlatformOfficialEmail` applied in local development and an isolated test schema. EF found no pending model changes. Release API and frontend builds passed, four PostgreSQL API tests passed, and desktop and mobile browser checks verified mailbox editing, persistence, test delivery and connection inbox visibility. Refreshed Graphify. The verified live mailbox and approved relay still need deployment configuration.

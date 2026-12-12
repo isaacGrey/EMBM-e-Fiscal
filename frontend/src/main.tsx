@@ -85,7 +85,7 @@ function App() {
         <Route path="/portal/client/*" element={<ClientWorkspace />} />
         <Route path="/preview/client" element={<PortalLayout role="client" />} />
         <Route path="/portal/vendor" element={<VendorWorkspace />} />
-        {['subscribers', 'connection-requests', 'companies', 'client-users', 'subscriptions', 'credits', 'bir-access', 'fiscal-defaults', 'system', 'security', 'platform'].map(section =>
+        {['subscribers', 'connection-requests', 'companies', 'client-users', 'subscriptions', 'credits', 'bir-access', 'fiscal-defaults', 'system', 'security', 'platform', 'official-email'].map(section =>
           <Route key={section} path={'/portal/vendor/' + section} element={<VendorWorkspace />} />)}
         <Route path="/portal/vendor/access" element={<VendorWorkspace />} />
         <Route path="/portal/vendor/bir-connector" element={<VendorWorkspace />} />

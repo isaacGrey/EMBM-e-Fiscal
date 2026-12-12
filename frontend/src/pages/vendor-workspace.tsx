@@ -18,6 +18,7 @@ import { VendorFiscalDefaults } from './vendor-fiscal-defaults'
 import { VendorBirAccess, VendorDirectory, VendorOverview } from './vendor-monitoring'
 import { VendorOnboarding } from './vendor-onboarding'
 import { VendorConnectionRequests } from './vendor-connection-requests'
+import { VendorOfficialEmail } from './vendor-official-email'
 import { VendorRegulatorySchemas } from './vendor-regulatory-schemas'
 import { VendorTaxpayerReview } from './vendor-taxpayer-review'
 import './workspace.css'
@@ -62,12 +63,14 @@ function VendorConsole({ user }: { user: Session }) {
   const [section = ''] = useLocation().pathname.slice(root.length + 1).split('/')
   const has = (permission: string) => user.vendor?.permissions.includes(permission) ?? false
   const canOnboard = has('Companies.OnboardClients')
+  const canManageEmail = has('Platform.ManageOfficialEmail')
   const canConnect = has('Connectors.View')
   const canAssignBir = !!user.vendor?.regulatorAccessEnabled && has('Regulator.ManageDevelopmentAccess')
   const canReview = has('Vendor.Regulatory.Assign') || has('Vendor.Regulatory.ReviewAssigned')
   const canReviewAccreditation = !!user.vendor?.development && has('Accreditation.View')
   const tools = [
     { section: 'platform', title: 'Platform settings', allowed: true },
+    { section: 'official-email', title: 'Official Email', allowed: canManageEmail },
     { section: 'access', title: 'Access management', allowed: !!user.vendor?.development && has('Access.ManageDevelopmentUsers') },
     { section: 'connectors', title: 'Universal API Connector Builder', allowed: canConnect },
     { section: 'accreditation', title: 'Regulatory Compliance', allowed: canReviewAccreditation },
@@ -109,7 +112,7 @@ function VendorConsole({ user }: { user: Session }) {
       content = <VendorOverview section="overview" canOnboard={canOnboard} canConnect={canConnect} canAssignBir={canAssignBir} />
       break
     case 'connection-requests':
-      content = canOnboard ? <VendorConnectionRequests /> : <ErrorState>Company onboarding permission is required.</ErrorState>
+      content = canOnboard ? <VendorConnectionRequests canManageEmail={canManageEmail} /> : <ErrorState>Company onboarding permission is required.</ErrorState>
       break
     case 'companies':
       content = <>
@@ -148,7 +151,7 @@ function VendorConsole({ user }: { user: Session }) {
       break
     default: {
       const pages: Record<string, ReactNode> = {
-        access: <VendorAccess />, accreditation: <VendorAccreditationWorkspace />,
+        access: <VendorAccess />, accreditation: <VendorAccreditationWorkspace />, 'official-email': <VendorOfficialEmail />,
         'bir-connector': <VendorBirConnector />, 'taxpayer-review': <VendorTaxpayerReview />,
         'regulatory-schemas': <VendorRegulatorySchemas />,
       }

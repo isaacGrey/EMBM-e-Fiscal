@@ -9,11 +9,11 @@ type Request = {
   connection: string; notes: string | null; createdAt: string; contactedAt: string | null
   notifiedAt: string | null; subscriberId: string | null; company: { id: string; registeredName: string } | null
 }
-type Inbox = { total: number; pageSize: number; mailbox: string | null; items: Request[] }
+type Inbox = { total: number; pageSize: number; mailbox: string | null; notificationReady: boolean; items: Request[] }
 
 const base = '/vendor/onboarding/requests'
 
-export function VendorConnectionRequests() {
+export function VendorConnectionRequests({ canManageEmail }: { canManageEmail: boolean }) {
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
   const inbox = useQuery({
@@ -25,8 +25,9 @@ export function VendorConnectionRequests() {
     <Card className="workspace-card">
       <h2>Client inquiries</h2>
       <p>Reply to the contact, record the follow-up, then approve company setup.</p>
-      {inbox.data && <p>{inbox.data.mailbox ? <>Notification mailbox <strong>{inbox.data.mailbox}</strong></>
-        : 'Email notifications need a configured eFiscal mailbox. Requests are available here.'}</p>}
+      {inbox.data?.mailbox && <p>Official email <strong>{inbox.data.mailbox}</strong></p>}
+      {inbox.data && !inbox.data.notificationReady && <p>Email notification delivery is pending. Requests are available here.</p>}
+      {canManageEmail && <Link className="text-link" to="/portal/vendor/official-email">Manage official email</Link>}
       <Field id="request-filter" label="Request status">
         <Select id="request-filter" value={status} onChange={event => { setStatus(event.target.value); setPage(1) }}>
           <option value="">All requests</option><option value="new">New</option>
