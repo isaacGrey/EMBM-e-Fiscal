@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ArrowUpRight, Building2, CreditCard, Plug, ShieldCheck, Users } from 'lucide-react'
+import { ArrowUpRight, Inbox, Plug, ShieldCheck, Users, Wallet } from 'lucide-react'
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
 import { ScrollTable } from './connect'
@@ -12,10 +12,10 @@ type Directory = 'subscribers' | 'companies' | 'security'
 type Row = { id: string; name: string; status: string; planId?: string; subscriberId?: string; code?: string;
   subscriberName?: string; action?: string; at?: string; developmentFixture?: boolean }
 type Page<T> = { items: T[]; page: number; hasMore: boolean }
-const labels = { subscribers: 'Subscribers & Purchasers', companies: 'Companies', security: 'Security & Audit' }
+const labels = { subscribers: 'Client Accounts', companies: 'Companies', security: 'Security & Audit' }
 const registerTitles = { subscribers: 'Subscriber register', companies: 'Company register', security: 'Security event register' }
-const metrics: [Metric, string][] = [['subscribers', 'Subscribers'], ['companies', 'Companies'], ['subscriptions', 'Subscriptions'],
-  ['paymentAttempts', 'Payment attempts'], ['availableCredits', 'Available credits'], ['creditsUsed', 'Credits used']]
+const metrics: [Metric, string][] = [['subscribers', 'Client accounts'], ['companies', 'Companies'],
+  ['availableCredits', 'Available credits'], ['creditsUsed', 'Credits used']]
 const dateTime = (value: string) => manilaTimestamp.format(new Date(value))
 
 export function VendorOverview({ section, canOnboard, canConnect, canAssignBir }: {
@@ -26,9 +26,9 @@ export function VendorOverview({ section, canOnboard, canConnect, canAssignBir }
   if (summary.isError) return <ErrorState>{errorMessage(summary.error)}</ErrorState>
   const displayed = section === 'credits' ? metrics.slice(-2) : metrics
   const operations = [
-    { path: 'companies', label: 'Onboard a client company', icon: Building2, allowed: canOnboard },
+    { path: 'connection-requests', label: 'Review connection requests', icon: Inbox, allowed: canOnboard },
     { path: 'client-users', label: 'Manage client user access', icon: Users, allowed: canOnboard },
-    { path: 'subscriptions', label: 'Monitor subscriptions and payments', icon: CreditCard, allowed: true },
+    { path: 'credits', label: 'View client credits', icon: Wallet, allowed: true },
     { path: 'connectors', label: 'Manage API integrations', icon: Plug, allowed: canConnect },
     { path: 'bir-access', label: 'Assign company BIR access', icon: ShieldCheck, allowed: canAssignBir },
   ]

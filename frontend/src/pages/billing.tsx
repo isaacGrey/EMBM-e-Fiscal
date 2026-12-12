@@ -25,13 +25,13 @@ type AutoTopUp = {
   consentAt: string | null; lastTopUpAt: string | null; lastFailure: string | null
 }
 type Subscription = { available: false } | {
-  available: true; plan: Plan; status: string; renewalStatus: string | null; billingFrequency: Billing; startedAt: string; periodStart: string; periodEnd: string
+  available: true; manual?: false; plan: Plan; status: string; renewalStatus: string | null; billingFrequency: Billing; startedAt: string; periodStart: string; periodEnd: string
   cancelAtPeriodEnd: boolean; renewalConsentAt: string | null; nextPlanVersionId: string | null; nextFrequency: Billing | null
   nextPlanName: string; renewalAmount: number; hasPaymentMethod: boolean; renewalAvailable: boolean; currentIncluded: number
   companies: { id: string; name: string }[]; users: number; topUp: AutoTopUp | null; packages: CreditPackage[]
   wallet: { available: number; included: number; purchased: number; reserved: number; used: number; expired: number; lots: Lot[] }
-}
-type ActiveSubscription = Extract<Subscription, { available: true }>
+} | { available: true; manual: true; companies: { id: string; name: string }[]; wallet: { available: number; used: number } }
+type ActiveSubscription = Extract<Subscription, { available: true; manual?: false }>
 const labels: Record<string, string> = {
   InitialSubscription: 'Initial subscription', SubscriptionRenewal: 'Subscription renewal', CreditTopUp: 'Credit top-up',
   PastDue: 'Past due', GracePeriod: 'Grace period', PartiallyRefunded: 'Partially refunded', RefundReversal: 'Refund reversal', ReservationRelease: 'Reservation release',
@@ -192,10 +192,21 @@ export function BillingWorkspace({ subscriber, section }: { subscriber: string; 
   if (!summary.data.available) return <Card className="workspace-card"><h2>Billing unavailable</h2>
     <p>This account has no paid subscription or Save &amp; Send wallet. Sign in with a provisioned subscriber to manage billing.</p></Card>
   const data = summary.data
+  if (data.manual) return <>
+    <Card className="workspace-card billing-card"><h2>Save &amp; Send wallet</h2>
+      <dl className="workspace-definitions">
+        <Fact name="Available credits">{formatCount(data.wallet.available)}</Fact>
+        <Fact name="Used credits">{formatCount(data.wallet.used)}</Fact>
+      </dl>
+      <p>The EMBM eFiscal team allocates your credits. Sales Order saving uses zero credits.</p>
+    </Card>
+    <CreditHistory base={base} companies={data.companies} />
+  </>
   const refresh = async () => { await summary.refetch() }
   const checkout = catalog.data?.checkoutAvailable ?? false
   if (section === 'billing-history') return <BillingHistory base={base} />
   if (section === 'credits') return <CreditWallet base={base} data={data} checkout={checkout} refresh={refresh} />
+  if (!checkout) return <Link className="text-link" to={subsection('credits')}>View your Save &amp; Send Credits</Link>
   return <SubscriptionOverview base={base} data={data} plans={catalog.data?.plans ?? []} checkout={checkout} refresh={refresh} />
 }
 
@@ -292,10 +303,10 @@ function CreditWallet({ base, data, checkout, refresh }: {
         <Fact name="Credit utilization">{granted ? Math.round(wallet.used / granted * 100) : 0}% of granted credits used</Fact>
       </dl>
       <p>Authorized company files share this wallet. Sales Order saving uses zero credits.</p>
-      <a className="text-link" href="#buy-credits">Buy Credits</a>
+      {checkout ? <a className="text-link" href="#buy-credits">Buy Credits</a> : <p>The EMBM eFiscal team allocates your credits.</p>}
     </Card>
-    <BuyCredits data={data} checkout={checkout} base={base} />
-    <AutoTopUpForm base={base} data={data} refresh={refresh} />
+    {checkout && <><BuyCredits data={data} checkout={checkout} base={base} />
+      <AutoTopUpForm base={base} data={data} refresh={refresh} /></>}
     <Card className="workspace-card billing-card">
       <h2>Credit grants and expiration</h2>
       <Rows empty={!wallet.lots.length} label="Credit grant breakdown" headings={['Source', 'Effective date', 'Granted', 'Remaining', 'Reserved', 'Expires']}>

@@ -59,6 +59,8 @@ public static partial class TenantEndpoints
                 ? await next(context) : ApiSupport.Problem(403, "Company onboarding permission is required.");
         });
         onboarding.MapPost("/lookup", FindOnboardingSubscribers);
+        onboarding.MapGet("/requests/{id:guid}/setup", ConnectionRequests.Setup);
+        ConnectionRequests.MapVendor(onboarding);
         onboarding.MapPost("/{subscriberId:guid}/companies", CreateCompany);
         onboarding.MapGet("/{subscriberId:guid}/companies/{companyId:guid}/invitations", TeamEndpoints.CompanyAdministratorInvitations);
         onboarding.MapPost("/{subscriberId:guid}/companies/{companyId:guid}/invitations", TeamEndpoints.InviteCompanyAdministrator)
@@ -84,10 +86,14 @@ public static partial class TenantEndpoints
             select new { subscriber.Id, subscriber.Name, subscriber.CompanyLimit,
                 companies = db.Companies.Where(company => company.SubscriberId == subscriber.Id).OrderBy(company => company.RegisteredName)
                     .Select(company => new { company.Id, company.Code, company.RegisteredName }).ToArray() }).Take(50).ToListAsync(ct);
-        var rdos = await db.RdoReferences.Where(x => x.Active && (development || !x.DevelopmentFixture))
-            .OrderBy(x => x.Code).Select(x => new { x.Code, x.Name, x.DevelopmentFixture }).ToListAsync(ct);
-        return Results.Ok(new { subscribers, rdos });
+        return Results.Ok(new { subscribers, rdos = await OnboardingRdos(db, development, ct) });
     }
+
+    internal sealed record OnboardingRdo(string Code, string Name, bool DevelopmentFixture);
+
+    internal static Task<OnboardingRdo[]> OnboardingRdos(EfiscalDbContext db, bool development, CancellationToken ct) =>
+        db.RdoReferences.AsNoTracking().Where(x => x.Active && (development || !x.DevelopmentFixture))
+            .OrderBy(x => x.Code).Select(x => new OnboardingRdo(x.Code, x.Name, x.DevelopmentFixture)).ToArrayAsync(ct);
 
     private static async Task<IResult> Workspace(HttpContext http, EfiscalDbContext db, IWebHostEnvironment environment, CancellationToken ct)
     {
@@ -199,13 +205,13 @@ public static partial class TenantEndpoints
         var subscriber = await db.Subscribers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == subscriberId, ct);
         if (subscriber is null || subscriber.DevelopmentFixture != http.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment())
             return TenantAccess.Missing();
-        if (subscriber.Status != CommercialStatus.Active || !await (from member in db.SubscriberMemberships
+        if (subscriber.Status != CommercialStatus.Active || (subscriber.Billing != ConnectionRequests.Manual && !await (from member in db.SubscriberMemberships
                 join user in db.Users on member.UserId equals user.Id
                 where member.SubscriberId == subscriberId && member.RoleId == "owner" && user.Kind == IdentityKind.Customer &&
-                    user.Status == IdentityStatus.Verified select member).AnyAsync(ct))
+                    user.Status == IdentityStatus.Verified select member).AnyAsync(ct)))
             return ApiSupport.Problem(409, "Company onboarding requires an active subscriber and verified account owner");
         if (!await new CreditEngine(db).AllowsOperations(subscriberId, DateTimeOffset.UtcNow, ct))
-            return ApiSupport.Problem(409, "The subscription does not allow new company files");
+            return ApiSupport.Problem(409, "The client's account does not allow new company files");
         var reference = await ActiveRdo(db, input.Taxpayer.RdoCode, http, ct);
         var branchReference = input.Branch.RdoCode is { Length: > 0 } code ? await ActiveRdo(db, code, http, ct) : null;
         if (reference is null || (!subscriber.DevelopmentFixture && (reference.DevelopmentFixture || branchReference?.DevelopmentFixture == true)) ||

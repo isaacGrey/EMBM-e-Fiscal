@@ -4,7 +4,7 @@ Start with the AccountingSuite installation on Windows. A local directory identi
 
 ## Connect from the eFiscal marketplace
 
-1. In EMBM eFiscal, select the company in **Company File**. Open **Integrations → Integration Marketplace → AccountingSuite / 1C** and check your plan eligibility. The listing shows purchase and connection availability for your subscriber account.
+1. Ask the EMBM eFiscal team for AccountingSuite access when submitting your connection request. After onboarding, select the company in **Company File**, then open **Integrations → Integration Marketplace → AccountingSuite / 1C** to review access and bridge setup.
 2. Ask the AccountingSuite administrator to confirm the intended infobase and publish its test copy through 1C. Keep it on Windows loopback or an approved private network. Use HTTPS away from loopback. Create a dedicated service account with only the permissions needed for the operations being tested. Run the metadata check below from the Windows host and enter its credentials in the local prompt.
 3. Once live setup is available, the eFiscal Account Owner registers the approved Windows bridge. Select the database discovered and authorized through that bridge for the matching Company File. Confirm the branch, customer, product, unit, currency, tax and document references before testing. Enter service credentials locally on the bridge host.
 4. Verify posting and readback for each enabled document type, including line discounts and source links. Verify that AccountingSuite users can view eFiscal-originated copies and are denied editing, unposting and deletion. Activate synchronization after these checks pass.

@@ -504,3 +504,13 @@ Verified with the Release and frontend production builds, all 72 PostgreSQL test
 Onboarding and Company Profile show the PNG upload limit of 1,600 pixels per side and 64 KiB. Vendor Fiscal Defaults shows the same limits and the shared Sales Invoice print box of 40 × 36 pt, approximately 14.1 × 12.7 mm. The onboarding preview displays the selected pixel dimensions. Client and API validation enforce the upload bounds.
 
 Release and frontend production builds passed. Four targeted API tests passed. Desktop and mobile tests accepted a 1,600 × 1,600 PNG and rejected a 1,601-pixel-wide logo before upload. Refreshed Graphify. No migration was needed.
+
+## Manual connection requests and vendor-managed credits
+
+The public website routes clients to Request a connection. The vendor inbox stores business and contact details, opens an email reply, and tracks contact and approval. Approval creates an active client account with a user limit and an empty Save & Send wallet. The existing vendor wizard creates the company file and invites the approved contact as its first Account Owner. Vendor Client Credits records allocations through the existing ledger. The client can see their balance and usage.
+
+Public subscription registration, checkout, automatic top-up settings and payment-test offers are disabled in the default workflow. The preserved simulator and sandbox offers require explicit Development configuration. The AccountingSuite listing recognizes vendor-approved AccountingSuite requests under the existing single-bridge and environment restrictions.
+
+The `20261212141242_VendorConnectionRequests` migration applied to the local development database and a fresh test schema. EF found no pending model changes. The Release API and frontend builds passed. All 73 PostgreSQL API tests passed, including request authorization, invitation acceptance and idempotent credit allocation. Fifteen Chromium checks passed across desktop, tablet and mobile, including request submission, company setup, invitation and credit allocation. The local mailbox received synthetic request notifications. Refreshed the code-only Graphify graph.
+
+The next rollout step is to configure the verified eFiscal intake mailbox and approved SMTP relay and verify delivery in the intended environment. Live identity invitations and vendor sign-in retain their existing production email and authentication requirements. Direct payments are deferred.

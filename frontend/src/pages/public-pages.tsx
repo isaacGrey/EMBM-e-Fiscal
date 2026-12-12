@@ -29,7 +29,7 @@ export function Integrations() {
     <section className="section section-tint"><div className="container">
       <SectionIntro label="E-COMMERCE" title="Eligible source orders" text="These planned connectors will support electronic invoice issuance from eligible source orders. A source order by itself does not issue an invoice." />
       <IntegrationCards kind="commerce" />
-      <Link className="text-link section-link" to="/pricing">Compare plan eligibility <ArrowRight size={16} /></Link>
+      <Link className="text-link section-link" to="/request-connection">Request a connection <ArrowRight size={16} /></Link>
     </div></section>
   </main>
 }
@@ -37,11 +37,11 @@ export function Integrations() {
 export function HowItWorks() {
   return <main id="main-content">
     <PageIntro label="INVOICE WORKFLOW" title="How it works">
-      Follow the planned path from subscription and company setup to issuing and reconciling electronic invoices.
+      Start with a connection request and work with our team to set up your company for electronic invoicing.
     </PageIntro>
     <section className="section"><div className="container">
-      <SectionIntro label="SUBSCRIPTION PREVIEW" title="Start with Save & Send Credits" text="Compare monthly and annual allowances, then try the registration preview. Company and taxpayer details belong to company onboarding after verified provisioning." />
-      <Link className="text-link section-link" to="/pricing">Compare subscriptions <ArrowRight size={16} /></Link>
+      <SectionIntro label="GETTING STARTED" title="Tell us about your business" text="Share your business contact and the type of connection you need. The EMBM eFiscal team will follow up by email and set up your company file after review." />
+      <Link className="text-link section-link" to="/request-connection">Request a connection <ArrowRight size={16} /></Link>
     </div></section>
     <section className="section section-tint"><div className="container">
       <SectionIntro label="COMPANY ONBOARDING" title="Set up and issue electronic invoices" text="Company onboarding, connector setup, and live invoice issuance will follow the verified account workflow." />
@@ -65,9 +65,9 @@ export function Faq() {
 
 const resources = [
   { icon: FileText, title: 'Electronic invoice workflow', text: 'See where company setup, issuance, delivery, and reconciliation fit.', path: '/how-it-works', action: 'View workflow' },
-  { icon: BookOpen, title: 'Save & Send Credits guide', text: 'Estimate Save & Send Credits and review planned Additional Credits.', path: '/pricing#estimator', action: 'Estimate credits' },
+  { icon: BookOpen, title: 'Company onboarding', text: 'Tell us about your business and the connection you need.', path: '/request-connection', action: 'Request a connection' },
   { icon: Link2, title: 'Connector availability', text: 'Find the status of accounting and e-commerce connectors.', path: '/integrations', action: 'View integrations' },
-  { icon: CircleHelp, title: 'Common questions', text: 'Read about Sales Orders, immutable invoices, pricing, and regulator access.', path: '/faq', action: 'Read the FAQ' },
+  { icon: CircleHelp, title: 'Common questions', text: 'Read about Sales Orders, issued invoices, credits, and regulator access.', path: '/faq', action: 'Read the FAQ' },
 ]
 
 export function Resources() {
@@ -107,12 +107,13 @@ export function Contact() {
 
   return <main id="main-content">
     <PageIntro label="CONTACT & SUPPORT" title="How can we help?">
-      Find answers about subscriptions, connectors, and the Philippine e-Invoicing preview.
+      Find answers about onboarding, connectors, and Philippine e-Invoicing.
     </PageIntro>
     <section className="section"><div className="container pricing-grid support-layout">
       <div>
         <SectionIntro label="SELF-SERVICE HELP" title="Find an answer" text="Check common questions and current availability before preparing an inquiry." />
         <div className="support-links">
+          <Link className="text-link" to="/request-connection">Request a connection <ArrowRight size={15} /></Link>
           <Link className="text-link" to="/faq">Frequently asked questions <ArrowRight size={15} /></Link>
           <Link className="text-link" to="/resources">e-Invoicing resources <ArrowRight size={15} /></Link>
           <Link className="text-link" to="/integrations">Integration status <ArrowRight size={15} /></Link>
@@ -123,7 +124,7 @@ export function Contact() {
         <p>Build a request to copy into your existing support conversation. This preview does not send messages. Omit credentials, tax IDs, and invoice data.</p>
         <form className="support-form" onSubmit={prepareRequest}>
           <Field id="support-topic" label="Topic"><Select id="support-topic" name="topic">
-            <option>Subscription and Save &amp; Send Credits</option><option>Connectors</option><option>Electronic invoicing</option><option>Preview issue</option>
+            <option>Save &amp; Send Credits</option><option>Connectors</option><option>Electronic invoicing</option><option>Preview issue</option>
           </Select></Field>
           <Field id="support-details" label="Question or issue"><textarea className="control" id="support-details" name="details" rows={4} maxLength={1000} required /></Field>
           <Button type="submit">Prepare request</Button>

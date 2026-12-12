@@ -85,3 +85,4 @@
   .vendor-console-account .badge { display: none; }
   .vendor-console-account .button { padding-inline: 8px; }
 }
+.request-notes { white-space: pre-wrap; overflow-wrap: anywhere; }

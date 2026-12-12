@@ -54,7 +54,7 @@ export async function currentUser() {
 
 export const sessionQuery = { queryKey: ['account-session'], queryFn: currentUser, retry: false } as const
 
-export type Subscriber = { id: string; name: string; planId: string; status: string; roleId: string; companyLimit: number; userLimit: number; developmentFixture: boolean }
+export type Subscriber = { id: string; name: string; planId: string; billing: 'monthly' | 'annual' | 'manual'; status: string; roleId: string; companyLimit: number; userLimit: number; developmentFixture: boolean }
 export type ActiveContext = { subscriberId: string; companyId: string; branchId: string | null }
 export type WorkspaceData = { subscribers: Subscriber[]; active: ActiveContext | null; pending: PendingSubscription | null }
 export type CompanyInput = { code: string; registeredName: string; tradeName: string; businessClassification: string; address: string; email: string; phone: string }

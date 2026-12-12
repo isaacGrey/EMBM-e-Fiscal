@@ -8,7 +8,6 @@ const navigation = [
   { label: 'Features', to: '/features' },
   { label: 'Integrations', to: '/integrations' },
   { label: 'How It Works', to: '/how-it-works' },
-  { label: 'Pricing', to: '/pricing' },
   { label: 'Resources', to: '/resources' },
 ]
 
@@ -21,7 +20,7 @@ function PublicHeader() {
         <NavLink key={to} to={to}>{label}</NavLink>)}</nav>
       <div className="header-actions">
         <Button variant="ghost" asChild><Link to="/sign-in">Sign In</Link></Button>
-        <Button asChild><Link to="/get-started">Get Started <ArrowRight size={15} /></Link></Button>
+        <Button asChild><Link to="/request-connection">Request a connection <ArrowRight size={15} /></Link></Button>
       </div>
       <button type="button" className="icon-button menu-toggle" aria-expanded={open} aria-controls="mobile-nav"
         aria-label={open ? 'Close navigation' : 'Open navigation'} onClick={() => setOpen(!open)}>
@@ -33,7 +32,7 @@ function PublicHeader() {
       <Link to="/faq" onClick={() => setOpen(false)}>FAQ</Link>
       <Link to="/contact" onClick={() => setOpen(false)}>Contact &amp; Support</Link>
       <Link to="/sign-in" onClick={() => setOpen(false)}>Sign In</Link>
-      <Link to="/get-started" onClick={() => setOpen(false)}>Get Started <ArrowRight size={15} /></Link>
+      <Link to="/request-connection" onClick={() => setOpen(false)}>Request a connection <ArrowRight size={15} /></Link>
     </nav>
   </header>
 }

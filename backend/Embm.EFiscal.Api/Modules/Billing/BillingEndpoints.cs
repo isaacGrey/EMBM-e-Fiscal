@@ -20,10 +20,10 @@ internal static class BillingEndpoints
         workspace.MapGet("/payments", Payments);
         workspace.MapGet("/provider-records", ProviderBilling.Records);
         workspace.MapGet("/credits", Ledger);
-        workspace.MapPut("/subscription", Settings);
-        workspace.MapPut("/auto-top-up", AutoTopUp);
-        if (app.Environment.IsDevelopment())
+        if (BillingCatalog.CheckoutEnabled(app.Environment, app.Configuration))
         {
+            workspace.MapPut("/subscription", Settings);
+            workspace.MapPut("/auto-top-up", AutoTopUp);
             client.MapPost("/checkout", StartInitial);
             workspace.MapPost("/checkout", StartWorkspace);
             client.MapGet("/checkout/{id:guid}", GetCheckout);
@@ -34,20 +34,23 @@ internal static class BillingEndpoints
                 client.MapPost("/paymongo-sandbox/checkout", StartSandbox).RequireRateLimiting("identity");
                 client.MapPost("/checkout/{id:guid}/paymongo-sandbox", CheckSandbox).RequireRateLimiting("identity");
             }
-            app.MapVendorBilling();
         }
+        app.MapVendorBilling();
     }
 
     private static async Task<IResult> Catalog(EfiscalDbContext db, IWebHostEnvironment environment, IConfiguration configuration,
         IServiceProvider services, CancellationToken ct)
     {
+        if (!BillingCatalog.CheckoutEnabled(environment, configuration))
+            return Results.Ok(new { plans = Array.Empty<object>(), packages = Array.Empty<object>(), checkoutAvailable = false,
+                testOffers = Array.Empty<object>(), payMongoSandboxAvailable = false });
         var now = DateTimeOffset.UtcNow;
         var plans = await BillingCatalog.PublishedPlans(db, now).OrderBy(x => x.MonthlyPrice).ToArrayAsync(ct);
         var packages = await BillingCatalog.PublishedPackages(db, now).OrderBy(x => x.Credits).ToArrayAsync(ct);
         var enabled = BillingCatalog.TestOffersEnabled(environment, configuration);
         var testOffers = enabled ? await BillingCatalog.TestPlans(db).OrderBy(x => x.AnnualPrice).ToArrayAsync(ct) : [];
         return Results.Ok(new { plans = plans.Select(BillingCatalog.PublicPlan), packages = packages.Select(PublicPackage),
-            checkoutAvailable = environment.IsDevelopment(), testOffers = testOffers.Select(BillingCatalog.PublicPlan),
+            checkoutAvailable = true, testOffers = testOffers.Select(BillingCatalog.PublicPlan),
             payMongoSandboxAvailable = enabled && services.GetRequiredService<PayMongoSandbox>().Available });
     }
 
@@ -150,21 +153,32 @@ internal static class BillingEndpoints
 
     private static async Task<IResult> Summary(Guid subscriber, HttpContext http, EfiscalDbContext db, CreditEngine engine, CancellationToken ct)
     {
-        if (await TenantAccess.ResolveAsync(db, http, subscriber, "Billing.View", ct) is null) return TenantAccess.Missing();
+        var access = await TenantAccess.ResolveAsync(db, http, subscriber, "Billing.View", ct, existingRecords: true);
+        if (access is null) return TenantAccess.Missing();
         var now = DateTimeOffset.UtcNow;
         await using var tx = await db.LockSubscriberAsync(subscriber, ct);
         var subscription = await db.SubscriberSubscriptions.FindSubscriber(subscriber, ct);
         var wallet = await db.CreditWallets.SingleOrDefaultAsync(x => x.SubscriberId == subscriber, ct);
-        if (subscription is null || wallet is null) return Results.Ok(new { available = false });
-        var plan = await db.PlanVersions.SingleAsync(x => x.Id == subscription.PlanVersionId, ct);
-        var nextPlan = subscription.NextPlanVersionId is Guid next ? await db.PlanVersions.SingleAsync(x => x.Id == next, ct) : plan;
+        if (wallet is null || (subscription is null && access.Subscriber.Billing != ConnectionRequests.Manual))
+            return Results.Ok(new { available = false });
         await engine.Refresh(wallet, subscription, now, ct);
         var lots = await db.CreditLots.AsNoTracking().Where(x => x.WalletId == wallet.Id && x.EffectiveAt <= now).OrderBy(x => x.EffectiveAt).ThenBy(x => x.Id)
             .Select(x => new { x.Id, x.Source, x.Granted, x.Remaining, x.Reserved, x.EffectiveAt, x.ExpiresAt }).ToArrayAsync(ct);
         var totals = await db.CreditLedgerEntries.Where(x => x.WalletId == wallet.Id && (x.EventType == "Consumption" || x.EventType == "Expiry"))
             .GroupBy(x => x.EventType).Select(g => new { Event = g.Key, Quantity = g.Sum(x => (long)x.Quantity) }).ToDictionaryAsync(x => x.Event, x => x.Quantity, ct);
-        var topUp = await db.AutoTopUpPreferences.AsNoTracking().SingleOrDefaultAsync(x => x.SubscriberId == subscriber, ct);
         var companies = await db.Companies.Where(x => x.SubscriberId == subscriber).OrderBy(x => x.RegisteredName).Select(x => new { x.Id, name = x.RegisteredName }).ToArrayAsync(ct);
+        var balances = new { available = lots.Sum(x => (long)x.Remaining - x.Reserved), reserved = lots.Sum(x => (long)x.Reserved),
+            included = lots.Where(x => x.Source is "Subscription" or "Renewal").Sum(x => (long)x.Remaining),
+            purchased = lots.Where(x => x.Source == "Purchased").Sum(x => (long)x.Remaining), used = totals.GetValueOrDefault("Consumption"),
+            expired = totals.GetValueOrDefault("Expiry"), lots };
+        if (subscription is null)
+        {
+            await tx.CommitAsync(ct);
+            return Results.Ok(new { available = true, manual = true, companies, wallet = balances });
+        }
+        var plan = await db.PlanVersions.SingleAsync(x => x.Id == subscription.PlanVersionId, ct);
+        var nextPlan = subscription.NextPlanVersionId is Guid next ? await db.PlanVersions.SingleAsync(x => x.Id == next, ct) : plan;
+        var topUp = await db.AutoTopUpPreferences.AsNoTracking().SingleOrDefaultAsync(x => x.SubscriberId == subscriber, ct);
         var users = await db.SubscriberMemberships.CountAsync(x => x.SubscriberId == subscriber, ct);
         var renewal = await db.CheckoutOrders.Where(x => x.SubscriberId == subscriber && x.Purpose == CheckoutService.Renewal
                 && x.CreatedAt >= subscription.PeriodEnd).OrderByDescending(x => x.CreatedAt).Select(x => (PaymentStatus?)x.Payment.Status).FirstOrDefaultAsync(ct);
@@ -181,10 +195,7 @@ internal static class BillingEndpoints
             renewalAmount = nextPlan.Price(subscription.NextFrequency ?? subscription.BillingFrequency), hasPaymentMethod = method,
             renewalAvailable = now >= subscription.PeriodEnd && !subscription.CancelAtPeriodEnd && plan.RenewalAllowed,
             currentIncluded = plan.Credits(subscription.BillingFrequency), companies, users, topUp, packages = packages.Select(PublicPackage),
-            wallet = new { available = lots.Sum(x => (long)x.Remaining - x.Reserved), reserved = lots.Sum(x => (long)x.Reserved),
-                included = lots.Where(x => x.Source is "Subscription" or "Renewal").Sum(x => (long)x.Remaining),
-                purchased = lots.Where(x => x.Source == "Purchased").Sum(x => (long)x.Remaining), used = totals.GetValueOrDefault("Consumption"),
-                expired = totals.GetValueOrDefault("Expiry"), lots }
+            wallet = balances
         });
     }
 

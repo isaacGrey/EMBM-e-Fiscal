@@ -10,8 +10,8 @@ type OnboardingLookup = {
   rdos: RdoReference[]
 }
 
-export function VendorOnboarding({ invitationsOnly = false, canReview = false, canAssignBir = false }: {
-  invitationsOnly?: boolean; canReview?: boolean; canAssignBir?: boolean
+export function VendorOnboarding({ invitationsOnly = false, canReview = false, canAssignBir = false, canManageCredits = false }: {
+  invitationsOnly?: boolean; canReview?: boolean; canAssignBir?: boolean; canManageCredits?: boolean
 }) {
   const cache = useQueryClient()
   const [params] = useSearchParams()
@@ -55,12 +55,14 @@ export function VendorOnboarding({ invitationsOnly = false, canReview = false, c
     ?? (selected?.companies.length === 1 ? selected.companies[0].id : '')
   const focusedSubscriber = params.get('subscriber')
   const focusedCompany = params.get('company')
+  const request = params.get('request')
+  if (!invitationsOnly && request) return <ManualCompanySetup key={request} request={request} canManageCredits={canManageCredits} />
   if (invitationsOnly && focusedSubscriber && focusedCompany)
     return <FocusedClientAccess key={focusedSubscriber + focusedCompany} subscriber={focusedSubscriber} companyId={focusedCompany} />
   return <>
     <Card className="workspace-card">
       <h2>{invitationsOnly ? 'Find the client company' : 'Client company setup'}</h2>
-      {!invitationsOnly && <p>Start onboarding with the verified Account Owner. Set up the company details, logo, first branch, and document numbering here.</p>}
+      {!invitationsOnly && <p>For a new client, start in <Link className="text-link" to="/portal/vendor/connection-requests">Connection Requests</Link>. To add a company for an existing client, find their verified Account Owner.</p>}
       {canReview && !invitationsOnly && <Link className="text-link" to="/portal/vendor/taxpayer-review">Open taxpayer verification</Link>}
       <form className="workspace-form" onSubmit={event => {
         event.preventDefault()
@@ -97,6 +99,41 @@ export function VendorOnboarding({ invitationsOnly = false, canReview = false, c
     {!invitationsOnly && lookup && selected && selected.companies.length < selected.companyLimit && (newCompany
       ? <Button type="button" variant="light" onClick={() => setCreated(undefined)}>Set up another company</Button>
       : <CompanyWizard key={'company-' + subscriber} path={'/vendor/onboarding/' + subscriber} rdos={lookup.rdos} complete={companyCreated} />)}
+  </>
+}
+
+function ManualCompanySetup({ request, canManageCredits }: { request: string; canManageCredits: boolean }) {
+  const cache = useQueryClient()
+  const setup = useQuery({
+    queryKey: ['manual-company-setup', request],
+    queryFn: () => api<{ id: string; name: string; email: string; phone: string; ownerAssigned: boolean; companies: CreatedCompany[]; rdos: RdoReference[] }>(
+      '/vendor/onboarding/requests/' + encodeURIComponent(request) + '/setup'),
+    retry: false,
+  })
+  if (setup.isPending) return <LoadingState />
+  if (setup.isError) return <ErrorState>{errorMessage(setup.error)}</ErrorState>
+  const { id, name, email, phone, companies, rdos, ownerAssigned } = setup.data
+  const company = companies[0]
+  return <>
+    <Card className="workspace-card">
+      <Link className="text-link" to="/portal/vendor/connection-requests">Back to connection requests</Link>
+      <h2>{name}</h2>
+      {company ? <>
+        <p role="status">Company file created. {company.registeredName}</p>
+        <div className="access-actions">
+          <Link className="text-link" to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber: id, company: company.id })}>Manage client users</Link>
+          {canManageCredits && <Link className="text-link" to={'/portal/vendor/credits?' + new URLSearchParams({ subscriber: id })}>Allocate client credits</Link>}
+        </div>
+      </> : <p>Confirm the business details before creating the company file.</p>}
+    </Card>
+    {company ? <InviteAdministrator subscriber={id} companies={companies} companyId={company.id} selectCompany={() => {}}
+      showHistory fixedCompany initialRole="company-admin" ownerEmail={ownerAssigned ? undefined : email} />
+      : <CompanyWizard path={'/vendor/onboarding/' + id} rdos={rdos} suggestedCompany={{ registeredName: name, email, phone }}
+        complete={() => {
+          void setup.refetch()
+          void cache.invalidateQueries({ queryKey: ['connection-requests'] })
+          void cache.invalidateQueries({ queryKey: ['vendor-monitoring'] })
+        }} />}
   </>
 }
 
@@ -147,9 +184,9 @@ function FocusedClientAccess({ subscriber, companyId }: { subscriber: string; co
   </>
 }
 
-function InviteAdministrator({ subscriber, companies, companyId, selectCompany, showHistory, fixedCompany = false, initialRole = 'client-operator' }: {
+function InviteAdministrator({ subscriber, companies, companyId, selectCompany, showHistory, fixedCompany = false, initialRole = 'client-operator', ownerEmail }: {
   subscriber: string; companies: CreatedCompany[]; companyId: string; selectCompany: (id: string) => void
-  showHistory: boolean; fixedCompany?: boolean; initialRole?: 'client-operator' | 'company-admin'
+  showHistory: boolean; fixedCompany?: boolean; initialRole?: 'client-operator' | 'company-admin'; ownerEmail?: string
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -160,14 +197,14 @@ function InviteAdministrator({ subscriber, companies, companyId, selectCompany, 
   async function invite(data: FormData) {
     setBusy(true); setError(''); setSent(false)
     try {
-      await api(path, 'POST', { email: data.get('email'), roleId: data.get('role') })
+      await api(path, 'POST', { email: ownerEmail ?? data.get('email'), roleId: ownerEmail ? 'owner' : data.get('role') })
       if (showHistory) await history.refetch()
       setSent(true)
     } catch (failure) { setError(errorMessage(failure)) }
     finally { setBusy(false) }
   }
-  return <Card className="workspace-card"><h2>Invite a client user</h2>
-    <p>The invitation is limited to the selected company file.</p>
+  return <Card className="workspace-card"><h2>{ownerEmail ? 'Invite the account owner' : 'Invite a client user'}</h2>
+    <p>{ownerEmail ? 'The approved contact will receive an invitation to set up their access.' : 'The invitation is limited to the selected company file.'}</p>
     {showHistory && !fixedCompany && companyId && <Link className="text-link"
       to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber, company: companyId })}>Open company user list</Link>}
     <form className="workspace-form" onSubmit={event => { event.preventDefault(); void invite(new FormData(event.currentTarget)) }}>
@@ -176,10 +213,11 @@ function InviteAdministrator({ subscriber, companies, companyId, selectCompany, 
         <option value="">Select a company</option>
         {companies.map(company => <option value={company.id} key={company.id}>{company.code} · {company.registeredName}</option>)}
       </Select></Field>}
-      <Field id="invite-administrator" label="Client user email"><Input id="invite-administrator" name="email" type="email" maxLength={254} required /></Field>
-      <Field id="invite-company-role" label="Company role"><Select id="invite-company-role" name="role" defaultValue={initialRole}>
+      <Field id="invite-administrator" label={ownerEmail ? 'Account owner email' : 'Client user email'}><Input id="invite-administrator" name="email"
+        type="email" maxLength={254} defaultValue={ownerEmail} readOnly={!!ownerEmail} required /></Field>
+      {!ownerEmail && <Field id="invite-company-role" label="Company role"><Select id="invite-company-role" name="role" defaultValue={initialRole}>
         <option value="client-operator">Client Operator</option><option value="company-admin">Company Administrator</option>
-      </Select></Field>
+      </Select></Field>}
       <Button type="submit" disabled={busy || !companyId}>Send setup invitation</Button>
     </form>
     {sent && <p role="status">Setup invitation created.</p>}
@@ -188,7 +226,7 @@ function InviteAdministrator({ subscriber, companies, companyId, selectCompany, 
       {history.isPending ? <LoadingState /> : history.isError ? <ErrorState>{errorMessage(history.error)}</ErrorState> :
         history.data.invitations.length ? <Table className="workspace-table vendor-invitation-table" aria-label="Company invitations">
           <thead><tr><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Expires · Manila</th></tr></thead>
-          <tbody>{history.data.invitations.map(item => <tr key={item.id}><td>{item.email}<br />{item.roleId === 'client-operator' ? 'Client Operator' : 'Company Administrator'}</td>
+          <tbody>{history.data.invitations.map(item => <tr key={item.id}><td>{item.email}<br />{item.roleId === 'owner' ? 'Account Owner' : item.roleId === 'client-operator' ? 'Client Operator' : 'Company Administrator'}</td>
             <td><Badge tone={item.status === 'Accepted' ? 'success' : item.status === 'Pending' ? 'warning' : 'neutral'}>{item.status}</Badge></td>
             <td>{manilaTimestamp.format(new Date(item.expiresAt))}</td></tr>)}</tbody>
         </Table> : <p>No vendor invitations for this company.</p>}

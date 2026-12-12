@@ -133,7 +133,7 @@ public static class TeamEndpoints
         var access = await TenantAccess.ResolveAsync(db, http, subscriberId, Permissions.UsersInvite, ct);
         if (access is null) return TenantAccess.Missing();
         if (!await new CreditEngine(db).AllowsOperations(subscriberId, DateTimeOffset.UtcNow, ct))
-            return ApiSupport.Problem(409, "The subscription does not allow new invitations");
+            return ApiSupport.Problem(409, "The client's account does not allow new invitations");
         if (!Permissions.CanAssign(access.Role, input.RoleId)) return ApiSupport.Problem(403, "This role cannot be assigned");
         if (await TenantAccess.Companies(db, subscriberId, actor, access).CountAsync(x => companyIds.Contains(x.Id), ct) != companyIds.Length)
             return TenantAccess.Missing();
@@ -151,7 +151,7 @@ public static class TeamEndpoints
         var invitations = await (from scope in db.InvitationCompanies.AsNoTracking()
             join invite in db.Invitations on new { scope.SubscriberId, Id = scope.InvitationId } equals new { invite.SubscriberId, invite.Id }
             where scope.SubscriberId == subscriberId && scope.CompanyId == companyId && invite.VendorInvitedById != null &&
-                (invite.RoleId == Permissions.Administrator || invite.RoleId == Permissions.ClientOperator)
+                (invite.RoleId == Permissions.Administrator || invite.RoleId == Permissions.ClientOperator || invite.RoleId == Permissions.Owner)
             orderby invite.ExpiresAt descending, invite.Id
             select new { invite.Id, invite.Email, invite.ExpiresAt, invite.RoleId,
                 status = invite.AcceptedAt != null ? "Accepted" : invite.ExpiresAt > now ? "Pending" : "Expired" }).Take(25).ToArrayAsync(ct);
@@ -163,8 +163,8 @@ public static class TeamEndpoints
     {
         if (!ApiSupport.Email(input.Email) || env.IsDevelopment() && !input.Email.EndsWith(".test", StringComparison.OrdinalIgnoreCase))
             return ApiSupport.Invalid("email", env.IsDevelopment() ? "Use a synthetic .test email address." : "Enter a valid email address.");
-        if (input.RoleId is not (Permissions.Administrator or Permissions.ClientOperator))
-            return ApiSupport.Invalid("roleId", "Choose a company administrator or client operator.");
+        if (input.RoleId is not (Permissions.Administrator or Permissions.ClientOperator or Permissions.Owner))
+            return ApiSupport.Invalid("roleId", "Choose an eligible client role.");
         if (!delivery.Available) return ApiSupport.Problem(503, "Invitation email delivery is unavailable");
         var actor = http.UserId();
         await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
@@ -173,6 +173,12 @@ public static class TeamEndpoints
             x.Status == CommercialStatus.Active && x.DevelopmentFixture == env.IsDevelopment(), ct);
         if (subscriber is null || !await db.Companies.AnyAsync(x => x.SubscriberId == subscriberId && x.Id == companyId, ct))
             return TenantAccess.Missing();
+        if (input.RoleId == Permissions.Owner)
+        {
+            if (subscriber.Billing != ConnectionRequests.Manual)
+                return ApiSupport.Invalid("roleId", "Choose a company administrator or client operator.");
+            if (!await CanInviteManualOwner(subscriber, input.Email, db, ct)) return TenantAccess.Missing();
+        }
         if (!await new CreditEngine(db).AllowsOperations(subscriberId, DateTimeOffset.UtcNow, ct))
             return ApiSupport.Problem(409, "The subscription does not allow new invitations");
         return await IssueInvitation(subscriber, actor, input.Email, input.RoleId, [companyId], db, delivery, transaction, ct,
@@ -182,6 +188,15 @@ public static class TeamEndpoints
     private static Task<bool> OnboardingCompany(EfiscalDbContext db, Guid subscriber, Guid company, bool development, CancellationToken ct) =>
         db.Companies.AnyAsync(x => x.SubscriberId == subscriber && x.Id == company &&
             db.Subscribers.Any(s => s.Id == subscriber && s.DevelopmentFixture == development), ct);
+
+    private static async Task<bool> CanInviteManualOwner(Subscriber subscriber, string email, EfiscalDbContext db, CancellationToken ct)
+    {
+        if (subscriber.Billing != ConnectionRequests.Manual) return false;
+        var contact = await db.Set<ConnectionRequest>().Where(x => x.SubscriberId == subscriber.Id)
+            .Select(x => x.Email).SingleOrDefaultAsync(ct);
+        return string.Equals(contact, email.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            !await db.SubscriberMemberships.AnyAsync(x => x.SubscriberId == subscriber.Id && x.RoleId == Permissions.Owner, ct);
+    }
 
     internal static async Task<IResult> CompanyOperators(Guid subscriberId, Guid companyId, string? q, HttpContext http,
         EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
@@ -291,7 +306,7 @@ public static class TeamEndpoints
         if (invite is null || invite.AcceptedAt is not null || invite.ExpiresAt <= now || subscriber?.Status != CommercialStatus.Active ||
             (!development && subscriber.DevelopmentFixture)) return InvalidLink();
         if (!await new CreditEngine(db).AllowsOperations(subscriberId, now, ct))
-            return ApiSupport.Problem(409, "The subscription does not allow invitation acceptance");
+            return ApiSupport.Problem(409, "The client's account does not allow invitation acceptance");
 
         var actorRole = await (from m in db.SubscriberMemberships
                         join u in db.Users on m.UserId equals u.Id
@@ -300,7 +315,8 @@ public static class TeamEndpoints
         var companies = await db.InvitationCompanies.Where(x => x.SubscriberId == subscriberId && x.InvitationId == invite.Id)
             .Select(x => x.CompanyId).ToArrayAsync(ct);
         var vendorInvitation = invite.VendorInvitedById is Guid vendor && companies.Length == 1 &&
-            invite.RoleId is (Permissions.Administrator or Permissions.ClientOperator) &&
+            (invite.RoleId is Permissions.Administrator or Permissions.ClientOperator ||
+                (invite.RoleId == Permissions.Owner && await CanInviteManualOwner(subscriber, invite.Email, db, ct))) &&
             development == subscriber.DevelopmentFixture && await CanOnboardCompany(db, vendor, ct);
         if (!vendorInvitation && (actorRole is null || !Permissions.CanAssign(actorRole, invite.RoleId) ||
             !await db.RolePermissions.AnyAsync(x => x.RoleId == actorRole && x.PermissionId == Permissions.UsersInvite, ct))) return InvalidLink();

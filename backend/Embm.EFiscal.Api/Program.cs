@@ -59,6 +59,9 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("identity", http => RateLimitPartition.GetFixedWindowLimiter(
         (http.Connection.RemoteIpAddress?.ToString() ?? "unknown") + ":" + (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText,
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    options.AddPolicy("connection-request", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 6, Window = TimeSpan.FromMinutes(10), QueueLimit = 0 }));
     options.AddPolicy("company-email-preview", http => RateLimitPartition.GetFixedWindowLimiter(
         (http.Connection.RemoteIpAddress?.ToString() ?? "unknown") + ":" + (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText,
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
@@ -72,6 +75,7 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.Configure<PasswordHasherOptions>(options => options.IterationCount = 210_000);
 builder.Services.AddScoped<IIdentityEmail, IdentityEmail>();
+builder.Services.AddScoped<ConnectionRequestNotifier>();
 builder.Services.AddScoped<ICompanyMailSampleSink, CompanyMailSampleSink>();
 builder.Services.AddScoped<CreditEngine>();
 builder.Services.AddScoped<MasterRegistry>();
@@ -103,6 +107,8 @@ builder.Services.AddSingleton<IDocumentPdfRenderer>(services => services.GetRequ
 builder.Services.AddSingleton<IDocumentDeliveryAdapter, DevelopmentDocumentMailbox>();
 if (development && !string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Efiscal")))
     builder.Services.AddHostedService<DocumentOutboxWorker>();
+if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Efiscal")))
+    builder.Services.AddHostedService<ConnectionRequestMailWorker>();
 if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Efiscal")))
     builder.Services.AddHostedService<BillingMaintenance>();
 if (development)
@@ -146,6 +152,7 @@ app.UseAuthorization();
 if (development) app.MapOpenApi().AllowAnonymous();
 app.MapPlatform();
 app.MapIdentity();
+ConnectionRequests.Map(app);
 app.MapVendorAccess();
 app.MapTenants();
 app.MapCompanyConfiguration();

@@ -85,9 +85,12 @@ const initialSeries = [
 
 export type CreatedCompany = { id: string; code: string; registeredName: string }
 
-export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: RdoReference[]; complete: (company: CreatedCompany) => void }) {
+export function CompanyWizard({ path, rdos, complete, suggestedCompany }: {
+  path: string; rdos: RdoReference[]; complete: (company: CreatedCompany) => void
+  suggestedCompany?: Pick<CompanyInput, 'registeredName' | 'email' | 'phone'>
+}) {
   const [index, setIndex] = useState(0)
-  const [company, setCompany] = useState(emptyCompany)
+  const [company, setCompany] = useState({ ...emptyCompany, ...suggestedCompany })
   const [taxpayer, setTaxpayer] = useState({ ...emptyTaxpayer, effectiveFrom: manilaDate() })
   const [branch, setBranch] = useState(emptyBranch)
   const [logo, setLogo] = useState<Awaited<ReturnType<typeof readCompanyLogo>> | null>(null)

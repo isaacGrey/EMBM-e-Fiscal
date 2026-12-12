@@ -94,6 +94,8 @@
 .support-layout { align-items: start; }
 .support-links, .support-form { display: grid; gap: 12px; margin-top: 15px; }
 .support-form textarea { resize: vertical; }
+.support-form fieldset { margin: 0; padding: 0; min-width: 0; border: 0; }
+.support-form .check-row { display: flex; align-items: flex-start; gap: 8px; }
 
 @media (max-width: 890px) {
   .public-footer .footer-top nav { justify-content: flex-start; }

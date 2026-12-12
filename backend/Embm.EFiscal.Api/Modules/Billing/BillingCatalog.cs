@@ -8,8 +8,10 @@ internal static class BillingCatalog
     internal const string Demo = "free-demo";
     internal const string PaymentTest = "peso-payment-test";
     internal static bool IsTestPlan(string? code) => code is Demo or PaymentTest;
+    internal static bool CheckoutEnabled(IWebHostEnvironment environment, IConfiguration configuration) =>
+        environment.IsDevelopment() && configuration.GetValue<bool>("Billing:EnableSelfServiceCheckout");
     internal static bool TestOffersEnabled(IWebHostEnvironment environment, IConfiguration configuration) =>
-        environment.IsDevelopment() && configuration.GetValue<bool>("Billing:EnableTestOffers");
+        CheckoutEnabled(environment, configuration) && configuration.GetValue<bool>("Billing:EnableTestOffers");
     private static readonly DateTimeOffset SeedDate = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     public static void Seed(ModelBuilder model)

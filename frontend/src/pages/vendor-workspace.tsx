@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Activity, ArrowUpRight, Building2, CreditCard, LayoutDashboard, LogOut, Plug, Settings2, ShieldCheck, SlidersHorizontal, Users, Wallet,
+  Activity, ArrowUpRight, Building2, Inbox, LayoutDashboard, LogOut, Plug, Settings2, ShieldCheck, SlidersHorizontal, Users, Wallet,
 } from 'lucide-react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Brand } from '@/components/brand'
 import { Badge, Button, Card, ErrorState, LoadingState } from '@/components/ui'
 import { api, errorMessage, sessionQuery, type Session } from '@/lib/account-api'
+import { catalogQuery } from '@/lib/subscriptions'
 import { AccountShell } from './identity'
 import { VendorAccess } from './vendor-access'
 import { VendorAccreditationWorkspace } from './vendor-accreditation'
@@ -16,6 +17,7 @@ import { VendorConnect } from './vendor-connect'
 import { VendorFiscalDefaults } from './vendor-fiscal-defaults'
 import { VendorBirAccess, VendorDirectory, VendorOverview } from './vendor-monitoring'
 import { VendorOnboarding } from './vendor-onboarding'
+import { VendorConnectionRequests } from './vendor-connection-requests'
 import { VendorRegulatorySchemas } from './vendor-regulatory-schemas'
 import { VendorTaxpayerReview } from './vendor-taxpayer-review'
 import './workspace.css'
@@ -25,10 +27,10 @@ const root = '/portal/vendor'
 const navigation = [
   ['Operations', [
     ['', 'Dashboard', LayoutDashboard],
+    ['connection-requests', 'Connection Requests', Inbox],
     ['companies', 'Companies', Building2],
     ['client-users', 'Client User Access', Users],
-    ['subscribers', 'Subscribers & Purchasers', Users],
-    ['subscriptions', 'Subscription Monitoring', CreditCard],
+    ['subscribers', 'Client Accounts', Users],
     ['credits', 'Client Credits', Wallet],
   ]],
   ['Platform', [
@@ -56,6 +58,7 @@ function VendorConsole({ user }: { user: Session }) {
   const [signingOut, setSigningOut] = useState(false)
   const cache = useQueryClient()
   const navigate = useNavigate()
+  const checkout = useQuery(catalogQuery).data?.checkoutAvailable === true
   const [section = ''] = useLocation().pathname.slice(root.length + 1).split('/')
   const has = (permission: string) => user.vendor?.permissions.includes(permission) ?? false
   const canOnboard = has('Companies.OnboardClients')
@@ -64,7 +67,7 @@ function VendorConsole({ user }: { user: Session }) {
   const canReview = has('Vendor.Regulatory.Assign') || has('Vendor.Regulatory.ReviewAssigned')
   const canReviewAccreditation = !!user.vendor?.development && has('Accreditation.View')
   const tools = [
-    { section: 'platform', title: 'Commercial settings', allowed: true },
+    { section: 'platform', title: 'Platform settings', allowed: true },
     { section: 'access', title: 'Access management', allowed: !!user.vendor?.development && has('Access.ManageDevelopmentUsers') },
     { section: 'connectors', title: 'Universal API Connector Builder', allowed: canConnect },
     { section: 'accreditation', title: 'Regulatory Compliance', allowed: canReviewAccreditation },
@@ -82,7 +85,7 @@ function VendorConsole({ user }: { user: Session }) {
     ?? tools.find(tool => section === tool.section)?.title ?? 'Vendor workspace'
   const platform = tools.some(tool => tool.section === section && section !== 'connectors')
   const allowed = (path: string) => {
-    if (path === 'client-users') return canOnboard
+    if (path === 'client-users' || path === 'connection-requests') return canOnboard
     if (path === 'connectors') return canConnect
     if (path === 'bir-access') return canAssignBir
     if (path === 'fiscal-defaults') return has('FiscalDefaults.Manage')
@@ -105,9 +108,12 @@ function VendorConsole({ user }: { user: Session }) {
     case '':
       content = <VendorOverview section="overview" canOnboard={canOnboard} canConnect={canConnect} canAssignBir={canAssignBir} />
       break
+    case 'connection-requests':
+      content = canOnboard ? <VendorConnectionRequests /> : <ErrorState>Company onboarding permission is required.</ErrorState>
+      break
     case 'companies':
       content = <>
-        {canOnboard && <VendorOnboarding canReview={canReview} canAssignBir={canAssignBir} />}
+        {canOnboard && <VendorOnboarding canReview={canReview} canAssignBir={canAssignBir} canManageCredits={has('Billing.ManagePlatform')} />}
         <VendorDirectory key="companies" type="companies" canAssignBir={canAssignBir} canOnboard={canOnboard} />
       </>
       break
@@ -117,8 +123,13 @@ function VendorConsole({ user }: { user: Session }) {
     case 'subscribers': case 'security':
       content = <VendorDirectory key={section} type={section} />
       break
-    case 'subscriptions': case 'platform':
-      content = <VendorBilling key={section} monitoring={section === 'subscriptions'} canManage={has('Billing.ManagePlatform')} />
+    case 'subscriptions':
+      content = checkout ? <VendorBilling monitoring /> : <Card className="workspace-card">
+        <Link className="text-link" to={root + '/credits'}>Open Client Credits</Link>
+      </Card>
+      break
+    case 'platform':
+      content = checkout ? <VendorBilling canManage={has('Billing.ManagePlatform')} /> : null
       break
     case 'credits':
       content = has('Billing.ManagePlatform') ? <VendorCreditManagement /> : <VendorOverview section="credits" />
@@ -167,7 +178,7 @@ function VendorConsole({ user }: { user: Session }) {
       <section className="vendor-console-content" aria-labelledby="vendor-page-title">
         <div className="vendor-page-heading">
           <h1 id="vendor-page-title">{title}</h1>
-          {!section && canOnboard && <Button asChild><Link to={root + '/companies'}>Set up a client <ArrowUpRight size={16} /></Link></Button>}
+          {!section && canOnboard && <Button asChild><Link to={root + '/connection-requests'}>Review connection requests <ArrowUpRight size={16} /></Link></Button>}
         </div>
         {error && <ErrorState>{error}</ErrorState>}
         {platform && <nav aria-label="Platform administration tools" className="vendor-subnav">

@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-dom'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/plus-jakarta-sans'
 import './styles.css'
@@ -9,9 +9,11 @@ import './public-pages.css'
 import { Home } from '@/pages/home'
 import { PublicLayout } from '@/components/public-layout'
 import { LoadingState } from '@/components/ui'
+import { catalogQuery } from '@/lib/subscriptions'
 
 const GetStarted = lazy(() => import('@/pages/registration').then(module => ({ default: module.GetStarted })))
 const Pricing = lazy(() => import('@/pages/pricing').then(module => ({ default: module.Pricing })))
+const ConnectionRequest = lazy(() => import('@/pages/connection-request').then(module => ({ default: module.ConnectionRequest })))
 const Features = lazy(() => import('@/pages/public-pages').then(module => ({ default: module.Features })))
 const Integrations = lazy(() => import('@/pages/public-pages').then(module => ({ default: module.Integrations })))
 const HowItWorks = lazy(() => import('@/pages/public-pages').then(module => ({ default: module.HowItWorks })))
@@ -29,6 +31,13 @@ const BirSignIn = lazy(() => import('@/pages/portals').then(module => ({ default
 const BirWorkspace = lazy(() => import('@/pages/regulator').then(module => ({ default: module.BirWorkspace })))
 const PortalLayout = lazy(() => import('@/pages/portals').then(module => ({ default: module.PortalLayout })))
 const queryClient = new QueryClient()
+
+function LegacyPurchase({ registration = false }: { registration?: boolean }) {
+  const catalog = useQuery(catalogQuery)
+  if (catalog.isPending) return <main id="main-content" className="container section"><LoadingState /></main>
+  if (!catalog.data?.checkoutAvailable) return <Navigate to="/request-connection" replace />
+  return registration ? <GetStarted /> : <Pricing />
+}
 
 function ScrollToRoute() {
   const { pathname, hash } = useLocation()
@@ -58,11 +67,12 @@ function App() {
           <Route path="/features" element={<Features />} />
           <Route path="/integrations" element={<Integrations />} />
           <Route path="/how-it-works" element={<HowItWorks />} />
-          <Route path="/pricing" element={<Pricing />} />
+          <Route path="/pricing" element={<LegacyPurchase />} />
           <Route path="/faq" element={<Faq />} />
           <Route path="/resources" element={<Resources />} />
           <Route path="/contact" element={<Contact />} />
-          <Route path="/get-started" element={<GetStarted />} />
+          <Route path="/get-started" element={<LegacyPurchase registration />} />
+          <Route path="/request-connection" element={<ConnectionRequest />} />
         </Route>
         <Route path="/sign-in" element={<SignIn kind="client" />} />
         <Route path="/vendor/sign-in" element={<SignIn kind="vendor" />} />
@@ -75,7 +85,7 @@ function App() {
         <Route path="/portal/client/*" element={<ClientWorkspace />} />
         <Route path="/preview/client" element={<PortalLayout role="client" />} />
         <Route path="/portal/vendor" element={<VendorWorkspace />} />
-        {['subscribers', 'companies', 'client-users', 'subscriptions', 'credits', 'bir-access', 'fiscal-defaults', 'system', 'security', 'platform'].map(section =>
+        {['subscribers', 'connection-requests', 'companies', 'client-users', 'subscriptions', 'credits', 'bir-access', 'fiscal-defaults', 'system', 'security', 'platform'].map(section =>
           <Route key={section} path={'/portal/vendor/' + section} element={<VendorWorkspace />} />)}
         <Route path="/portal/vendor/access" element={<VendorWorkspace />} />
         <Route path="/portal/vendor/bir-connector" element={<VendorWorkspace />} />

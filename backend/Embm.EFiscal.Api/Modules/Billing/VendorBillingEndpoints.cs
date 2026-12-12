@@ -19,12 +19,13 @@ internal static class VendorBillingEndpoints
     public static void MapVendorBilling(this WebApplication app)
     {
         var vendor = app.MapGroup("/api/vendor/billing").RequireAuthorization("vendor").AddEndpointFilter(ApiSupport.Protect);
+        vendor.MapGet("/wallets", Wallets).AddEndpointFilter(RequireManagement);
+        vendor.MapPost("/wallets/{subscriber:guid}/adjustments", Adjust).AddEndpointFilter(RequireManagement);
+        if (!app.Environment.IsDevelopment()) return;
         vendor.MapGet("/catalog", Catalog);
         vendor.MapGet("/monitor", Monitor);
-        vendor.MapGet("/wallets", Wallets).AddEndpointFilter(RequireManagement);
         vendor.MapPost("/plans", Plan).AddEndpointFilter(RequireManagement);
         vendor.MapPost("/packages", Package).AddEndpointFilter(RequireManagement);
-        vendor.MapPost("/wallets/{subscriber:guid}/adjustments", Adjust).AddEndpointFilter(RequireManagement);
     }
 
     private static async ValueTask<object?> RequireManagement(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
@@ -129,7 +130,7 @@ internal static class VendorBillingEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> Wallets(string? q, int? page, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
+    private static async Task<IResult> Wallets(string? q, int? page, Guid? account, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
     {
         if (!ApiSupport.Optional(q, 120)) return ApiSupport.Invalid("q", "Use a shorter subscriber or company name.");
         var search = (q ?? "").Trim().ToUpperInvariant();
@@ -138,7 +139,8 @@ internal static class VendorBillingEndpoints
         var now = DateTimeOffset.UtcNow;
         var rows = await (from wallet in db.CreditWallets.AsNoTracking()
                           join subscriber in db.Subscribers on wallet.SubscriberId equals subscriber.Id
-                          where subscriber.DevelopmentFixture == development && (search == "" || subscriber.Name.ToUpper().Contains(search) ||
+                          where subscriber.DevelopmentFixture == development && (account == null || subscriber.Id == account) &&
+                              (search == "" || subscriber.Name.ToUpper().Contains(search) ||
                               db.Companies.Any(x => x.SubscriberId == subscriber.Id &&
                                   (x.RegisteredName.ToUpper().Contains(search) || x.Code.Contains(search))))
                           orderby subscriber.Name, subscriber.Id

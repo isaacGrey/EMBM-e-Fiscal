@@ -95,11 +95,10 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
       {!item.canConnect && <p>Connection setup is unavailable for the current company.</p>}
     </Card>
     {item.accountingSuiteOffer && <Card className="workspace-card connect-stack">
-      <h3>Subscription and connection</h3>
+      <h3>AccountingSuite connection</h3>
       <dl className="workspace-definitions">
-        <div><dt>Current plan eligibility</dt><dd>{item.accountingSuiteOffer.includedInCurrentPlan ? 'Eligible when released' : 'AccountingSuite is outside your current plan'}</dd></div>
+        <div><dt>AccountingSuite access</dt><dd>{item.accountingSuiteOffer.includedInCurrentPlan ? 'Eligible when released' : 'Ask EMBM eFiscal about adding this connection'}</dd></div>
         <div><dt>Windows bridge registrations</dt><dd>{item.accountingSuiteOffer.maxRegistrationsPerSubscriber} per subscriber account</dd></div>
-        <div><dt>Direct purchase</dt><dd>{item.accountingSuiteOffer.checkoutAvailable ? 'Available' : 'Unavailable while live connection is being verified'}</dd></div>
       </dl>
       <p>Use the Windows bridge for your company’s approved AccountingSuite database. Database credentials are entered on that computer.</p>
       {item.accountingSuiteOffer.canReviewSubscription && <div><Button variant="light" asChild><Link to="/portal/client/subscription">Review subscription</Link></Button></div>}

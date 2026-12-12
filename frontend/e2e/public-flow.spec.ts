@@ -13,6 +13,8 @@ async function capture(page: Page, name: string) {
 }
 
 test('pricing, billing, estimation and registration form validation work together', async ({ page }, info) => {
+  const response = await page.request.get('/api/billing/catalog')
+  test.skip(!(await response.json()).checkoutAvailable, 'Enable the optional Development checkout fixture.')
   const faults: string[] = []
   const mutations: string[] = []
   page.on('pageerror', error => faults.push(error.message))
@@ -32,12 +34,7 @@ test('pricing, billing, estimation and registration form validation work togethe
     if (['warning', 'error'].includes(message.type())) faults.push(message.text())
   })
 
-  await page.goto('/')
-  const openMenu = page.getByRole('button', { name: 'Open navigation' })
-  const compact = await openMenu.isVisible()
-  if (compact) await openMenu.click()
-  await page.getByRole('navigation', { name: compact ? 'Mobile navigation' : 'Primary', exact: true })
-    .getByRole('link', { name: 'Pricing', exact: true }).click()
+  await page.goto('/pricing')
   await expect(page).toHaveURL(/\/pricing$/)
   const starter = page.locator('.subscription-card').filter({ has: page.getByRole('heading', { name: 'Starter', exact: true }) })
   await expect(page.getByRole('radio', { name: 'Monthly' })).toBeChecked()

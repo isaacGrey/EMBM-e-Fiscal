@@ -4,7 +4,7 @@ Invoice. Integrate. Comply.
 
 EMBM eFiscal is a dedicated Philippine electronic invoicing SaaS developed by EMBM Services OPC. Its scope covers electronic invoice issuance and delivery, Philippine tax configuration, secure invoice records, and BIR e-Invoicing readiness. Field mapping, accounting synchronization, invoice reconciliation, and Save & Send credit subscriptions support electronic invoicing alongside the accounting software a business already uses.
 
-The public site reads illustrative plans and credit packages from a versioned PostgreSQL catalog and includes a separate sample workspace. Registered customers can verify email and sign in. The customer workspace uses PostgreSQL records for eligible subscribers. Listed accounting and e-commerce connectors are planned, and live BIR transmission is disabled pending formal authorization.
+The public site accepts connection requests and includes a separate sample workspace. The vendor reviews requests, creates company files and assigns access. The customer workspace uses PostgreSQL records for eligible subscribers. Listed accounting and e-commerce connectors are planned, and live BIR transmission is disabled pending formal authorization.
 
 Requires Node.js 24, the .NET 10 SDK, and a dedicated PostgreSQL 15+ development database. Check ports 5173 and 5108 before starting services.
 
@@ -35,7 +35,9 @@ npm.cmd run dev
 
 Open [the homepage](http://127.0.0.1:5173). [API health](http://127.0.0.1:5108/api/health) and [development OpenAPI](http://127.0.0.1:5108/openapi/v1.json) run on port 5108. The frontend proxies API requests.
 
-Select a plan on [Pricing](http://127.0.0.1:5173/pricing) to register a test identity. Open the verification or password reset link from the private simulated mailbox JSON files. After verification, sign in as the customer, select Continue to checkout, and simulate a successful payment. That confirmation provisions the subscriber, assigns the Account Owner role, and funds its Save & Send wallet. Use the Subscription, Save & Send Credits, and Billing History links to inspect the result. Simulation supports payment decline, cancellation, delayed confirmation, duplicate confirmation, and refunds for unused credits.
+Use [Request a connection](http://127.0.0.1:5173/request-connection) with a synthetic `.test` address in Development. In the Vendor Portal, open **Connection Requests**, use **Reply by email**, and choose **Mark contacted** after following up. Set the client user limit, approve setup and create the company file. Send the account owner invitation and open the invitation link from the private identity mailbox for local testing. In **Client Credits**, record an allocation with an approval reference and reason. A new wallet starts at zero.
+
+Optional Development notifications use a separate local mailbox. Set `ClientIntake__Mailbox` to a synthetic `.test` address, `ClientIntake__DevelopmentMailbox` to a private local directory and `ClientIntake__PublicOrigin` to the loopback site origin. For a production deployment with an approved mail relay, use the eFiscal team's verified intake address as `ClientIntake__Mailbox`, the HTTPS site origin as `ClientIntake__PublicOrigin`, and server-only `ClientIntake__Smtp__Host`, `Port`, `Sender`, and optional `Username` and `Password` under the same SMTP prefix. The relay must support STARTTLS. Notifications contain the request reference and portal link. The Vendor Portal holds the contact details and opens the vendor's email composer for replies. Identity invitations continue to use the separate identity email provider.
 
 For test automation that needs a synthetic onboarding account without a paid subscription, run this after verifying its email.
 
@@ -43,9 +45,9 @@ For test automation that needs a synthetic onboarding account without a paid sub
 dotnet run --project backend/Embm.EFiscal.Api --configuration Release --no-build -- --provision-dev test-owner@example.test
 ```
 
-The checkout simulator and vendor commercial controls are available in Development. Live checkout, recurring charges, and production payment methods require an approved provider. The fixture command operates only in Development against a dedicated loopback eFiscal database. It grants a development subscriber membership without issuing credits. For vendor testing, explicitly set `Identity__EnableLocalVendorLogin=true` for the API and bootstrap process. Supply an operator-selected password as `Identity__LocalVendorPassword` in that bootstrap process. Run the same command with `--bootstrap-local-vendor` and your chosen local admin email, then remove the password variable. [Vendor Sign In](http://127.0.0.1:5173/vendor/sign-in) is separate from [Client Sign In](http://127.0.0.1:5173/sign-in). [BIR Sign In](http://127.0.0.1:5173/bir/sign-in) stays disabled.
+Set `Billing__EnableSelfServiceCheckout=true` only when running Development checkout and public registration regression tests. The fixture command operates only in Development against a dedicated loopback eFiscal database. It grants a development subscriber membership without issuing credits. For vendor testing, explicitly set `Identity__EnableLocalVendorLogin=true` for the API and bootstrap process. Supply an operator-selected password as `Identity__LocalVendorPassword` in that bootstrap process. Run the same command with `--bootstrap-local-vendor` and your chosen local admin email, then remove the password variable. [Vendor Sign In](http://127.0.0.1:5173/vendor/sign-in) is separate from [Client Sign In](http://127.0.0.1:5173/sign-in). [BIR Sign In](http://127.0.0.1:5173/bir/sign-in) stays disabled.
 
-In the Vendor portal, open **Companies** and find the subscriber by the verified account owner's email. Select the subscriber and create its company file and head office. Existing synthetic vendor administrators can receive the onboarding grant with `--grant-local-onboarding-admin` and their local email. Browser scenarios that create company files use the local vendor credentials in `EFISCAL_PHASE7_VENDOR_EMAIL` and `EFISCAL_PHASE7_VENDOR_PASSWORD`. The client selects the company after setup.
+For existing subscribed accounts, the **Companies** wizard can also find a subscriber by the verified owner's email. Existing synthetic vendor administrators can receive the onboarding grant with `--grant-local-onboarding-admin` and the credit management grant with `--grant-local-billing-admin`. Browser scenarios that create company files use the local vendor credentials in `EFISCAL_PHASE7_VENDOR_EMAIL` and `EFISCAL_PHASE7_VENDOR_PASSWORD`. The client selects the company after setup.
 
 From the root, run `dotnet build` and `dotnet test`. Set `EFISCAL_TEST_DB` to a separate loopback PostgreSQL database named `efiscal_test` to run the PostgreSQL integration tests. The tests apply the migration and use uniquely named synthetic records. For Playwright identity tests, set `EFISCAL_DEV_MAILBOX` to the API mailbox directory and set `ConnectionStrings__Efiscal` in the test process to the same development connection. They require a Release API build for the fixture command. From `frontend`, run `npm.cmd run build` for TypeScript and the production build. With both services running and Microsoft Edge installed, run `npm.cmd run test:e2e`. Set `EFISCAL_PREVIEW=1` in the test environment to run against the Vite build preview. Set `EFISCAL_SCREENSHOTS` to an absolute output directory to save browser screenshots. Run `graphify extract . --code-only` from the root to update the local source graph.
 
@@ -73,7 +75,7 @@ Use BIR Compliance in the client portal to manage company and branch authorizati
 
 ### Free demo and ₱1 checkout test
 
-Set `Billing__EnableTestOffers=true` in the local Development API process. Apply the database migrations, then open **Pricing**. **Free Demo** activates after synthetic email verification and sign-in. **₱1 Payment Test** opens a PayMongo-hosted sandbox with GCash and card. Both offers include 5,000 Save & Send Credits for one year. The vendor creates the company file after activation.
+Set `Billing__EnableSelfServiceCheckout=true` and `Billing__EnableTestOffers=true` in the local Development API process. Apply the database migrations, then open `/pricing`. **Free Demo** activates after synthetic email verification and sign-in. **₱1 Payment Test** opens a PayMongo-hosted sandbox with GCash and card. Both offers include 5,000 Save & Send Credits for one year. The vendor creates the company file after activation.
 
 To enable the hosted checkout, open a local PowerShell prompt and enter the PayMongo test secret for the API process. The credential is entered through the secure prompt.
 
@@ -81,6 +83,7 @@ To enable the hosted checkout, open a local PowerShell prompt and enter the PayM
 $payMongoTestSecret = Read-Host 'PayMongo test secret key' -AsSecureString
 $env:Billing__PayMongo__TestSecretKey = [System.Net.NetworkCredential]::new('', $payMongoTestSecret).Password
 $env:Billing__EnableTestOffers = 'true'
+$env:Billing__EnableSelfServiceCheckout = 'true'
 ```
 
 Start the local API from that PowerShell process with the normal Development settings. Use a new `.test` account for each offer. After returning from PayMongo, select **Check payment status**. The API verifies the checkout session and its payment with PayMongo before provisioning the account. Test mode uses simulated funds. [PayMongo hosted checkout](https://docs.paymongo.com/docs/payment-channels-hosted-checkout) · [PayMongo test payment methods](https://docs.paymongo.com/docs/payment-acceptance-testing)

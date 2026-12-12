@@ -98,7 +98,7 @@ async function createCompany(client: Page, code: string, name: string, screensho
     await page.getByRole('button', { name: 'Sign In', exact: true }).click()
     if (screenshot) {
       await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
-      await expect(page.getByRole('link', { name: 'Monitor subscriptions and payments', exact: true })).toBeVisible()
+      await expect(page.getByRole('navigation', { name: 'Vendor workspaces' }).getByRole('link', { name: 'Connection Requests', exact: true })).toBeVisible()
       await expect(page.getByRole('link', { name: 'API Integrations', exact: true })).toBeVisible()
       await capture(page, screenshot + '-dashboard')
       await page.getByRole('link', { name: 'Fiscal Defaults', exact: true }).click()
@@ -182,6 +182,10 @@ async function createCompany(client: Page, code: string, name: string, screensho
 
 test.describe('PostgreSQL identity and onboarding', () => {
   test.skip(!mailbox || !fixtureDatabase, 'Set the local development mailbox and dedicated database connection.')
+  test.beforeEach(async ({ request }) => {
+    const catalog = await request.get('/api/billing/catalog')
+    test.skip(!(await catalog.json()).checkoutAvailable, 'Enable the optional Development checkout fixture.')
+  })
   test.setTimeout(100_000)
 
   test('vendor provisions company-specific BIR access and revocation takes effect', async ({ page, browser }, info) => {
@@ -451,7 +455,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await showWorkspaceNavigation(page)
     await expect(page.getByRole('link', { name: 'Add Company File' })).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Waiting for company setup' })).toBeVisible()
-    await workspaceLink(page, 'Subscription', 'Subscription & Billing')
+    await workspaceLink(page, 'Subscription', 'Credits & Billing')
     await expect(page.getByRole('heading', { name: 'Business subscription' })).toBeVisible()
     await page.getByRole('button', { name: 'Add demo payment method' }).click()
     await page.getByRole('button', { name: 'Authorize automatic renewal' }).click()
@@ -469,7 +473,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     const download = page.waitForEvent('download')
     await page.getByRole('link', { name: /Export credit history/ }).click()
     expect((await download).suggestedFilename()).toBe('save-and-send-credit-history.csv')
-    await workspaceLink(page, 'Billing History', 'Subscription & Billing')
+    await workspaceLink(page, 'Billing History', 'Credits & Billing')
     await page.getByLabel('Payment purpose').selectOption('CreditTopUp')
     await page.getByRole('button', { name: /^mock-/ }).click()
     await expect(page.getByRole('heading', { name: 'Development payment record' })).toBeVisible()

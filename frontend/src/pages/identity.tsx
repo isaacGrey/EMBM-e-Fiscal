@@ -63,7 +63,7 @@ export function IdentitySignIn({ kind }: { kind: 'client' | 'vendor' }) {
     </fieldset></form>
     {!vendor && <div className="identity-links">
       <Link className="text-link" to="/forgot-password">Forgot Password</Link>
-      <Link className="text-link" to="/pricing">Create Account</Link>
+      <Link className="text-link" to="/request-connection">Request a connection</Link>
       <Link className="text-link" to="/preview/client">Explore the sample workspace</Link>
     </div>}
   </AccountShell>

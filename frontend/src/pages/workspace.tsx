@@ -75,17 +75,21 @@ const navigationGroups = [
   { id: 'sales', label: 'Sales', icon: FileText, paths: ['workstations', 'documents/SalesInvoice', 'documents/CreditMemo', 'documents/SalesOrder'] },
   { id: 'connections', label: 'Integrations', icon: Settings, paths: [] as string[] },
   { id: 'compliance', label: 'BIR Compliance', icon: ShieldCheck, paths: [] as string[] },
-  { id: 'billing', label: 'Subscription & Billing', icon: Wallet, paths: [] as string[] },
+  { id: 'billing', label: 'Credits & Billing', icon: Wallet, paths: [] as string[] },
   { id: 'settings', label: 'Settings', icon: Users, paths: ['company-setup', 'subscriber', 'company', 'documents/numbering', 'documents/delivery', 'delivery', 'taxpayer', 'rdo', 'branches', 'team', 'roles', 'profile', 'security'] },
 ]
 type WorkspaceLink = typeof links[number]
 const matchesSection = (path: string, section: string) => path === section || (!!path && section.startsWith(path + '/'))
 
-function WorkspaceNavigation({ subscriber, grants, section, onNavigate }: { subscriber?: Subscriber; grants: string[]; section: string; onNavigate: () => void }) {
+function WorkspaceNavigation({ subscriber, grants, section, onNavigate, checkout }: {
+  subscriber?: Subscriber; grants: string[]; section: string; onNavigate: () => void; checkout: boolean
+}) {
   const [expanded, setExpanded] = useState<string>()
   const visible = links.filter(link => {
     if (link.path === '' || ['profile', 'security'].includes(link.path)) return true
     if (!subscriber || link.billing && subscriber.roleId !== 'owner') return false
+    if (link.path === 'subscription' && !checkout) return false
+    if (subscriber.billing === 'manual' && link.billing && link.path !== 'credits') return false
     if (subscriber.roleId === 'client-operator')
       return ['workstations', 'documents/SalesInvoice', 'documents/CreditMemo', 'documents/SalesOrder', 'master-data'].includes(link.path) &&
         (!link.grant || grants.includes(link.grant))
@@ -127,6 +131,11 @@ function WorkspaceNavigation({ subscriber, grants, section, onNavigate }: { subs
 
 function PendingPayment({ pending }: { pending: PendingSubscription }) {
   const catalog = useQuery(catalogQuery)
+  if (catalog.isPending) return <LoadingState />
+  if (!catalog.data?.checkoutAvailable) return <Card className="workspace-card"><h2>Request company access</h2>
+    <p>The EMBM eFiscal team reviews company requests and sets up client access.</p>
+    <Link className="text-link" to="/request-connection">Request a connection</Link>
+  </Card>
   if (isTestOffer(pending.planId)) {
     const demo = pending.planId === demoPlan
     const testPlan = catalog.data?.testOffers?.find(plan => plan.id === pending.planId)
@@ -225,7 +234,8 @@ function SubscriberWorkspace({ subscriber, user, active, section, startSetup }: 
           await queryClient.invalidateQueries({ queryKey: workspaceKey(user.id) })
         }}>
           <Field id="subscriber-name" label="Subscriber Name"><Input id="subscriber-name" name="name" defaultValue={subscriber.name} maxLength={150} required /></Field>
-          <p>Subscription · {catalog.data?.plans.find(plan => plan.id === subscriber.planId)?.name ?? subscriber.planId} · {subscriber.status}</p>
+          <p>Account status · {subscriber.status}{catalog.data?.checkoutAvailable && subscriber.billing !== 'manual' &&
+            (' · ' + (catalog.data.plans.find(plan => plan.id === subscriber.planId)?.name ?? subscriber.planId))}</p>
         </SettingsForm>
       : <Card className="workspace-card"><h2>{subscriber.name}</h2><p>Subscriber status · {subscriber.status}</p></Card>
   }
@@ -307,6 +317,7 @@ function WorkspaceShell({ user }: { user: Session }) {
   const creating = /^documents\/(SalesInvoice|CreditMemo|SalesOrder)\/new$/.test(section)
   const checkoutId = section.match(/^checkout\/([\da-f-]{36})$/i)?.[1]
   const query = useQuery({ queryKey: workspaceKey(user.id), queryFn: () => api<WorkspaceData>('/workspace') })
+  const checkout = useQuery(catalogQuery).data?.checkoutAvailable === true
   const [selected, setSelected] = useState('')
   const [showNavigation, setNavigationVisible] = useState(() => !window.matchMedia('(max-width: 760px)').matches)
   const [error, setError] = useState('')
@@ -320,7 +331,8 @@ function WorkspaceShell({ user }: { user: Session }) {
   const companies = useQuery({ queryKey: ['companies', subscriberPath], queryFn: () => api<CompanyList>(subscriberPath + '/companies'), enabled: !!subscriber })
   const branches = useQuery({ queryKey: ['branches', companyPath], queryFn: () => api<Branch[]>(companyPath + '/branches'), enabled: !!active })
   const company = companies.data?.companies.find(item => item.id === active?.companyId)
-  const adminLanding = section === '' && subscriber?.roleId === 'company-admin' && !!active &&
+  const guidesSetup = subscriber?.roleId === 'company-admin' || subscriber?.roleId === 'owner' && subscriber.billing === 'manual'
+  const adminLanding = section === '' && guidesSetup && !!active &&
     !!companies.data?.permissions.includes('Company.Manage')
   const senderBase = companyPath + '/configuration'
   const sender = useQuery({ queryKey: ['company-sender', senderBase], queryFn: () => api<SenderData>(senderBase + '/sender'),
@@ -366,20 +378,20 @@ function WorkspaceShell({ user }: { user: Session }) {
       <Brand />
       {companies.data && <CompanySelectors companies={companies.data} selected={active} branches={branches.data ?? []}
         setContext={async (companyId, branchId) => {
-          const firstCompany = !active && subscriber?.roleId === 'company-admin' && section === ''
+          const firstCompany = !active && guidesSetup && section === ''
           if (await setContext(companyId, branchId) && firstCompany) navigate(root + '/company-setup')
         }} busy={switching} />}
-      <WorkspaceNavigation key={section} subscriber={subscriber} grants={companies.data?.permissions ?? []} section={section}
+      <WorkspaceNavigation key={section} subscriber={subscriber} grants={companies.data?.permissions ?? []} section={section} checkout={checkout}
         onNavigate={() => { if (window.matchMedia('(max-width: 760px)').matches) setNavigationVisible(false) }} />
     </aside>
     <div className="portal-main">
       <div className="portal-content workspace-stack">
-        {(!creating || !query.data?.active) && <h1>{checkoutId ? 'Checkout' : section === 'workstations' ? 'New transaction' : section
+        {(!creating || !query.data?.active) && <h1>{checkoutId && checkout ? 'Checkout' : section === 'workstations' ? 'New transaction' : section
           ? links.find(link => matchesSection(link.path, section))?.label ?? 'Company setup' : 'Welcome, ' + user.fullName}</h1>}
         {error && <ErrorState>{error}</ErrorState>}
         {activeSubscribers.length > 1 && <Field id="subscriber-selector" label="Subscriber"><Select id="subscriber-selector" value={subscriber?.id ?? ''}
           onChange={event => { if (mayChangeDocumentContext()) setSelected(event.target.value) }}>{activeSubscribers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field>}
-        {checkoutId ? <HostedCheckout key={checkoutId} id={checkoutId} /> : section === 'profile' ? <UserSettings user={user} refresh={async () => { await queryClient.invalidateQueries({ queryKey: sessionQuery.queryKey }) }} />
+        {checkoutId && checkout ? <HostedCheckout key={checkoutId} id={checkoutId} /> : section === 'profile' ? <UserSettings user={user} refresh={async () => { await queryClient.invalidateQueries({ queryKey: sessionQuery.queryKey }) }} />
           : section === 'security' ? <SecuritySettings signedOut={signedOut} />
           : query.isPending ? <LoadingState label="Loading subscriber status…" />
           : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState>

@@ -95,7 +95,7 @@ internal static partial class ClientConnectEndpoints
         var rows = await runtime.Catalog().AsNoTracking().Where(x => MockAccess(http) || !x.Adapter.StartsWith("mock-"))
             .OrderBy(x => x.Category).ThenBy(x => x.Connector.Code).Take(250).ToArrayAsync(ct);
         List<object> items = [];
-        foreach (var row in rows) items.Add(await CatalogCard(row, Grant(http), runtime, plan, ct));
+        foreach (var row in rows) items.Add(await CatalogCard(row, Grant(http), runtime, plan, LegacyBilling(http), ct));
         return Results.Ok(new { items, connectorLimit = plan?.ConnectorLimit ?? 0 });
     }
 
@@ -103,11 +103,14 @@ internal static partial class ClientConnectEndpoints
     {
         var version = await runtime.Catalog().AsNoTracking().SingleOrDefaultAsync(x => x.Connector.Code == code, ct);
         if (version is null || IsMock(version.Adapter) && !MockAccess(http)) return TenantAccess.Missing();
-        return Results.Ok(await CatalogCard(version, Grant(http), runtime, await runtime.Plan(subscriber, ct), ct));
+        return Results.Ok(await CatalogCard(version, Grant(http), runtime, await runtime.Plan(subscriber, ct), LegacyBilling(http), ct));
     }
 
+    private static bool LegacyBilling(HttpContext http) => Modules.Billing.BillingCatalog.CheckoutEnabled(
+        http.RequestServices.GetRequiredService<IWebHostEnvironment>(), http.RequestServices.GetRequiredService<IConfiguration>());
+
     private static async Task<object> CatalogCard(ConnectorVersion v, TenantGrant grant, ConnectionRuntime runtime,
-        Modules.Billing.PlanVersion? plan, CancellationToken ct)
+        Modules.Billing.PlanVersion? plan, bool checkout, CancellationToken ct)
     {
         var cfg = Read(v);
         return new { versionId = v.Id, connectorId = v.ConnectorId, v.Connector.Code, version = v.Number, v.Category,
@@ -116,9 +119,9 @@ internal static partial class ClientConnectEndpoints
             cfg.Authentication, cfg.Requirements, cfg.Capabilities, cfg.Priority, development = IsMock(v.Adapter),
             accountingSuiteOffer = v.Connector.Code == AccountingSuiteRegistration.Code ? new
             {
-                includedInCurrentPlan = AccountingSuiteRegistration.InPlan(plan),
+                includedInCurrentPlan = await runtime.AccountingSuiteAllowed(grant.Subscriber, plan, ct),
                 maxRegistrationsPerSubscriber = 1,
-                canReviewSubscription = grant.Grants.Contains("Billing.View"),
+                canReviewSubscription = checkout && grant.Subscriber.Billing != ConnectionRequests.Manual && grant.Grants.Contains("Billing.View"),
                 checkoutAvailable = false
             } : null,
             canConnect = v.Connector.Lifecycle is null && grant.Grants.Contains(Manage) && await runtime.Allows(grant, v, plan, ct) };

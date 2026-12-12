@@ -72,7 +72,7 @@ internal static partial class ClientConnectEndpoints
         }).ToArray();
         Require(adapters.Select(x => x.code).Distinct().Count() == adapters.Length, "Adapter codes must be unique.");
         if (adapters.Any(x => x.code == AccountingSuiteRegistration.Code) &&
-            (!Grant(http).IsOwner || !AccountingSuiteRegistration.InPlan(await runtime.Plan(subscriber, ct))))
+            (!Grant(http).IsOwner || !await runtime.AccountingSuiteAllowed(Grant(http).Subscriber, await runtime.Plan(subscriber, ct), ct)))
             return TenantAccess.Missing();
         var scope = BridgeScope(db, subscriber, company);
         if (await scope.AnyAsync(x => x.PublicKeyFingerprint == fingerprint, ct))

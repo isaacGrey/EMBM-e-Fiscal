@@ -26,8 +26,13 @@ JSON requests and responses use camelCase. Mutations require a token from `GET /
 | GET /api/workspace/{subscriberId}/rdos | List active reference offices for an authorized subscriber. |
 | GET /api/workspace/{subscriberId}/companies | List authorized companies and permissions. Clients can select assigned files. |
 | POST /api/vendor/onboarding/lookup | With the vendor onboarding grant, find active subscribers by exact verified owner email and load their company summaries and RDO options. |
+| POST /api/connection-requests | Accept bounded company and contact details, connection type, optional setup notes and consent. Anonymous with CSRF protection and rate limiting. Return a reference. |
+| GET /api/vendor/onboarding/requests | List connection requests by status and page for vendor onboarding staff. Include the configured notification mailbox and status. |
+| PUT /api/vendor/onboarding/requests/{id}/contacted | Record that authorized vendor staff followed up. |
+| POST /api/vendor/onboarding/requests/{id}/prepare | Approve a contacted request with a user limit. Create one active manual client account and zero-balance wallet in one transaction. Repeated approval returns the original account. |
+| GET /api/vendor/onboarding/requests/{id}/setup | Load the approved client, permitted RDO references and any company already created. |
 | POST /api/vendor/onboarding/{subscriberId}/companies | Create the company, taxpayer, RDO, first branch, optional PNG logo and initial document series under the subscriber lock. Supply all three document types when configuring numbering. Return the company ID, code, registered name and branch ID for the invitation and regulator assignment screens. |
-| POST /api/vendor/onboarding/{subscriberId}/companies/{companyId}/invitations | Reserve a seat and invite a Company Administrator or Client Operator for that company. Acceptance rechecks the vendor grant and company scope. Development accepts synthetic `.test` recipients only. |
+| POST /api/vendor/onboarding/{subscriberId}/companies/{companyId}/invitations | Reserve a seat and invite a Company Administrator or Client Operator for that company. For manual onboarding, the approved contact is eligible for the first Account Owner invitation. Acceptance rechecks the vendor grant and company scope. Development accepts synthetic `.test` recipients only. |
 | GET /api/vendor/onboarding/{subscriberId}/companies/{companyId}/invitations | List the latest 25 vendor-issued invitations for the exact subscriber and company, including recipient, role, expiry and status. |
 | GET /api/vendor/onboarding/{subscriberId}/companies/{companyId}/operators | Search verified Client Operators on the selected subscriber and see assignment status for the exact company. |
 | PUT /api/vendor/onboarding/{subscriberId}/companies/{companyId}/operators/{operatorId} | Set `suspended` to false to grant company access or true to suspend it. The server checks the recipient's subscriber role and company scope under the subscriber lock. |
@@ -69,7 +74,7 @@ The editor offers a browser illustration and a watermarked server-rendered sampl
 
 | Route | Behavior |
 | --- | --- |
-| GET /api/billing/catalog | Published plan and credit package versions and checkout availability. Anonymous. |
+| GET /api/billing/catalog | Anonymous checkout availability. Returns an empty catalog unless Development checkout is explicitly enabled. |
 | POST /api/billing/checkout | Verified customer opens an initial checkout using saved registration. Send `purpose: InitialSubscription` and an operation key. Development only. |
 | GET /api/billing/checkout/{id}; POST …/simulate/{outcome} | Purchasing account reads the checkout or simulates a signed result. Supported outcomes are paid, processing, failed, cancelled, duplicate and refund. Development only. |
 | GET /api/billing/subscribers/{subscriber}/summary | Billing.View. Returns paid period, entitlements, renewal and eligible packages, plus projected credit balances and lots. |
@@ -79,7 +84,9 @@ The editor offers a browser illustration and a watermarked server-rendered sampl
 | GET …/credits | Credits.View. Filter by Manila dates, company scope, document type and search. Paginate with `page` or set `export=true` for CSV. |
 | GET /api/vendor/billing/catalog, /monitor; POST /api/vendor/billing/plans, /packages, /wallets/{subscriber}/adjustments | Authorized local vendor management of new commercial versions, payment and wallet monitoring, and audited adjustments. Development only. |
 
-A checkout result is a status view. Payment fulfillment happens when the server verifies the event. Development payment confirmations are simulation records. The credit consumption service is internal to the backend. The financial document API will call it as part of the commitment transaction.
+A checkout result is a status view. Payment fulfillment happens when the server verifies the event. Development payment confirmations are simulation records. The document API uses the internal credit consumption service as part of the commitment transaction.
+
+Self-service registration, checkout and recurring preferences require the Development-only `Billing:EnableSelfServiceCheckout` setting. The owner-managed credit wallet uses the existing `Billing.ManagePlatform` grant and ledger endpoints without a checkout. Client billing summaries for manual accounts expose authorized wallet balances and company references.
 
 ## Document action contract and acceptance criteria
 

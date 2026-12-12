@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
 import { Button, Card, ErrorState, Field, Input, LoadingState, Money, Select, Table } from '@/components/ui'
@@ -65,18 +66,20 @@ export function VendorBilling({ monitoring = false, canManage = false }: { monit
 type WalletSubscriber = { subscriberId: string; name: string; available: number; used: number }
 
 export function VendorCreditManagement() {
+  const [params, setParams] = useSearchParams()
+  const account = params.get('subscriber') ?? ''
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState('')
-  const query = useQuery({ queryKey: ['vendor-commercial', 'wallets', search, page], retry: false,
+  const query = useQuery({ queryKey: ['vendor-commercial', 'wallets', search, page, account], retry: false,
     queryFn: () => api<{ items: WalletSubscriber[]; hasMore: boolean }>('/vendor/billing/wallets?' +
-      new URLSearchParams({ q: search, page: String(page) })) })
-  const wallet = query.data?.items.find(item => item.subscriberId === selected)
+      new URLSearchParams({ q: search, page: String(page), ...(account ? { account } : {}) })) })
+  const wallet = query.data?.items.find(item => item.subscriberId === (selected || account))
   return <>
     <Card className="workspace-card billing-card"><h2>Client credits</h2>
       <p>Each subscriber's wallet funds its company files. Add credits to the selected client wallet.</p>
       <form className="connect-actions" onSubmit={event => {
-        event.preventDefault(); setPage(1); setSelected(''); setSearch(String(new FormData(event.currentTarget).get('q')).trim())
+        event.preventDefault(); setParams({}); setPage(1); setSelected(''); setSearch(String(new FormData(event.currentTarget).get('q')).trim())
       }}><Field id="credit-wallet-search" label="Search by subscriber or company"><Input id="credit-wallet-search" name="q" type="search" maxLength={120} /></Field>
         <Button type="submit">Search</Button></form>
       {query.isPending ? <LoadingState /> : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState> :

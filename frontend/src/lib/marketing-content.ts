@@ -32,7 +32,7 @@ export const faqs = [
   ['Does a Sales Order count as an electronic invoice?', 'Sales Orders are supporting commercial documents. Save commits the order with zero credit use. The order syncs to connected accounting software and does not enter electronic invoice delivery or BIR reporting. A later invoice referencing that order uses credits only when Save & Send successfully commits the invoice.'],
   ['Do resends and retries use credits?', 'Accounting synchronization, resending a committed invoice, and delivery or BIR reporting retries use zero credits. A delivery failure after commitment leaves the original charge in place.'],
   ['Are the listed integrations available today?', 'The listed accounting and e-commerce connectors are planned. EMBM EFiscal complements your existing accounting software, which remains your accounting system.'],
-  ['Are subscriptions and credit purchases available?', 'You can compare illustrative plans, register, and verify your email. The development portal supports simulated subscription purchases, renewals, and credit top-ups. Live payments are pending provider approval.'],
+  ['How do I get access to eFiscal?', 'Submit a connection request. The EMBM eFiscal team will contact you by email, review your setup and create your company file. The team manages credit allocations directly.'],
   ['Does eFiscal transmit electronic invoices to the BIR?', 'Live BIR transmission is disabled. Future electronic invoice reporting must use officially supported methods and requires formal authorization. Read-only BIR access is restricted to authorized grants.'],
 ]
 

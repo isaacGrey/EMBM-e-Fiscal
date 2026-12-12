@@ -31,6 +31,12 @@ internal sealed class ConnectionRuntime(EfiscalDbContext db, DevelopmentAdapters
                       select plan).SingleOrDefaultAsync(ct);
     }
 
+    internal async Task<bool> AccountingSuiteAllowed(Subscriber subscriber, PlanVersion? plan, CancellationToken ct) =>
+        AccountingSuiteRegistration.InPlan(plan) ||
+        (subscriber.Billing == ConnectionRequests.Manual && subscriber.Status == CommercialStatus.Active &&
+            await db.Set<ConnectionRequest>().AnyAsync(x => x.SubscriberId == subscriber.Id &&
+                x.Connection == ConnectionRequests.AccountingSuite, ct));
+
     public async Task<bool> Allows(TenantGrant tenant, ConnectorVersion version, PlanVersion? plan, CancellationToken ct)
     {
         if (version.Connector.Code == AccountingSuiteRegistration.Code || !tenant.Subscriber.DevelopmentFixture ||

@@ -33,7 +33,8 @@ public static partial class IdentityEndpoints
             return Results.Ok(new { token = token.RequestToken });
         }).AllowAnonymous().RequireRateLimiting("csrf");
         auth.AddEndpointFilter(ApiSupport.Protect);
-        auth.MapPost("/register", Register).AllowAnonymous().RequireRateLimiting("identity");
+        if (BillingCatalog.CheckoutEnabled(app.Environment, app.Configuration))
+            auth.MapPost("/register", Register).AllowAnonymous().RequireRateLimiting("identity");
         auth.MapPost("/verify-email", Verify).AllowAnonymous().RequireRateLimiting("identity");
         auth.MapPost("/resend-verification", (EmailRequest input, EfiscalDbContext db, IIdentityEmail email, CancellationToken ct) =>
             SendLink(input, TokenPurpose.VerifyEmail, db, email, ct)).AllowAnonymous().RequireRateLimiting("identity");

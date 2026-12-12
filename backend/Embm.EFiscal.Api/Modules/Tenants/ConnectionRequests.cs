@@ -1,0 +1,169 @@
+using System.Net.Mail;
+using Embm.EFiscal.Api.Infrastructure;
+using Embm.EFiscal.Api.Modules.Billing;
+using Microsoft.EntityFrameworkCore;
+
+namespace Embm.EFiscal.Api.Modules.Tenants;
+
+internal sealed class ConnectionRequest
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string CompanyName { get; set; } = "";
+    public string ContactName { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string Connection { get; set; } = "";
+    public string? Notes { get; set; }
+    public bool DevelopmentFixture { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? ContactedAt { get; set; }
+    public Guid? SubscriberId { get; set; }
+    public DateTimeOffset? NotifiedAt { get; set; }
+    public DateTimeOffset NextNotificationAt { get; set; }
+}
+
+internal static class ConnectionRequests
+{
+    internal const string Manual = "manual";
+    internal const string AccountingSuite = "AccountingSuite / 1C";
+    private static readonly string[] Connections = [AccountingSuite, "Other accounting software", "E-commerce", "Standalone eFiscal"];
+    private sealed record Intake(string? CompanyName, string? ContactName, string? Email, string? Phone,
+        string? Connection, string? Notes, bool ContactConsent);
+    private sealed record Approval(int UserLimit);
+
+    internal static void Configure(ModelBuilder model)
+    {
+        var request = model.Entity<ConnectionRequest>().ToTable("ConnectionRequests");
+        request.Property(x => x.CompanyName).HasMaxLength(150);
+        request.Property(x => x.ContactName).HasMaxLength(100);
+        request.Property(x => x.Email).HasMaxLength(254);
+        request.Property(x => x.Phone).HasMaxLength(30);
+        request.Property(x => x.Connection).HasMaxLength(60);
+        request.Property(x => x.Notes).HasMaxLength(1000);
+        request.HasIndex(x => x.CreatedAt);
+        request.HasIndex(x => x.NextNotificationAt).HasFilter("\"NotifiedAt\" IS NULL");
+        request.HasOne<Subscriber>().WithOne().HasForeignKey<ConnectionRequest>(x => x.SubscriberId).OnDelete(DeleteBehavior.Restrict);
+    }
+
+    internal static void Map(WebApplication app)
+    {
+        app.MapPost("/api/connection-requests", Submit).AllowAnonymous().AddEndpointFilter(ApiSupport.Protect)
+            .RequireRateLimiting("connection-request");
+    }
+
+    internal static void MapVendor(RouteGroupBuilder onboarding)
+    {
+        onboarding.MapGet("/requests", List);
+        onboarding.MapPut("/requests/{id:guid}/contacted", MarkContacted);
+        onboarding.MapPost("/requests/{id:guid}/prepare", Prepare);
+    }
+
+    private static async Task<IResult> Submit(Intake input, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
+    {
+        if (!ApiSupport.Text(input.CompanyName, 150)) return ApiSupport.Invalid("companyName", "Enter the company name.");
+        if (!ApiSupport.Text(input.ContactName, 100)) return ApiSupport.Invalid("contactName", "Enter your name.");
+        var email = input.Email?.Trim();
+        if (!ApiSupport.Email(email) || !MailAddress.TryCreate(email, out var address) || address.Address != email)
+            return ApiSupport.Invalid("email", "Enter a valid contact email address.");
+        if (env.IsDevelopment() && !email!.EndsWith(".test", StringComparison.OrdinalIgnoreCase))
+            return ApiSupport.Invalid("email", "Use a synthetic contact email address ending in .test.");
+        var phone = input.Phone?.Trim();
+        if (phone is null || phone.Length > 30 || !phone.Any(char.IsAsciiDigit) ||
+            phone.Any(c => !char.IsAsciiDigit(c) && c is not ('+' or '(' or ')' or ' ' or '-')))
+            return ApiSupport.Invalid("phone", "Enter a valid contact number.");
+        if (!Connections.Contains(input.Connection)) return ApiSupport.Invalid("connection", "Choose a connection type.");
+        if (!ApiSupport.Optional(input.Notes, 1000)) return ApiSupport.Invalid("notes", "Keep the notes within 1,000 characters.");
+        if (!input.ContactConsent) return ApiSupport.Invalid("contactConsent", "Allow EMBM Services OPC to contact you about this request.");
+        var now = DateTimeOffset.UtcNow;
+        var request = new ConnectionRequest
+        {
+            CompanyName = input.CompanyName!.Trim(), ContactName = input.ContactName!.Trim(), Email = email!,
+            Phone = phone, Connection = input.Connection!, Notes = input.Notes?.Trim(),
+            DevelopmentFixture = env.IsDevelopment(), CreatedAt = now, NextNotificationAt = now,
+        };
+        db.Set<ConnectionRequest>().Add(request);
+        await db.SaveChangesAsync(ct);
+        return Results.Accepted(value: new { reference = request.Id });
+    }
+
+    private static async Task<IResult> List(int? page, string? status, EfiscalDbContext db, IWebHostEnvironment env,
+        ConnectionRequestNotifier notifier, CancellationToken ct)
+    {
+        const int size = 20;
+        var number = Math.Clamp(page ?? 1, 1, 10000);
+        var development = env.IsDevelopment();
+        var requests = db.Set<ConnectionRequest>().AsNoTracking().Where(x => x.DevelopmentFixture == development);
+        requests = status switch
+        {
+            "new" => requests.Where(x => x.ContactedAt == null),
+            "contacted" => requests.Where(x => x.ContactedAt != null && x.SubscriberId == null),
+            "approved" => requests.Where(x => x.SubscriberId != null),
+            _ => requests,
+        };
+        var total = await requests.CountAsync(ct);
+        var items = await requests.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
+            .Skip((number - 1) * size).Take(size)
+            .Select(x => new { x.Id, x.CompanyName, x.ContactName, x.Email, x.Phone, x.Connection, x.Notes, x.CreatedAt,
+                x.ContactedAt, x.SubscriberId, x.NotifiedAt,
+                company = db.Companies.Where(c => c.SubscriberId == x.SubscriberId).Select(c => new { c.Id, c.RegisteredName }).FirstOrDefault() })
+            .ToArrayAsync(ct);
+        return Results.Ok(new { items, total, page = number, pageSize = size, mailbox = notifier.Mailbox });
+    }
+
+    private static async Task<IResult> MarkContacted(Guid id, HttpContext http, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var request = await Lock(id, env.IsDevelopment(), db, ct);
+        if (request is null) return TenantAccess.Missing();
+        if (request.ContactedAt is not null) return Results.NoContent();
+        request.ContactedAt = DateTimeOffset.UtcNow;
+        db.Audit("ConnectionRequest.Contacted", http.UserId(), target: id);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> Prepare(Guid id, Approval input, HttpContext http, EfiscalDbContext db,
+        IWebHostEnvironment env, CancellationToken ct)
+    {
+        if (input.UserLimit is < 1 or > 50) return ApiSupport.Invalid("userLimit", "Choose 1 to 50 client users.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var request = await Lock(id, env.IsDevelopment(), db, ct);
+        if (request is null) return TenantAccess.Missing();
+        if (request.SubscriberId is Guid existing) return Results.Ok(new { subscriberId = existing });
+        if (request.ContactedAt is null) return ApiSupport.Problem(409, "Contact the client before approving company setup.");
+        var now = DateTimeOffset.UtcNow;
+        var subscriber = new Subscriber
+        {
+            Name = request.CompanyName, Status = CommercialStatus.Active, PlanId = Manual, Billing = Manual,
+            CompanyLimit = 1, UserLimit = input.UserLimit, DevelopmentFixture = request.DevelopmentFixture, CreatedAt = now,
+        };
+        request.SubscriberId = subscriber.Id;
+        db.AddRange(subscriber, new CreditWallet { SubscriberId = subscriber.Id, CreatedAt = now });
+        db.Audit("ConnectionRequest.Approved", http.UserId(), subscriber.Id, request.Id);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(new { subscriberId = subscriber.Id });
+    }
+
+    internal static async Task<IResult> Setup(Guid id, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
+    {
+        var development = env.IsDevelopment();
+        var request = await db.Set<ConnectionRequest>().AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == id && x.DevelopmentFixture == development && x.SubscriberId != null, ct);
+        if (request?.SubscriberId is not Guid subscriberId) return TenantAccess.Missing();
+        var subscriber = await db.Subscribers.AsNoTracking().SingleOrDefaultAsync(x =>
+            x.Id == subscriberId && x.Status == CommercialStatus.Active && x.Billing == Manual && x.DevelopmentFixture == development, ct);
+        if (subscriber is null) return TenantAccess.Missing();
+        var companies = await db.Companies.Where(c => c.SubscriberId == subscriber.Id)
+            .Select(c => new { c.Id, c.Code, c.RegisteredName }).ToArrayAsync(ct);
+        var ownerAssigned = await db.SubscriberMemberships.AnyAsync(x => x.SubscriberId == subscriber.Id && x.RoleId == Permissions.Owner, ct);
+        return Results.Ok(new { subscriber.Id, subscriber.Name, request.Email, request.Phone, companies, ownerAssigned,
+            rdos = await TenantEndpoints.OnboardingRdos(db, development, ct) });
+    }
+
+    private static async Task<ConnectionRequest?> Lock(Guid id, bool development, EfiscalDbContext db, CancellationToken ct) =>
+        (await db.Set<ConnectionRequest>().FromSql($"""
+            SELECT * FROM "ConnectionRequests" WHERE "Id" = {id} AND "DevelopmentFixture" = {development} FOR UPDATE
+            """).ToListAsync(ct)).SingleOrDefault();
+}

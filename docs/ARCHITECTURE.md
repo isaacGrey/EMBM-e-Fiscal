@@ -1,10 +1,10 @@
 # Architecture
 
-The React frontend has a public website, subscription-linked registration, three sign-in experiences, and a customer workspace. It uses a relative `/api` URL. Vite forwards API calls to the loopback ASP.NET Core server in development and preview. A future deployment must route `/api` to the API and serve the SPA fallback for frontend routes.
+The React frontend has a public connection request form, a vendor inbox, three sign-in experiences, and a customer workspace. It uses a relative `/api` URL. Vite forwards API calls to the loopback ASP.NET Core server in development and preview. A future deployment must route `/api` to the API and serve the SPA fallback for frontend routes.
 
 `Embm.EFiscal.Api` is a single process. `Modules/Platform` contains public liveness. `Infrastructure` holds PostgreSQL provider registration, the shared EF Core context, and migrations. The API validates protected cookie sessions and checks tenant membership and company scope server-side for workspace endpoints. OpenAPI is development-only. Error responses use ASP.NET Core Problem Details and logs include a JSON console provider.
 
-The EF Core provider requires a PostgreSQL connection string. The Identity and Tenants modules share the context. Email verification leaves the saved subscription selection at Pending Payment. The Billing module fulfills verified payments separately from identity and company configuration. The development-only fixture command supplies synthetic subscribers for onboarding tests. Documents owns fiscal commitment and the PostgreSQL outbox. Live connectors and regulator transmission remain separately gated. RabbitMQ can transport eligible work when the corresponding approved integration is available.
+The EF Core provider requires a PostgreSQL connection string. The Identity and Tenants modules share the context. Vendor approval prepares the client account and empty wallet under the connection request lock. The existing company wizard creates the company file under the subscriber lock. The identity invitation verifies the approved contact before granting access. A worker uses the saved request to notify the configured eFiscal mailbox without including the contact details in the notification. The vendor reviews the request and sends the reply through their email client. Documents owns fiscal commitment and the PostgreSQL outbox. Live connectors and regulator transmission remain separately gated. RabbitMQ can transport eligible work when the corresponding approved integration is available.
 
 ## Company configuration and delivery boundaries
 
@@ -24,7 +24,7 @@ The wallet service joins the caller's PostgreSQL transaction for Phase 6. The do
 
 ## Document commitment boundary
 
-The server resolves the permitted action from the document type and rejects a mismatched requested action before any write. Sales Invoices and Credit Memos use `CommitAndSend`. Sales Orders use `CommitOnly`. Client-side rates are for estimation only. The API owns subscription checks, tenant and user permissions, applicable mappings, linked invoice and order validations, wallet eligibility, and the effective credit cost.
+The server resolves the permitted action from the document type and rejects a mismatched requested action before any write. Sales Invoices and Credit Memos use `CommitAndSend`. Sales Orders use `CommitOnly`. Client-side rates are for estimation only. The API owns account entitlement checks, tenant and user permissions, applicable mappings, linked invoice and order validations, wallet eligibility, and the effective credit cost.
 
 `CommitAndSend` stores the immutable document, applicable credit debit, idempotency result, and outbox work in the same database transaction. Validate available credits and enforce a single debit per operation even under concurrent requests. Replay the committed result for a matching tenant-scoped idempotency key and reject conflicting reuse. A failed transaction leaves no debit or outbox work. A Credit Memo preserves and references the original invoice. Invoicing against a Sales Order must validate authorized remaining invoicable quantities in the commitment transaction.
 

@@ -384,7 +384,7 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         await Expect(Mutate(isolated, "/api/auth/login", new { email, password = _password }), HttpStatusCode.Unauthorized);
         await Expect(Mutate(isolated, "/api/auth/vendor/login", new { email = vendor, password = _password }), HttpStatusCode.Forbidden);
         await Expect(isolated.PostAsJsonAsync("/api/auth/bir/login", new { email, password = _password }), HttpStatusCode.Forbidden);
-        await Expect(Mutate(isolated, "/api/auth/register", Registration(Email("production"))), HttpStatusCode.ServiceUnavailable);
+        await Expect(Mutate(isolated, "/api/auth/register", Registration(Email("production"))), HttpStatusCode.NotFound);
         var companyPath = $"/api/workspace/{Guid.NewGuid()}/companies/{Guid.NewGuid()}";
         await Expect(Mutate(isolated, companyPath + "/configuration/sender/test", new { }), HttpStatusCode.NotFound);
         await Expect(Mutate(isolated, companyPath + "/documents/SalesInvoice/" + Guid.NewGuid() + "/resend", new { }), HttpStatusCode.NotFound);
@@ -488,7 +488,8 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
     private WebApplicationFactory<Program> Host(string environment) => _host.WithWebHostBuilder(builder => builder.UseEnvironment(environment)
         .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?> {
             ["ConnectionStrings:Efiscal"] = _database, ["Identity:DevelopmentMailbox"] = _mail,
-            ["Identity:EnableLocalVendorLogin"] = "true", ["Identity:EnableLocalRegulatorLogin"] = "true"
+            ["Identity:EnableLocalVendorLogin"] = "true", ["Identity:EnableLocalRegulatorLogin"] = "true",
+            ["Billing:EnableSelfServiceCheckout"] = "true"
         })).ConfigureServices(services =>
         {
             services.AddSingleton<IDocumentDeliveryAdapter>(provider => new FaultInjectingDelivery(

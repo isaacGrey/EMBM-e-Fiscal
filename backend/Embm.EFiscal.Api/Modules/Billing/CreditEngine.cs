@@ -20,7 +20,8 @@ internal sealed class CreditEngine(EfiscalDbContext db)
     {
         var subscription = await db.SubscriberSubscriptions.AsNoTracking().FindSubscriber(subscriberId, ct);
         if (subscription is null)
-            return await db.Subscribers.AnyAsync(x => x.Id == subscriberId && x.DevelopmentFixture, ct);
+            return await db.Subscribers.AnyAsync(x => x.Id == subscriberId &&
+                (x.Billing == ConnectionRequests.Manual ? x.Status == CommercialStatus.Active : x.DevelopmentFixture), ct);
         var plan = await db.PlanVersions.SingleAsync(x => x.Id == subscription.PlanVersionId, ct);
         return Status(subscription, plan, now) is "Active" or "GracePeriod";
     }

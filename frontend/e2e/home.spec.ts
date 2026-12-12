@@ -26,7 +26,7 @@ test('homepage renders, and section navigation and FAQs work', async ({ page }, 
   await page.evaluate(() => document.fonts.ready.then(() => undefined))
   await expect(page.locator('.workspace-chart .recharts-line-curve')).toBeVisible()
   await expect(page.locator('.workspace-chart').getByText('Mon', { exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Save & Send credit estimator' })).toBeVisible()
+  await expect(page.locator('.hero').getByRole('link', { name: 'Request a connection' })).toBeVisible()
   const metrics = Object.fromEntries((await devTools.send('Performance.getMetrics')).metrics.map(metric => [metric.name, metric.value]))
   console.log(testInfo.project.name, 'browser script duration (s):', metrics.ScriptDuration, 'layout duration (s):', metrics.LayoutDuration)
 
@@ -46,8 +46,8 @@ test('homepage renders, and section navigation and FAQs work', async ({ page }, 
   const compact = await toggle.isVisible()
   if (compact) await toggle.click()
   const nav = page.getByRole('navigation', { name: compact ? 'Mobile navigation' : 'Primary', exact: true })
-  await nav.getByRole('link', { name: 'Pricing' }).click()
-  await expect(page).toHaveURL(/\/pricing$/)
+  await nav.getByRole('link', { name: 'How It Works' }).click()
+  await expect(page).toHaveURL(/\/how-it-works$/)
   if (compact) await expect(nav).toBeHidden()
   await page.goBack()
   await expect(page).toHaveURL(/#product$/)
@@ -67,11 +67,13 @@ test('homepage renders, and section navigation and FAQs work', async ({ page }, 
   expect(faults).toEqual([])
 })
 
-test('onboarding leads to the sample client portal and the real health endpoint', async ({ page }) => {
+test('connection request and sample client portal are reachable', async ({ page }) => {
   await page.goto('/')
-  await page.locator('.hero').getByRole('link', { name: 'Get Started' }).click()
-  await expect(page.getByRole('heading', { name: 'Get started with EMBM EFiscal' })).toBeVisible()
-  await page.getByRole('link', { name: 'Explore sample workspace' }).click()
+  await page.locator('.hero').getByRole('link', { name: 'Request a connection' }).click()
+  await expect(page.getByRole('heading', { name: 'Request a connection' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Submit connection request' })).toBeVisible()
+  await page.goto('/how-it-works')
+  await page.getByRole('link', { name: 'View the sample invoice workspace' }).click()
   await expect(page.getByText('Local API healthy')).toBeVisible()
   await page.getByRole('button', { name: 'About this preview' }).click()
   await expect(page.getByRole('dialog', { name: 'About this preview' })).toBeVisible()
