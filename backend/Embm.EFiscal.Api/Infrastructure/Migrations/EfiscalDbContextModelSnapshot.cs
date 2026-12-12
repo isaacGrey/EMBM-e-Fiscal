@@ -4747,6 +4747,41 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.ToTable("Companies");
                 });
 
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.Tenants.CompanyDatabaseBinding", b =>
+                {
+                    b.Property<Guid>("SubscriberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DatabaseName")
+                        .IsRequired()
+                        .HasMaxLength(53)
+                        .HasColumnType("character varying(53)");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("SubscriberId", "CompanyId");
+
+                    b.HasIndex("DatabaseName")
+                        .IsUnique();
+
+                    b.HasIndex("SubscriberId", "OperationId")
+                        .IsUnique();
+
+                    b.ToTable("CompanyDatabaseBindings", (string)null);
+                });
+
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.Tenants.CompanyMembership", b =>
                 {
                     b.Property<Guid>("SubscriberId")
@@ -7689,6 +7724,16 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("SubscriberId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.Tenants.CompanyDatabaseBinding", b =>
+                {
+                    b.HasOne("Embm.EFiscal.Api.Modules.Tenants.Company", null)
+                        .WithOne()
+                        .HasForeignKey("Embm.EFiscal.Api.Modules.Tenants.CompanyDatabaseBinding", "SubscriberId", "CompanyId")
+                        .HasPrincipalKey("Embm.EFiscal.Api.Modules.Tenants.Company", "SubscriberId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

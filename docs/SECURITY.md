@@ -14,6 +14,8 @@
 
 ## Commercial authorization
 
+- Dedicated company databases are created with connections disabled and public access revoked before opening them. The runtime login has read and insert access to registration evidence. Every access selects the binding by subscriber and company after API authorization and verifies the internal workspace marker. PostgreSQL role credentials and routing details are server configuration.
+
 - Connection request intake uses CSRF protection, request rate limits and bounded fields. Only a vendor with the onboarding grant can read, contact or approve requests. Approval creates one account and wallet and never grants client access. The invitation is addressed to the approved contact, and acceptance rechecks the vendor grant and verifies possession of the invitation or the existing invited account.
 - Official email settings require `Platform.ManageOfficialEmail`. Changes are audited and stale revisions are rejected. The intake relay and sender are set at deployment. In production, the saved recipient must match the deployment-approved mailbox. The local delivery adapter accepts only synthetic recipients. Requests and test emails cannot override the destination or relay configuration. Notification retries use the stored request.
 - Checkout creation and simulator controls require explicit Development configuration and an authenticated purchaser. Subscriber checkout also checks stored commercial grants. The simulator HMAC key stays server-side. PostgreSQL transactions and unique constraints protect against duplicate fulfillment. Platform credit allocations require the dedicated wallet management grant and are audited under the subscriber lock.

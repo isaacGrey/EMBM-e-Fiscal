@@ -63,7 +63,7 @@ internal static class ReportingGateway
     }
 
     private static async Task<IResult> Readiness(Guid subscriber, Guid company, HttpContext http,
-        EfiscalDbContext db, CancellationToken ct)
+        EfiscalDbContext db, CompanyRegistrationEvidence registrationEvidence, CancellationToken ct)
     {
         if (await DocumentEndpoints.Access(subscriber, company, "Reports.View", http, db, ct, existingRecords: true) is not { } access)
             return TenantAccess.Missing();
@@ -79,7 +79,7 @@ internal static class ReportingGateway
                 (x.EffectiveUntil == null || x.EffectiveUntil > today))
             .OrderByDescending(x => x.EffectiveFrom)
             .Select(x => new { x.BranchId, x.Code, x.RegistrationStatus }).ToArrayAsync(ct);
-        var evidenceCount = await db.RegistrationEvidence.CountAsync(x => x.SubscriberId == subscriber && x.CompanyId == company, ct);
+        var evidenceCount = (await registrationEvidence.List(subscriber, company, ct)).Length;
 
         return Results.Ok(new
         {

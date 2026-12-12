@@ -157,7 +157,9 @@ internal static class ConnectionRequests
             x.Id == subscriberId && x.Status == CommercialStatus.Active && x.Billing == Manual && x.DevelopmentFixture == development, ct);
         if (subscriber is null) return TenantAccess.Missing();
         var companies = await db.Companies.Where(c => c.SubscriberId == subscriber.Id)
-            .Select(c => new { c.Id, c.Code, c.RegisteredName }).ToArrayAsync(ct);
+            .Select(c => new { c.Id, c.Code, c.RegisteredName,
+                databaseProvisioned = db.Set<CompanyDatabaseBinding>().Any(binding => binding.SubscriberId == c.SubscriberId && binding.CompanyId == c.Id)
+            }).ToArrayAsync(ct);
         var ownerAssigned = await db.SubscriberMemberships.AnyAsync(x => x.SubscriberId == subscriber.Id && x.RoleId == Permissions.Owner, ct);
         return Results.Ok(new { subscriber.Id, subscriber.Name, request.Email, request.Phone, companies, ownerAssigned,
             rdos = await TenantEndpoints.OnboardingRdos(db, development, ct) });

@@ -488,6 +488,7 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
     private WebApplicationFactory<Program> Host(string environment) => _host.WithWebHostBuilder(builder => builder.UseEnvironment(environment)
         .ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?> {
             ["ConnectionStrings:Efiscal"] = _database, ["Identity:DevelopmentMailbox"] = _mail,
+            ["CompanyStorage:Required"] = "false",
             ["Identity:EnableLocalVendorLogin"] = "true", ["Identity:EnableLocalRegulatorLogin"] = "true",
             ["Billing:EnableSelfServiceCheckout"] = "true"
         })).ConfigureServices(services =>

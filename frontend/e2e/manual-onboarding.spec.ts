@@ -56,6 +56,8 @@ test('client request reaches vendor onboarding and the owner can allocate credit
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('button', { name: 'Complete Company Setup' }).click()
   await expect(page.getByText('Company file created. ' + company, { exact: true })).toBeVisible()
+  if (process.env.EFISCAL_COMPANY_DATABASES === '1')
+    await expect(page.getByText('Registration evidence database ready', { exact: true })).toBeVisible()
   await expect(page.getByLabel('Account owner email')).toHaveValue(email)
   await page.getByRole('button', { name: 'Send setup invitation' }).click()
   await expect(page.getByText('Setup invitation created.', { exact: true })).toBeVisible()

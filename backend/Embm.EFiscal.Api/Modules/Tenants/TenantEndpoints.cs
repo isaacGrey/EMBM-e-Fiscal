@@ -15,7 +15,7 @@ public sealed record TaxpayerInput(string Tin, string VatStatus, string RdoCode,
 public sealed record BranchInput(string Type, string Code, string Name, string Address, string? TaxRegistration, string? RdoCode, string? Contact);
 public sealed record FirstDocumentSeries(string Type, string Prefix, int Digits, long InitialNumber, DateOnly EffectiveFrom);
 public sealed record CreateCompanyRequest(CompanyInput Company, TaxpayerInput Taxpayer, BranchInput Branch,
-    string? Logo = null, FirstDocumentSeries[]? Numbering = null);
+    string? Logo = null, FirstDocumentSeries[]? Numbering = null, Guid? OperationId = null);
 public sealed record CompanyBrandingInput(string? Logo);
 public sealed record ContextRequest(Guid CompanyId, Guid? BranchId);
 public sealed record SubscriberInput(string Name);
@@ -85,7 +85,9 @@ public static partial class TenantEndpoints
             orderby subscriber.Name, subscriber.Id
             select new { subscriber.Id, subscriber.Name, subscriber.CompanyLimit,
                 companies = db.Companies.Where(company => company.SubscriberId == subscriber.Id).OrderBy(company => company.RegisteredName)
-                    .Select(company => new { company.Id, company.Code, company.RegisteredName }).ToArray() }).Take(50).ToListAsync(ct);
+                    .Select(company => new { company.Id, company.Code, company.RegisteredName,
+                        databaseProvisioned = db.Set<CompanyDatabaseBinding>().Any(binding => binding.SubscriberId == company.SubscriberId && binding.CompanyId == company.Id)
+                    }).ToArray() }).Take(50).ToListAsync(ct);
         return Results.Ok(new { subscribers, rdos = await OnboardingRdos(db, development, ct) });
     }
 
@@ -154,15 +156,15 @@ public static partial class TenantEndpoints
         return Results.Ok(new { companies, permissions = grant.Grants, canAddCompany = false });
     }
 
-    private static async Task<IResult> Details(Guid subscriberId, Guid companyId, HttpContext http, EfiscalDbContext db, CancellationToken ct)
+    private static async Task<IResult> Details(Guid subscriberId, Guid companyId, HttpContext http, EfiscalDbContext db,
+        CompanyRegistrationEvidence registrationEvidence, CancellationToken ct)
     {
         var company = await TenantAccess.CompanyAsync(db, http, subscriberId, companyId, Permissions.CompanyView, ct, existingRecords: true);
         if (company is null) return TenantAccess.Missing();
         var taxpayer = await db.TaxpayerProfiles.AsNoTracking().SingleAsync(x => x.SubscriberId == subscriberId && x.CompanyId == companyId, ct);
         var assignments = await db.RdoAssignments.AsNoTracking().Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId)
             .OrderByDescending(x => x.EffectiveFrom).ToListAsync(ct);
-        var evidence = await db.RegistrationEvidence.Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId)
-            .Select(x => new { x.Id, x.Name, x.UploadedAt }).ToListAsync(ct);
+        var evidence = await registrationEvidence.List(subscriberId, companyId, ct);
         return Results.Ok(new { company, taxpayer = new { taxpayer.Tin, taxpayer.VatStatus, taxpayer.RegistrationDetails, taxpayer.PermitReference,
             verificationStatus = taxpayer.VerificationStatus.ToString(), issuanceStatus = taxpayer.IssuanceStatus.ToString() },
             configurationStatus = company.ConfigurationStatus.ToString(), assignments, evidence });
@@ -192,7 +194,8 @@ public static partial class TenantEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> CreateCompany(Guid subscriberId, CreateCompanyRequest input, HttpContext http, EfiscalDbContext db, CancellationToken ct)
+    private static async Task<IResult> CreateCompany(Guid subscriberId, CreateCompanyRequest input, HttpContext http,
+        EfiscalDbContext db, CompanyDatabases storage, CancellationToken ct)
     {
         if (ValidateCompany(input.Company) is { } companyError) return companyError;
         if (ValidateTax(input.Taxpayer) is { } taxError) return taxError;
@@ -214,6 +217,25 @@ public static partial class TenantEndpoints
             return ApiSupport.Problem(409, "Company onboarding requires an active subscriber and verified account owner");
         if (!await new CreditEngine(db).AllowsOperations(subscriberId, DateTimeOffset.UtcNow, ct))
             return ApiSupport.Problem(409, "The client's account does not allow new company files");
+        var operation = input.OperationId.GetValueOrDefault();
+        if (storage.Required && operation == Guid.Empty)
+            return ApiSupport.Invalid("operationId", "Supply a company creation operation ID.");
+        var requestHash = operation != Guid.Empty ? CompanyDatabases.RequestHash(input) : null;
+        if (requestHash is not null)
+        {
+            var prior = await db.Set<CompanyDatabaseBinding>().AsNoTracking()
+                .SingleOrDefaultAsync(x => x.SubscriberId == subscriberId && x.OperationId == operation, ct);
+            if (prior is not null)
+            {
+                if (prior.RequestHash != requestHash)
+                    return ApiSupport.Problem(409, "This company setup operation already has different details.");
+                var existing = await db.Companies.AsNoTracking().SingleAsync(x => x.SubscriberId == subscriberId && x.Id == prior.CompanyId, ct);
+                var headOffice = await db.Branches.AsNoTracking().Where(x => x.SubscriberId == subscriberId && x.CompanyId == existing.Id)
+                    .OrderByDescending(x => x.Type == "HeadOffice").ThenBy(x => x.Id).Select(x => x.Id).FirstAsync(ct);
+                return Results.Json(new { existing.Id, existing.Code, existing.RegisteredName, branchId = headOffice, databaseProvisioned = true },
+                    statusCode: StatusCodes.Status201Created);
+            }
+        }
         var reference = await ActiveRdo(db, input.Taxpayer.RdoCode, http, ct);
         var branchReference = input.Branch.RdoCode is { Length: > 0 } code ? await ActiveRdo(db, code, http, ct) : null;
         if (reference is null || (!subscriber.DevelopmentFixture && (reference.DevelopmentFixture || branchReference?.DevelopmentFixture == true)) ||
@@ -222,7 +244,9 @@ public static partial class TenantEndpoints
         if (await db.Companies.CountAsync(x => x.SubscriberId == subscriberId, ct) >= subscriber.CompanyLimit)
             return ApiSupport.Problem(409, "Company file allowance reached");
 
-        var company = new Company { SubscriberId = subscriberId, CreatedAt = DateTimeOffset.UtcNow, ConfigurationStatus = ConfigurationStatus.Configured };
+        var binding = storage.Required ? CompanyDatabases.Bind(subscriberId, operation, requestHash!) : null;
+        var company = new Company { Id = binding?.CompanyId ?? Guid.NewGuid(), SubscriberId = subscriberId,
+            CreatedAt = DateTimeOffset.UtcNow, ConfigurationStatus = ConfigurationStatus.Configured };
         ApplyCompany(company, input.Company);
         company.Logo = input.Logo;
         var taxpayer = new TaxpayerProfile { SubscriberId = subscriberId, CompanyId = company.Id };
@@ -243,10 +267,13 @@ public static partial class TenantEndpoints
             return ApiSupport.Invalid(error.Field, error.Message);
         }
         db.Audit("CompanyConfigured", http.UserId(), subscriberId, company.Id);
+        if (binding is not null) db.Add(binding);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException error) when (ApiSupport.IsUniqueViolation(error)) { return ApiSupport.Problem(409, "Company file code already exists"); }
+        if (binding is not null) await storage.Provision(binding, ct);
         await transaction.CommitAsync(ct);
-        return Results.Json(new { company.Id, company.Code, company.RegisteredName, branchId = branch.Id }, statusCode: StatusCodes.Status201Created);
+        return Results.Json(new { company.Id, company.Code, company.RegisteredName, branchId = branch.Id, databaseProvisioned = binding is not null },
+            statusCode: StatusCodes.Status201Created);
     }
 
     private static async Task<IResult> UpdateCompany(Guid subscriberId, Guid companyId, CompanyInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct)
@@ -354,7 +381,8 @@ public static partial class TenantEndpoints
             : Results.NoContent();
     }
 
-    private static async Task<IResult> UploadEvidence(Guid subscriberId, Guid companyId, HttpContext http, EfiscalDbContext db, CancellationToken ct)
+    private static async Task<IResult> UploadEvidence(Guid subscriberId, Guid companyId, HttpContext http, EfiscalDbContext db,
+        CompanyRegistrationEvidence registrationEvidence, CancellationToken ct)
     {
         await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
         if (await TenantAccess.CompanyAsync(db, http, subscriberId, companyId, Permissions.CompanyManage, ct) is null) return TenantAccess.Missing();
@@ -367,14 +395,11 @@ public static partial class TenantEndpoints
         await file.CopyToAsync(memory, ct);
         var bytes = memory.ToArray();
         if (!bytes.AsSpan().StartsWith("%PDF-"u8)) return ApiSupport.Invalid("file", "Attach a PDF registration evidence file.");
-        if (await db.RegistrationEvidence.CountAsync(x => x.SubscriberId == subscriberId && x.CompanyId == companyId, ct) >= 10)
-            return ApiSupport.Problem(409, "Registration evidence limit reached");
         var name = Path.GetFileName(file.FileName.Replace('\\', '/'));
         var evidence = new RegistrationEvidence { SubscriberId = subscriberId, CompanyId = companyId,
             Name = ApiSupport.Text(name, 120) ? name : "Registration evidence.pdf", Content = bytes, UploadedAt = DateTimeOffset.UtcNow };
-        db.RegistrationEvidence.Add(evidence);
-        db.Audit("RegistrationEvidenceAttached", http.UserId(), subscriberId, evidence.Id);
-        await db.SaveChangesAsync(ct);
+        if (!await registrationEvidence.Save(evidence, http.UserId(), ct))
+            return ApiSupport.Problem(409, "Registration evidence limit reached");
         await transaction.CommitAsync(ct);
         return Results.Ok(new { evidence.Id, evidence.Name });
     }

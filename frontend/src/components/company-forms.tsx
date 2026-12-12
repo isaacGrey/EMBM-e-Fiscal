@@ -83,13 +83,14 @@ const initialSeries = [
   { type: 'SalesOrder', label: 'Sales Order', prefix: 'SO-', digits: 6, initialNumber: 1 },
 ]
 
-export type CreatedCompany = { id: string; code: string; registeredName: string }
+export type CreatedCompany = { id: string; code: string; registeredName: string; databaseProvisioned?: boolean }
 
 export function CompanyWizard({ path, rdos, complete, suggestedCompany }: {
   path: string; rdos: RdoReference[]; complete: (company: CreatedCompany) => void
   suggestedCompany?: Pick<CompanyInput, 'registeredName' | 'email' | 'phone'>
 }) {
   const [index, setIndex] = useState(0)
+  const [operationId] = useState(() => crypto.randomUUID())
   const [company, setCompany] = useState({ ...emptyCompany, ...suggestedCompany })
   const [taxpayer, setTaxpayer] = useState({ ...emptyTaxpayer, effectiveFrom: manilaDate() })
   const [branch, setBranch] = useState(emptyBranch)
@@ -135,7 +136,7 @@ export function CompanyWizard({ path, rdos, complete, suggestedCompany }: {
     setError('')
     try {
       const numbering = configureSeries ? series.map(({ type, prefix, digits, initialNumber }) => ({ type, prefix, digits, initialNumber, effectiveFrom: startDate })) : []
-      const created = await api<CreatedCompany>(path + '/companies', 'POST', { company, taxpayer, branch, logo: logo?.dataUrl ?? null, numbering })
+      const created = await api<CreatedCompany>(path + '/companies', 'POST', { company, taxpayer, branch, logo: logo?.dataUrl ?? null, numbering, operationId })
       complete(created)
     } catch (failure) {
       setError(errorMessage(failure))

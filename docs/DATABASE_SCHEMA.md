@@ -2,7 +2,9 @@
 
 `EfiscalDbContext` is the single store for the API. The additive `20261126065158_IdentityAndTenantFoundation` migration creates 20 application tables and seeds six roles and their permission grants. Use PostgreSQL 15 or newer for the current-assignment uniqueness constraint.
 
-Company files currently use scoped rows in the shared PostgreSQL database. Physical databases per company need an explicit provisioning and routing design. That work must account for the shared identity directory, company and regulator grants, subscriber wallet, atomic document commitments, background processing, existing record migration and per-company backup and restore.
+New company creation provisions a dedicated PostgreSQL database and saves its binding in the shared platform database. The company database stores private registration evidence and the corresponding uploader, while the platform stores the company directory and access grants. Older company files continue to read their existing evidence from the platform database.
+
+Sales records, master data, numbering, delivery and connectors still use company-scoped rows in the platform database. Moving them requires migrating existing records, routing background jobs and backups, and preserving the single transaction that commits a document and deducts its Save & Send credit from the subscriber wallet.
 
 | Area | Tables | Integrity |
 | --- | --- | --- |
@@ -11,9 +13,10 @@ Company files currently use scoped rows in the shared PostgreSQL database. Physi
 | Connection requests | ConnectionRequests | Private intake, contact and notification timestamps, and a nullable unique subscriber reference. Approval creates the manual subscriber and its one wallet atomically. |
 | Official email | OfficialEmailSettings | One platform mailbox selection and concurrency revision per development or production scope. Relay credentials stay in server configuration. |
 | Company | Companies, CompanyMemberships, TaxpayerProfiles, Branches | Company codes are unique within a subscriber. Company access joins through subscriber membership. Composite foreign keys prevent cross-subscriber company and branch references. Branch codes are unique per company, with at most one head office. |
+| Company database directory | CompanyDatabaseBindings | One binding per company and one company per subscriber and setup operation. A setup retry reuses the same database. The runtime verifies a company and operation marker inside the dedicated database before accessing evidence. Database names and credentials are server-side. |
 | RDO | RdoReferences, RdoAssignments | Codes are text. Company and branch assignments have effective dates and a saved office name. A filtered unique index permits one open assignment per scope, including the null branch used for a company. A check constraint requires an end date after the start date. |
 | Invitation | Invitations, InvitationCompanies | Inviter membership and selected company assignments are tenant-scoped. Invitation digests are unique, with independent expiration and acceptance fields. |
-| Evidence | RegistrationEvidence | Private PDF bytes and metadata belong to a tenant-scoped company. API lists metadata only. |
+| Evidence | RegistrationEvidence and dedicated company registration_evidence | The legacy table remains scoped by tenant and company. A newly bound company's PDFs and uploader records go to its own database. API lists metadata only. |
 
 Timestamps use UTC. Effective dates are calendar dates in Asia/Manila. Identity, commercial status, configuration, regulatory verification and issuance authorization remain independent. Configuration creates a company with the latter two states set to NotVerified and Disabled. The identity migration introduces the registration, customer and tenant foundation.
 

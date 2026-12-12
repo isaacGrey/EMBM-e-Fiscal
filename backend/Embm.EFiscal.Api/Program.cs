@@ -76,6 +76,8 @@ builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.Configure<PasswordHasherOptions>(options => options.IterationCount = 210_000);
 builder.Services.AddScoped<IIdentityEmail, IdentityEmail>();
 builder.Services.AddScoped<ConnectionRequestNotifier>();
+builder.Services.AddSingleton<CompanyDatabases>();
+builder.Services.AddScoped<CompanyRegistrationEvidence>();
 builder.Services.AddScoped<ICompanyMailSampleSink, CompanyMailSampleSink>();
 builder.Services.AddScoped<CreditEngine>();
 builder.Services.AddScoped<MasterRegistry>();
@@ -143,7 +145,11 @@ app.Use(async (http, next) =>
 {
     http.Response.Headers["Referrer-Policy"] = "no-referrer";
     http.Response.Headers["X-Content-Type-Options"] = "nosniff";
-    await next();
+    try { await next(); }
+    catch (CompanyStorageUnavailable) when (!http.Response.HasStarted)
+    {
+        await ApiSupport.Problem(503, "Company database storage is temporarily unavailable").ExecuteAsync(http);
+    }
 });
 app.UseRateLimiter();
 app.UseAuthentication();

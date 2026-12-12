@@ -127,6 +127,7 @@ public sealed class EfiscalDbContext(DbContextOptions<EfiscalDbContext> options)
         BillingModel.Configure(b);
         ConnectionRequests.Configure(b);
         OfficialEmail.Configure(b);
+        CompanyDatabases.Configure(b);
         MasterModel.Configure(b);
         DocumentModel.Configure(b);
         ConnectModel.Configure(b);

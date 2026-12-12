@@ -75,6 +75,7 @@ export function VendorOnboarding({ invitationsOnly = false, canReview = false, c
       </form>
       {error && <ErrorState>{error}</ErrorState>}
       {newCompany && <div className="access-actions"><p role="status">Company file created. {newCompany.registeredName}</p>
+        {newCompany.databaseProvisioned && <Badge tone="success">Registration evidence database ready</Badge>}
         <Link className="text-link" to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber, company: newCompany.id })}>Manage client user access</Link>
         {canAssignBir && <Link className="text-link" to={'/portal/vendor/bir-access?' + new URLSearchParams({ subscriber, company: newCompany.id })}>Assign BIR access</Link>}
       </div>}
@@ -120,6 +121,7 @@ function ManualCompanySetup({ request, canManageCredits }: { request: string; ca
       <h2>{name}</h2>
       {company ? <>
         <p role="status">Company file created. {company.registeredName}</p>
+        {company.databaseProvisioned && <Badge tone="success">Registration evidence database ready</Badge>}
         <div className="access-actions">
           <Link className="text-link" to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber: id, company: company.id })}>Manage client users</Link>
           {canManageCredits && <Link className="text-link" to={'/portal/vendor/credits?' + new URLSearchParams({ subscriber: id })}>Allocate client credits</Link>}
