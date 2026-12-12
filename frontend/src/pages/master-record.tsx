@@ -23,8 +23,11 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
   const custom = menu.customFields.filter(field => asList(field.data.recordTypes).includes(definition.key))
   const path = base + '/' + definition.key
   const change = (key: string, value: MasterValue) => setValues(prior => ({ ...prior, [key]: value }))
-  const discountReferences = menu.regulatoryReferences.filter(rule => rule.discountRate != null)
+  const vatChoices = menu.fiscalChoices.filter(choice => choice.group === 'VAT')
+  const discountChoices = menu.fiscalChoices.filter(choice => choice.group === 'Discount')
+  const discountReferences = menu.regulatoryReferences.filter(rule => discountChoices.some(choice => choice.id === rule.id))
   const presets = discountReferences.filter(rule => rule.verificationStatus === 'VerifiedScope' && rule.discountCategory)
+  const commercial = discountChoices.find(choice => choice.id === 'commercial-5')
 
   function loadTaxPreset() {
     const nonVat = taxPreset === 'non-vat'
@@ -40,6 +43,16 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
   }
 
   function loadDiscountPreset() {
+    if (discountPreset === commercial?.id) {
+      setCode('COMMERCIAL-5')
+      setName('5% commercial line discount')
+      setActive(false)
+      setValues({
+        effectiveFrom: manilaDate(), category: 'Commercial', method: 'Percentage', amount: '5',
+        scope: 'Line', priority: '10', combination: 'Exclusive', taxTreatment: 'ReduceBase',
+      })
+      return
+    }
     const rule = presets.find(item => item.id === discountPreset)
     if (!rule?.discountCategory || rule.discountRate == null) return
     setCode(rule.id)
@@ -81,35 +94,34 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     </div>
     <form onSubmit={event => void submit(event)}>
       <fieldset className={editing ? 'master-form-grid' : 'master-form-grid master-readonly'} disabled={disabled}>
-        {definition.key === 'tax-groups' && !initial && <div className="master-wide master-record-section">
+        {definition.key === 'tax-groups' && !initial && vatChoices.length > 0 && <div className="master-wide master-record-section">
           <h3>Philippine VAT presets</h3>
           <p>Choose the pricing treatment for your company. Review and authorize the rule before activating it.</p>
           <Field id="master-tax-preset" label="VAT preset">
             <Select id="master-tax-preset" value={taxPreset} onChange={event => setTaxPreset(event.target.value)}>
               <option value="">Select a preset</option>
-              <option value="exclusive">Standard VAT 12% · VAT-exclusive prices</option>
-              <option value="inclusive">Standard VAT 12% · VAT-inclusive prices</option>
-              <option value="non-vat">Non-VAT seller</option>
+              {vatChoices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
             </Select>
           </Field>
           <Button type="button" variant="light" disabled={!taxPreset} onClick={loadTaxPreset}>Load VAT preset</Button>
         </div>}
-        {definition.key === 'discount-groups' && !initial && presets.length > 0 && <div className="master-wide master-record-section">
+        {definition.key === 'discount-groups' && !initial && discountChoices.length > 0 && <div className="master-wide master-record-section">
           <h3>Philippine discount presets</h3>
-          <p>Load the discount settings, then choose an eligible item or category and review company authorization before activating the record. Verify eligibility on each sale.</p>
-          <Field id="master-discount-preset" label="Statutory discount preset">
+          <p>Load a preset into your new company record. For statutory discounts, choose eligible items and verify eligibility before use.</p>
+          {(presets.length > 0 || commercial) && <><Field id="master-discount-preset" label="Discount preset">
             <Select id="master-discount-preset" value={discountPreset} onChange={event => setDiscountPreset(event.target.value)}>
               <option value="">Select a preset</option>
               {presets.map(rule => <option key={rule.id} value={rule.id}>{rule.label} · {rule.discountRate}%</option>)}
+              {commercial && <option value={commercial.id}>{commercial.label}</option>}
             </Select>
           </Field>
-          <Button type="button" variant="light" disabled={!discountPreset} onClick={loadDiscountPreset}>Load preset</Button>
-          <details>
+          <Button type="button" variant="light" disabled={!discountPreset} onClick={loadDiscountPreset}>Load preset</Button></>}
+          {discountReferences.some(rule => rule.verificationStatus === 'ReferenceOnly') && <details>
             <summary>Other Philippine discount references</summary>
             <ul>{discountReferences.filter(rule => rule.verificationStatus === 'ReferenceOnly').map(rule =>
               <li key={rule.id}>{rule.label} · {rule.discountRate}% · Reference only. {rule.restrictions} <a className="text-link"
                 href={rule.source} target="_blank" rel="noreferrer">Official source</a></li>)}</ul>
-          </details>
+          </details>}
         </div>}
         <div className="master-wide master-record-section"><h3>Record identity</h3>
           <label className="master-check"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} /> Active record</label>

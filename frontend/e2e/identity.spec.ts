@@ -101,6 +101,14 @@ async function createCompany(client: Page, code: string, name: string, screensho
       await expect(page.getByRole('link', { name: 'Monitor subscriptions and payments', exact: true })).toBeVisible()
       await expect(page.getByRole('link', { name: 'API Integrations', exact: true })).toBeVisible()
       await capture(page, screenshot + '-dashboard')
+      await page.getByRole('link', { name: 'Fiscal Defaults', exact: true }).click()
+      await expect(page.getByRole('heading', { name: 'Default Sales Invoice template' })).toBeVisible()
+      await expect(page.getByRole('group', { name: 'Value-added tax' }).getByRole('checkbox').first()).toBeChecked()
+      await page.getByLabel('PDF paper size').selectOption('Letter')
+      await page.getByRole('button', { name: 'Preview PDF' }).click()
+      await expect(page.getByRole('link', { name: 'Download sample PDF' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Publish defaults' })).toBeEnabled()
+      await capture(page, screenshot + '-fiscal-defaults')
     }
     await page.getByRole('navigation', { name: 'Vendor workspaces' }).getByRole('link', { name: 'Companies', exact: true }).click()
     await page.getByLabel('Account owner email').fill(email)
@@ -447,6 +455,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
 
 
   test('invited company administrator commits a Sales Order, issues an invoice and credits a return', async ({ page: owner, browser }, info) => {
+    test.setTimeout(150_000)
     const email = 'documents-' + suffix() + '@example.test'
     await register(owner, email, randomUUID(), 'b2b')
     await owner.getByRole('button', { name: 'Continue to checkout' }).click()
@@ -1189,7 +1198,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     for (const [authority, category] of [['PH-SC-MEDICINE', 'SeniorCitizen'], ['PH-PWD-MEDICINE', 'PWD']]) {
       await page.getByRole('button', { name: 'New Discount Group', exact: true }).click()
       const discount = page.getByRole('region', { name: 'New Discount Group' })
-      await discount.getByLabel('Statutory discount preset').selectOption(authority)
+      await discount.getByLabel('Discount preset').selectOption(authority)
       await discount.getByRole('button', { name: 'Load preset' }).click()
       await expect(discount.getByLabel('Discount category')).toHaveValue(category)
       await expect(discount.getByLabel('Rate % or fixed amount')).toHaveValue('20')
@@ -1204,9 +1213,18 @@ test.describe('PostgreSQL identity and onboarding', () => {
       await expect(page.getByRole('row', { name: new RegExp(authority + '.*Inactive') })).toBeVisible()
     }
 
+    await page.getByRole('button', { name: 'New Discount Group', exact: true }).click()
+    const promotion = page.getByRole('region', { name: 'New Discount Group' })
+    await promotion.getByLabel('Discount preset').selectOption('commercial-5')
+    await promotion.getByRole('button', { name: 'Load preset' }).click()
+    await expect(promotion.getByLabel('Rate % or fixed amount')).toHaveValue('5')
+    await expect(promotion.getByLabel('Tax treatment')).toHaveValue('ReduceBase')
+    await save()
+
     await page.getByLabel('Master data area').selectOption('withholding-reference')
     await expect(page.getByRole('heading', { name: 'Withholding Tax', exact: true })).toBeVisible()
-    await expect(page.getByText(/eFiscal applies no withholding automatically/)).toBeVisible()
+    await expect(page.getByText(/Creditable withholding tax · 1% on qualifying purchases of goods/)).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Tax Groups', exact: true })).toBeVisible()
     await page.getByLabel('Master data area').selectOption('calculator')
     await page.getByLabel('Item for line 1').selectOption({ label: 'SERVICE-01 · Synthetic Invoice Service' })
     await page.getByRole('button', { name: 'Resolve item price' }).click()

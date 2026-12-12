@@ -115,6 +115,13 @@ public sealed class EfiscalDbContext(DbContextOptions<EfiscalDbContext> options)
         Modules.Reporting.RegulatoryConnector.Configure(b);
         Modules.Reporting.ReportingOperations.Configure(b);
         Modules.Reporting.VendorAccreditation.Configure(b);
+        b.Entity<Modules.MasterData.FiscalDefaultsVersion>(entity =>
+        {
+            entity.ToTable("FiscalDefaultsVersions");
+            entity.HasKey(x => x.Revision);
+            entity.Property(x => x.Revision).ValueGeneratedNever();
+            entity.Property(x => x.InvoicePaper).HasMaxLength(6);
+        });
         Modules.Reporting.RegulatorySchemas.Configure(b);
         CompanyConfigurationModel.Configure(b);
         BillingModel.Configure(b);

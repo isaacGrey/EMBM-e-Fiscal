@@ -52,7 +52,10 @@ internal static class MasterEndpoints
         var customFields = (await db.MasterRecords.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company &&
             x.Kind == "custom-fields" && x.Active).ToArrayAsync(ct)).OrderBy(x => x.Data.Num("displayOrder")).ThenBy(x => x.Code)
             .Select(x => ToRow(x, Definition(x.Kind)!));
-        return Results.Ok(new { definitions = visible, rdos, regulatoryReferences = RegulatoryCatalog.Rules,
+        var defaults = await FiscalDefaults.Current(db, ct);
+        var fiscalChoices = FiscalDefaults.Choices.Where(x => defaults.ChoiceIds.Contains(x.Id) &&
+            grants.Contains(x.Group == "Discount" ? "DiscountGroups.View" : "TaxGroups.View"));
+        return Results.Ok(new { definitions = visible, rdos, regulatoryReferences = RegulatoryCatalog.Rules, fiscalChoices,
             customFields, recordTypes = MasterSchema.RecordTypes, canCalculate = grants.Contains(MasterSchema.Calculate) });
     }
 

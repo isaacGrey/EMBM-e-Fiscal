@@ -49,27 +49,38 @@ export function EmailSampleCard({ sample }: { sample: EmailSample }) {
 }
 
 export function LayoutSampleCard({ type, base }: { type: DocumentType; base: string }) {
+  const title = type === 'invoice' ? 'Sales Invoice' : 'Credit Memo'
+  const path = base.replace(/\/configuration$/, '') + '/documents/template-preview/' + (type === 'invoice' ? 'SalesInvoice' : 'CreditMemo')
+  return <Card className="workspace-card template-layout-card"><h2>{title}</h2>
+    <p>Preview the shared layout with fictional data.</p>
+    <PdfSample title={title} path={path} filename={type + '-template-preview.pdf'} />
+  </Card>
+}
+
+export function PdfSample({ title, path, payload, filename = 'invoice-template-preview.pdf' }: {
+  title: string; path: string; payload?: unknown; filename?: string
+}) {
   const [file, setFile] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const title = type === 'invoice' ? 'Sales Invoice' : 'Credit Memo'
   useEffect(() => () => { if (file) URL.revokeObjectURL(file) }, [file])
 
   async function renderSample() {
     setBusy(true); setError(''); setFile('')
     try {
-      const path = base.replace(/\/configuration$/, '') + '/documents/template-preview/' + (type === 'invoice' ? 'SalesInvoice' : 'CreditMemo')
-      const result = await apiBlob(path, 'POST')
+      const result = await apiBlob(path, 'POST', payload)
       setFile(URL.createObjectURL(result))
     } catch (failure) { setError(errorMessage(failure)) }
     finally { setBusy(false) }
   }
 
-  return <Card className="workspace-card template-layout-card"><h2>{title}</h2>
-    <p>Preview the shared layout with fictional data.</p>
+  return <>
     <div className="doc-actions"><Button type="button" variant="light" disabled={busy} onClick={() => void renderSample()}>Preview PDF</Button>
-      {file && <a className="text-link" href={file} download={type + '-template-preview.pdf'}>Download sample PDF</a>}</div>
+      {file && <>
+        <a className="text-link" href={file} target="_blank" rel="noreferrer">Open sample PDF</a>
+        <a className="text-link" href={file} download={filename}>Download sample PDF</a>
+      </>}</div>
     {error && <ErrorState>{error}</ErrorState>}
     {file && <iframe className="doc-inline-preview" title={title + ' PDF preview'} src={file} />}
-  </Card>
+  </>
 }

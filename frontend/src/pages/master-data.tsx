@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ArrowDown, ArrowUp, Plus } from 'lucide-react'
 import { Badge, Button, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
@@ -21,6 +21,7 @@ export function MasterData({ base, section }: { base: string; section: string })
   const calculation = section === 'calculator'
   const tax = data.definitions.find(item => item.key === 'tax-groups')
   const withholding = section === 'withholding-reference' && !!tax
+  const withholdingChoices = data.fiscalChoices.filter(choice => choice.group === 'WHT')
   const definition = data.definitions.find(item => item.key === section) ?? data.definitions[0]
   if (!definition) return <ErrorState>Master data is unavailable for this role.</ErrorState>
   return <div className="master-stack">
@@ -37,13 +38,13 @@ export function MasterData({ base, section }: { base: string; section: string })
       </Select></Field>
     </div>
     {withholding ? <section className="master-panel"><h2>Withholding Tax</h2>
-      <p>eFiscal applies no withholding automatically. Use these references when reviewing transactions where withholding may apply.</p>
-      <ul>
-        <li>Creditable withholding tax · 1% for qualifying payments by top withholding agents to local suppliers of goods.</li>
-        <li>Creditable withholding tax · 2% for qualifying payments by top withholding agents to local suppliers of services.</li>
-      </ul>
+      <p>Use these references to review transactions where withholding may apply.</p>
+      {withholdingChoices.length > 0 ? <ul>{withholdingChoices.map(choice => <li key={choice.id}>
+        <strong>{choice.label}</strong> {choice.note} {choice.source && <a className="text-link" href={choice.source}
+          target="_blank" rel="noreferrer">Official source</a>}
+      </li>)}</ul> : <p>There are no published withholding references.</p>}
       <p>Confirm the payer, payment type and applicable rate. Special categories have their own rates.</p>
-      <a className="text-link" href="https://bir-cdn.bir.gov.ph/BIR/pdf/RR%20No.%2024-2025.pdf" target="_blank" rel="noreferrer">BIR Revenue Regulations No. 24-2025</a>
+      {tax?.canWrite && <p>Add company-specific withholding components in <Link className="text-link" to={masterRoot + '/tax-groups'}>Tax Groups</Link> for calculation preview.</p>}
     </section>
       : calculation ? data.canCalculate ? <CalculationPreview key={base} base={base} /> : <ErrorState>Calculation preview is unavailable for this role.</ErrorState>
       : <Records key={base + definition.key} base={base} menu={data} definition={definition} />}

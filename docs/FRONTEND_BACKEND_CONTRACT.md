@@ -101,7 +101,7 @@ Routes are relative to `/api/workspace/{subscriber}/companies/{company}/master-d
 
 | Route | Behavior |
 | --- | --- |
-| GET / | Authorized record definitions, editor fields, RDO references, permitted custom definitions, and statutory reference catalog. |
+| GET / | Authorized record definitions, editor fields, RDO references, permitted custom definitions, statutory reference catalog, and the published `fiscalChoices` visible to this company role. |
 | GET /{kind} | Records with search, active and kind-specific filters, sorted columns and 25-row pages. |
 | GET /{kind}/lookup; GET /{kind}/{id} | Scoped reference search and record detail with revision history. |
 | POST /{kind}; PUT /{kind}/{id} | Create or revise a record. Updates include the previous revision. Changing the active status appends a revision. |
@@ -110,6 +110,16 @@ Routes are relative to `/api/workspace/{subscriber}/companies/{company}/master-d
 | POST /resolve-price; POST /calculate | Resolve dated prices and UOM factors or return financial totals, due date and applied rule revisions. Use decimal strings and ISO calendar dates. |
 
 Calculation results distinguish a Credit Memo reversal direction from its amount magnitude. The calculation transaction is read-only. It does not persist a financial form, issue a number, generate a transaction, or access the Save & Send wallet.
+
+## Platform fiscal defaults
+
+Vendor sessions with `FiscalDefaults.Manage` can call `GET /api/vendor/fiscal-defaults` for the catalog and current revision. `PUT` to the same route expects `expectedRevision`, the selected `choiceIds`, and `invoicePaper` set to `A4` or `Letter`. Publish appends an audited version and returns 409 when another publish supersedes the loaded revision. `POST /api/vendor/fiscal-defaults/invoice-preview` takes `paper` and renders a fictional invoice. Writes and previews require the existing CSRF header.
+
+The Development bootstrap grants this permission to new synthetic vendor administrators. For an existing local synthetic vendor, operators can run the API with `--grant-local-fiscal-defaults-admin <development-email>` against the designated loopback database.
+
+The published fiscal choices control suggestions and references in company master data. Supported presets populate a new form for company review. Client writes still require company permissions and existing financial rule validation. Withholding choices are references, and company withholding components may be configured for calculation preview. Platform publishing uses no document credits and writes only platform configuration.
+
+New Sales Invoices pin the shared layout version at commitment. The platform invoice version advances on a paper-format change. Company previews and issued invoices use the same fixed layout and paper setting. Historical files are preserved.
 
 
 ## Company document API
@@ -120,7 +130,7 @@ Sales Order source lines include the recorded unit price and the IDs of the pinn
 
 Company Setup uses Sales Invoice options to show the available entry action and the subscriber credit balance to authorized users. It uses the numbering register to show whether an effective series is published for the entry branch today. The transaction preview and commitment validate the actual document date, branch, delivery configuration, recipient and credit balance.
 
-`POST /template-preview/{type}` renders the shared PDF with fictional values. It takes no layout input and uses no credits. New commitment rejects a custom `pdfTemplateId`. The server pins the current shared version and preserves the original bytes after rendering. The layout draws on the [BIR RMC 77-2024 annex](https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%2077-2024%20Annex%20A1-B6.pdf) and separately shows creditable withholding in line with [BIR guidance on RR 6-2026](https://bir-cdn.bir.gov.ph/BIR/pdf/PR114OCT1026.pdf).
+`POST /template-preview/{type}` renders the shared PDF with fictional values. It takes no layout input and uses no credits. New commitment rejects a custom `pdfTemplateId`. The server pins the current shared version and preserves the original bytes after rendering. Sales Invoice previews and new commitments use the published platform paper size. The layout draws on the [BIR RMC 77-2024 annex](https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%2077-2024%20Annex%20A1-B6.pdf) and separately shows creditable withholding in line with [BIR guidance on RR 6-2026](https://bir-cdn.bir.gov.ph/BIR/pdf/PR114OCT1026.pdf).
 
 ## Connector API contract requirements
 

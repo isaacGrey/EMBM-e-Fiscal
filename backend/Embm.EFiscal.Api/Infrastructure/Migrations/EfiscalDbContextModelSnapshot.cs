@@ -2694,6 +2694,34 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.ToTable("ExternalMasterReferences");
                 });
 
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.MasterData.FiscalDefaultsVersion", b =>
+                {
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.PrimitiveCollection<string[]>("ChoiceIds")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<string>("InvoicePaper")
+                        .IsRequired()
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)");
+
+                    b.Property<int>("InvoiceVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PublishedBy")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Revision");
+
+                    b.ToTable("FiscalDefaultsVersions", (string)null);
+                });
+
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.MasterData.MasterImportOperation", b =>
                 {
                     b.Property<Guid>("Id")

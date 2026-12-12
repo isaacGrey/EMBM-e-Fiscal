@@ -59,6 +59,20 @@ internal static partial class DocumentEndpoints
         if (type is not ("SalesInvoice" or "CreditMemo") || await Access(subscriber, company, Permissions.CompanyManage, http, db, ct) is null)
             return TenantAccess.Missing();
         var layout = TemplateRules.Defaults(TemplateType(type)).Layout;
+        if (type == "SalesInvoice")
+            layout = layout with { PageSize = (await FiscalDefaults.Current(db, ct)).InvoicePaper };
+        return SampleLayout(renderer, layout, type);
+    }
+
+    internal record PlatformInvoicePreview(string? Paper);
+
+    internal static IResult PreviewPlatformInvoice(PlatformInvoicePreview input, DocumentPdf renderer) =>
+        FiscalDefaults.ValidPaper(input.Paper)
+            ? SampleLayout(renderer, TemplateRules.Defaults("invoice").Layout with { PageSize = input.Paper! }, "SalesInvoice")
+            : ApiSupport.Invalid("paper", "Choose A4 or Letter.");
+
+    private static IResult SampleLayout(DocumentPdf renderer, PdfLayout layout, string type)
+    {
         var seller = new PartySnapshot("SAMPLE", "Harbor Supply · Sample", null, "000000000", null, "Fictional company address", null, null, null,
             "office@example.test", "VAT");
         var buyer = new PartySnapshot("SAMPLE", "Sample customer", null, null, null, "Fictional buyer address", null, null, null, null, null);

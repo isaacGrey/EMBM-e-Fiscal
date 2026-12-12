@@ -5,6 +5,7 @@ using System.Text.Json;
 using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
 using Embm.EFiscal.Api.Modules.Documents;
+using Embm.EFiscal.Api.Modules.MasterData;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PdfSharp.Pdf.IO;
@@ -15,6 +16,65 @@ namespace Embm.EFiscal.Api.Tests;
 public sealed partial class IdentityTenantTests
 {
     private sealed record DocumentFixture(Guid Subscriber, Guid Company, Guid Branch, Guid Customer, Guid Item, Guid Unit, string Path);
+
+    [PostgresFact]
+    public async Task VendorFiscalDefaultsAreScopedAndNewInvoicesPinThePublishedLayout()
+    {
+        const string path = "/api/vendor/fiscal-defaults";
+        using var vendor = await ConnectorVendor(FiscalDefaults.Manage);
+        using var ungranted = await ConnectorVendor();
+        using var owner = await BillingBuyer();
+        var f = await PaidCompany(owner, "FISCAL");
+        var master = MasterPath(f.Subscriber, f.Company);
+        await Expect(owner.GetAsync(path), HttpStatusCode.Forbidden);
+        await Expect(ungranted.GetAsync(path), HttpStatusCode.Forbidden);
+        await Expect(Mutate(owner, path, new { }, HttpMethod.Put), HttpStatusCode.Forbidden);
+        await Expect(Mutate(ungranted, path + "/invoice-preview", new { paper = "A4" }), HttpStatusCode.Forbidden);
+        var initial = await Json(vendor, path);
+        var revision = initial.GetProperty("revision").GetInt32();
+        var priorPaper = initial.GetProperty("invoicePaper").GetString();
+        var paper = priorPaper == "A4" ? "Letter" : "A4";
+        var initialChoices = initial.GetProperty("choiceIds").EnumerateArray().Select(x => x.GetString()!).ToArray();
+        var changedChoices = initialChoices.Except(["wht-goods", "commercial-5"]).ToArray();
+        var config = $"/api/workspace/{f.Subscriber}/companies/{f.Company}/configuration/templates/pdf/invoice";
+        var input = Input(f, "SalesInvoice", "1");
+        async Task<(string Path, byte[] Pdf, int Version)> Commit()
+        {
+            var preview = await DocPreview(owner, f, "SalesInvoice", input);
+            var row = await CommitDocument(owner, f, "SalesInvoice", input, preview, Guid.NewGuid().ToString("N"));
+            var record = f.Path + "/SalesInvoice/" + row.GetProperty("id").GetGuid();
+            var detail = await WaitForDocument(owner, record, x => x.GetProperty("electronicDelivery").GetString() == "AcceptedByProvider");
+            return (record, await owner.GetByteArrayAsync(record + "/pdf"), detail.GetProperty("templates").GetProperty("pdf").GetProperty("version").GetInt32());
+        }
+        var before = await Commit();
+        try
+        {
+            await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = new[] { "invented" }, invoicePaper = paper },
+                HttpMethod.Put), HttpStatusCode.BadRequest);
+            await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = changedChoices, invoicePaper = paper },
+                HttpMethod.Put), HttpStatusCode.OK);
+            await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = initialChoices, invoicePaper = priorPaper },
+                HttpMethod.Put), HttpStatusCode.Conflict);
+            var choices = (await Json(owner, master)).GetProperty("fiscalChoices").EnumerateArray().Select(x => x.GetProperty("id").GetString()).ToArray();
+            Assert.Equal(changedChoices, choices);
+            Assert.Equal(paper, (await Json(owner, config)).GetProperty("defaultContent").GetProperty("pageSize").GetString());
+            await Expect(Mutate(owner, config, new { }), HttpStatusCode.Forbidden);
+            var after = await Commit();
+            Assert.Equal(before.Version + 1, after.Version);
+            Assert.Equal(before.Pdf, await owner.GetByteArrayAsync(before.Path + "/pdf"));
+            using var issued = PdfReader.Open(new MemoryStream(after.Pdf));
+            using var previewResponse = await Mutate(vendor, path + "/invoice-preview", new { paper });
+            Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
+            using var sample = PdfReader.Open(new MemoryStream(await previewResponse.Content.ReadAsByteArrayAsync()));
+            Assert.Equal(paper == "A4" ? 595 : 612, (int)Math.Round(issued.Pages[0].Width.Point));
+            Assert.Equal(issued.Pages[0].Width, sample.Pages[0].Width);
+        }
+        finally
+        {
+            // Integration tests share an isolated loopback database and start from its original catalog.
+            await Db(async db => await db.Set<FiscalDefaultsVersion>().Where(x => x.Revision > revision).ExecuteDeleteAsync());
+        }
+    }
 
     [PostgresFact]
     public async Task InvoiceCommitIsIdempotentScopedAndImmutableWithOriginalPdfAndEmail()

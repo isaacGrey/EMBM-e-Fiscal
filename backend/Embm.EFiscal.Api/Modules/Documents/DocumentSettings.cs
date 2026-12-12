@@ -67,7 +67,9 @@ internal sealed class DocumentSettings(EfiscalDbContext db)
         var label = DocumentRules.TemplateType(type);
         var defaults = TemplateRules.Defaults(label);
         Need(input.PdfTemplateId is null, "pdfTemplateId", "Use the shared eFiscal PDF layout.");
-        return new(new(null, 2, "eFiscal standard PDF", defaults.Layout with { Logo = logo }),
+        var platform = label == "invoice" ? await FiscalDefaults.Current(db, ct) : null;
+        return new(new(null, platform?.InvoiceVersion ?? 2, "eFiscal standard PDF",
+                defaults.Layout with { Logo = logo, PageSize = platform?.InvoicePaper ?? defaults.Layout.PageSize }),
             await Pick(subscriber, company, label, "email", input.EmailTemplateId, defaults.Email, ct));
     }
 

@@ -113,7 +113,9 @@ public static class CompanyConfigurationEndpoints
         var records = kind == "pdf" ? [] : await InScope(db, subscriberId, companyId).Where(x => x.Kind == kind && x.DocumentType == documentType)
             .OrderByDescending(x => x.IsDefault).ThenBy(x => x.Name).ToListAsync(ct);
         var defaults = TemplateRules.Defaults(documentType);
-        return Results.Ok(new { templates = records.Select(Info), defaultContent = kind == "email" ? (object)defaults.Email : defaults.Layout,
+        var platform = kind == "pdf" && documentType == "invoice" ? await Modules.MasterData.FiscalDefaults.Current(db, ct) : null;
+        return Results.Ok(new { templates = records.Select(Info),
+            defaultContent = kind == "email" ? (object)defaults.Email : defaults.Layout with { PageSize = platform?.InvoicePaper ?? defaults.Layout.PageSize },
             variables = TemplateRules.Fields });
     }
 

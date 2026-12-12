@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Activity, ArrowUpRight, Building2, CreditCard, LayoutDashboard, LogOut, Plug, Settings2, ShieldCheck, Users, Wallet,
+  Activity, ArrowUpRight, Building2, CreditCard, LayoutDashboard, LogOut, Plug, Settings2, ShieldCheck, SlidersHorizontal, Users, Wallet,
 } from 'lucide-react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Brand } from '@/components/brand'
@@ -13,6 +13,7 @@ import { VendorAccreditationWorkspace } from './vendor-accreditation'
 import { VendorBilling } from './vendor-billing'
 import { VendorBirConnector } from './vendor-bir-connector'
 import { VendorConnect } from './vendor-connect'
+import { VendorFiscalDefaults } from './vendor-fiscal-defaults'
 import { VendorBirAccess, VendorDirectory, VendorOverview } from './vendor-monitoring'
 import { VendorOnboarding } from './vendor-onboarding'
 import { VendorRegulatorySchemas } from './vendor-regulatory-schemas'
@@ -33,6 +34,7 @@ const navigation = [
   ['Platform', [
     ['connectors', 'API Integrations', Plug],
     ['bir-access', 'BIR Access Management', ShieldCheck],
+    ['fiscal-defaults', 'Fiscal Defaults', SlidersHorizontal],
     ['system', 'System Monitoring', Activity],
     ['security', 'Security & Audit', ShieldCheck],
     ['platform', 'Platform Administration', Settings2],
@@ -83,6 +85,7 @@ function VendorConsole({ user }: { user: Session }) {
     if (path === 'client-users') return canOnboard
     if (path === 'connectors') return canConnect
     if (path === 'bir-access') return canAssignBir
+    if (path === 'fiscal-defaults') return has('FiscalDefaults.Manage')
     return true
   }
 
@@ -125,6 +128,9 @@ function VendorConsole({ user }: { user: Session }) {
       break
     case 'connectors':
       content = canConnect ? <VendorConnect /> : <ErrorState>Connector view permission is required.</ErrorState>
+      break
+    case 'fiscal-defaults':
+      content = allowed(section) ? <VendorFiscalDefaults /> : <ErrorState>Fiscal defaults permission is required.</ErrorState>
       break
     default: {
       const pages: Record<string, ReactNode> = {
