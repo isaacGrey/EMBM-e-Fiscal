@@ -109,6 +109,13 @@ public sealed partial class IdentityTenantTests
             (branch is null ? "" : "&branchId=" + branch);
         var result = Assert.Single((await Json(reader, Path(first.Company))).GetProperty("items").EnumerateArray());
         Assert.Equal(document.GetProperty("id").GetGuid(), result.GetProperty("id").GetGuid());
+        var drillDown = Assert.Single((await Json(reader, Path(first.Company) + "&documentId=" + result.GetProperty("id").GetGuid()))
+            .GetProperty("items").EnumerateArray());
+        Assert.Equal(result.GetProperty("number").GetString(), drillDown.GetProperty("number").GetString());
+        Assert.NotEmpty(drillDown.GetProperty("lines").EnumerateArray());
+        using var workbook = await reader.GetAsync(Path(first.Company) + "&export=true&format=xlsx");
+        Assert.Equal(HttpStatusCode.OK, workbook.StatusCode);
+        Assert.Equal(Modules.MasterData.MasterSpreadsheet.ExcelMediaType, workbook.Content.Headers.ContentType?.MediaType);
         var companyRows = (await Json(reader, Path(first.Company).Replace("/records/documents", "/records/company"))).GetProperty("items");
         Assert.Equal("BIRFIRST Synthetic Company", Assert.Single(companyRows.EnumerateArray()).GetProperty("company").GetString());
         var structure = (await Json(reader, Path(first.Company).Replace("/records/documents", "/records/structured"))).GetProperty("items");

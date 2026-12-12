@@ -164,6 +164,7 @@ app.MapFiscalDefaults();
 app.MapDocuments();
 app.MapReporting();
 app.MapRegulatorAccess();
+app.MapCompanyAudit();
 app.MapVendorRegulatorAccess();
 app.MapVendorMonitoring();
 app.MapTaxpayerPortability();

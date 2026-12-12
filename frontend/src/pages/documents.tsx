@@ -81,7 +81,10 @@ function Register({ base, master, type, options }: { base: string; master: strin
       <div><h2>{documentLabels[type]} register</h2>{query.data && <p className="doc-note">{query.data.total} committed</p>}</div>
       <div className="doc-actions">
         {options.canWrite && <Button asChild><Link to={documentsRoot + '/' + type + '/new'}>New {documentLabels[type]}</Link></Button>}
-        {options.canExport && <a className="text-link" href={'/api' + path + '&export=true'} download>Export CSV</a>}
+        {options.canExport && <>
+          <a className="text-link" href={'/api' + path + '&export=true&format=xlsx'} download>Export Excel</a>
+          <a className="text-link" href={'/api' + path + '&export=true'} download>Export CSV</a>
+        </>}
       </div>
     </div>
     <div className="doc-grid">

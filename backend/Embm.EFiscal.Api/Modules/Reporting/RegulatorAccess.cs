@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Documents;
 using Embm.EFiscal.Api.Modules.Identity;
+using Embm.EFiscal.Api.Modules.MasterData;
 using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.EntityFrameworkCore;
 
@@ -67,7 +68,7 @@ internal static partial class RegulatorAccess
     internal const string Setting = "Identity:EnableLocalRegulatorLogin";
     internal static readonly string[] Categories = ["company", "documents", "tax-summary", "structured", "reconciliation", "reporting", "audit"];
     private const int PageSize = 50;
-    private sealed record Batch(Array Items, bool HasMore);
+    internal sealed record Batch(Array Items, bool HasMore);
 
     internal static bool Enabled(IWebHostEnvironment environment, IConfiguration configuration) =>
         environment.IsDevelopment() && configuration.GetValue<bool>(Setting);
@@ -154,7 +155,8 @@ internal static partial class RegulatorAccess
     }
 
     private static async Task<IResult> Read(string category, Guid grantId, Guid subscriberId, Guid companyId, Guid? branchId,
-        DateOnly from, DateOnly through, string? rdo, int? page, bool? export, string? activity, string? q,
+        DateOnly from, DateOnly through, string? rdo, int? page, bool? export, string? activity, string? q, string? format, Guid? documentId,
+        string? documentType,
         HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
         if (!Categories.Contains(category)) return Results.NotFound();
@@ -163,6 +165,10 @@ internal static partial class RegulatorAccess
             return ApiSupport.Invalid("scope", "Use an inclusive range of up to one year and valid page and RDO filters.");
         if (activity is not (null or "session" or "access" or "action") || !ApiSupport.Optional(q, 100))
             return ApiSupport.Invalid("activity", "Choose an activity filter and use at most 100 search characters.");
+        if (format is not (null or "json" or "xlsx") || documentId.HasValue && (category != "documents" || export == true))
+            return ApiSupport.Invalid("format", "Choose a supported export format or open a single document.");
+        if (documentType is not (null or "SalesInvoice" or "CreditMemo"))
+            return ApiSupport.Invalid("documentType", "Choose Sales Invoice or Credit Memo.");
 
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var now = DateTimeOffset.UtcNow;
@@ -185,6 +191,7 @@ internal static partial class RegulatorAccess
             db.TaxpayerProfiles.Any(t => t.SubscriberId == x.SubscriberId && t.CompanyId == x.CompanyId) &&
             (x.Type == "SalesInvoice" || x.Type == "CreditMemo") && x.Date >= from && x.Date <= through);
         if (branch.HasValue) docs = docs.Where(x => x.BranchId == branch);
+        if (documentType is not null) docs = docs.Where(x => x.Type == documentType);
         var assignments = db.RdoAssignments.Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId);
         docs = docs.Where(doc => assignments.Where(a => (a.BranchId == null || a.BranchId == doc.BranchId) &&
                 a.EffectiveFrom <= doc.Date && (a.EffectiveUntil == null || a.EffectiveUntil > doc.Date))
@@ -192,8 +199,22 @@ internal static partial class RegulatorAccess
             .Select(a => a.Code).FirstOrDefault() == district);
 
         var currentPage = page ?? 1;
+        object? detail = null;
+        if (documentId is Guid selected)
+        {
+            var document = await docs.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == selected, ct);
+            if (document is null) return Results.NotFound();
+            detail = new { document.Type, document.Number, document.Date, document.CustomerName, document.Currency,
+                totals = DocumentDtos.Totals(document), lines = document.Lines.OrderBy(x => x.Position).Select(line => new
+                {
+                    line.Position, line.Description, quantity = DocumentRules.Money(line.Quantity), unitPrice = DocumentRules.Money(line.UnitPrice),
+                    discount = DocumentRules.Money(line.CommercialDiscount + line.StatutoryDiscount), vat = DocumentRules.Money(line.Vat),
+                    total = DocumentRules.Money(line.Total)
+                }) };
+        }
         var result = category switch
         {
+            "documents" when detail is not null => new Batch(new[] { detail }, false),
             "company" => await CompanyPage(db, subscriberId, companyId, branch, district, through, currentPage, ct),
             "audit" => await AuditPage(db, subscriberId, companyId, branch, district, from, through,
                 activity, q?.Trim(), currentPage, ct),
@@ -207,10 +228,39 @@ internal static partial class RegulatorAccess
         var response = new { mode = "DevelopmentFixture", category, page = currentPage, result.HasMore,
             scope = new { grantId, subscriberId, companyId, branchId = branch, rdoCode = district, from, through, activity, q },
             result.Items };
+        if (export == true && format == "xlsx") return Excel(result, category, currentPage);
         return export == true
             ? Results.File(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(response, DocumentRules.Json),
                 "application/json", $"efiscal-regulator-{category}-page-{currentPage}.json")
             : Results.Ok(response);
+    }
+
+    internal static IResult Excel(Batch result, string category, int page)
+    {
+        var items = System.Text.Json.JsonSerializer.SerializeToElement(result.Items, DocumentRules.Json);
+        var columns = items.GetArrayLength() == 0 ? [] : items[0].EnumerateObject().Select(x => x.Name).ToArray();
+        List<string[]> table = [columns.Length == 0 ? ["No records"] : columns];
+        foreach (var item in items.EnumerateArray())
+            table.Add(columns.Select(key => item.GetProperty(key).ToString()).ToArray());
+        return Results.File(MasterSpreadsheet.Write(table, "xlsx", "Report"), MasterSpreadsheet.ExcelMediaType,
+            $"efiscal-{category}-page-{page}.xlsx");
+    }
+
+    internal static void MapCompanyAudit(this WebApplication app)
+    {
+        app.MapGet("/api/workspace/{subscriber:guid}/companies/{company:guid}/reports/audit",
+            async (Guid subscriber, Guid company, DateOnly from, DateOnly through, int? page, bool? export,
+                HttpContext http, EfiscalDbContext db, CancellationToken ct) =>
+            {
+                var access = await TenantAccess.ResolveAsync(db, http, subscriber, "Reports.View", ct, existingRecords: true);
+                if (access is null || !await TenantAccess.Companies(db, subscriber, http.UserId(), access).AnyAsync(x => x.Id == company, ct) ||
+                    export == true && !access.Grants.Contains("Documents.Export")) return TenantAccess.Missing();
+                if (from.Year < 2000 || through < from || through.DayNumber - from.DayNumber > 366 || page is < 1 or > 10000)
+                    return ApiSupport.Invalid("scope", "Select up to one year and a valid page.");
+                var result = await AuditPage(db, subscriber, company, null, null, from, through, null, null, page ?? 1, ct);
+                return export == true ? Excel(result, "company-audit", page ?? 1) : Results.Ok(result);
+            }).RequireAuthorization("customer").AddEndpointFilter(ApiSupport.Protect)
+            .WithMetadata(new CompanyActivity.TransientOperation());
     }
 
     private static Task<Batch> ReadPage(EfiscalDbContext db, string category, IQueryable<FiscalDocument> docs, int page, CancellationToken ct)
@@ -240,10 +290,11 @@ internal static partial class RegulatorAccess
         };
     }
 
-    private static Task<Batch> AuditPage(EfiscalDbContext db, Guid subscriber, Guid company, Guid? branch, string district,
+    internal static Task<Batch> AuditPage(EfiscalDbContext db, Guid subscriber, Guid company, Guid? branch, string? district,
         DateOnly fromDate, DateOnly through, string? activity, string? search, int page, CancellationToken ct)
     {
-        var documents = db.FiscalDocuments.Where(x => x.SubscriberId == subscriber && x.CompanyId == company && x.DevelopmentFixture);
+        var documents = db.FiscalDocuments.Where(x => x.SubscriberId == subscriber && x.CompanyId == company &&
+            (district == null || x.DevelopmentFixture));
         var rows = from entry in db.SecurityAudits.AsNoTracking()
                    where entry.SubscriberId == subscriber && entry.BusinessDate >= fromDate && entry.BusinessDate <= through
                    let document = documents.FirstOrDefault(d => d.Id == entry.TargetId)
@@ -255,7 +306,7 @@ internal static partial class RegulatorAccess
                         (a.EffectiveUntil == null || a.EffectiveUntil > entry.BusinessDate))
                         .OrderByDescending(a => a.BranchId.HasValue).ThenByDescending(a => a.EffectiveFrom).ThenBy(a => a.Id)
                         .Select(a => a.Code).FirstOrDefault()
-                   where rdo == district
+                   where district == null || rdo == district
                    join user in db.Users.AsNoTracking() on entry.ActorId equals (Guid?)user.Id into actors
                    from user in actors.DefaultIfEmpty()
                    let actor = user == null ? "System" : user.Kind == IdentityKind.Customer ? user.FullName : "Platform administrator"
@@ -263,11 +314,12 @@ internal static partial class RegulatorAccess
                         entry.Action == "CompanyRecordAccessed" || entry.Action == "CompanyContextSelected" ? "access" : "action"
                    let branchName = db.Branches.Where(b => b.SubscriberId == subscriber && b.CompanyId == company && b.Id == scopedBranch)
                         .Select(b => b.Name).FirstOrDefault()
-                   let documentNumber = document == null || document.Type == "SalesOrder" ? null : document.Number
+                   let documentNumber = document == null || district != null && document.Type == "SalesOrder" ? null : document.Number
                    where (activity == null || kind == activity)
                    select new { entry.Id, entry.At, actor, kind, entry.Action, branch = branchName,
                         entry.Method, entry.Endpoint, entry.StatusCode, documentNumber,
-                        documentId = document == null || document.Type == "SalesOrder" ? null : (Guid?)document.Id };
+                        documentType = document == null || district != null && document.Type == "SalesOrder" ? null : document.Type,
+                        documentId = document == null || district != null && document.Type == "SalesOrder" ? null : (Guid?)document.Id };
         if (!string.IsNullOrEmpty(search))
         {
             var term = search.ToUpperInvariant();

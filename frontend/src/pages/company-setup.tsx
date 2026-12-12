@@ -50,6 +50,12 @@ export function CompanySetup({ base, details, grants, branch }: { base: string; 
       description: 'Record the Permit to Issue Electronic Invoice for the applicable branches and submit supporting evidence. Review EIS certification and other permits that apply.',
       permission: 'Regulatory.Evidence.View' },
   ]
+  const setupGroups = [
+    { title: 'Company and numbering', paths: ['company', 'taxpayer', 'documents/numbering', 'regulatory-authorizations'] },
+    { title: 'Lists and classifications', paths: ['master-data/customers', 'master-data/items', 'master-data/accounts',
+      'master-data/tax-groups', 'master-data/withholding-reference', 'master-data/discount-groups'] },
+    { title: 'Connections', paths: ['integrations/marketplace'] },
+  ]
   return <div className="workspace-stack">
     <Card className="workspace-card"><h2>Company setup</h2><p>{details.company.registeredName}</p></Card>
     <Card className="workspace-card"><h3>{tasks[2].title}</h3><Badge>{tasks[2].status}</Badge><p>{tasks[2].description}</p>
@@ -70,10 +76,16 @@ export function CompanySetup({ base, details, grants, branch }: { base: string; 
         <Link className="text-link" to={masterRoot + '/tax-groups'}>Tax groups</Link>
       </div>}
     </Card>}
-    <div className="transaction-choices">{tasks.filter(task => task.path !== 'delivery' && (!task.permission || grants.includes(task.permission))).map(task =>
-      <Card className="workspace-card transaction-choice" key={task.path}>
-        <h3>{task.title}</h3><Badge>{task.status}</Badge><p>{task.description}</p>
-        <Link className="text-link" to={'/portal/client/' + task.path}>Open {task.title}</Link>
-      </Card>)}</div>
+    {setupGroups.map(group => {
+      const entries = tasks.filter(task => group.paths.includes(task.path) && (!task.permission || grants.includes(task.permission)))
+      if (!entries.length) return null
+      return <Card className="workspace-card workspace-stack" key={group.title}>
+        <h3>{group.title}</h3>
+        <dl className="workspace-definitions">{entries.map(task => <div key={task.path}>
+          <dt><Link className="text-link" to={'/portal/client/' + task.path}>Open {task.title}</Link></dt>
+          <dd>{task.status}</dd>
+        </div>)}</dl>
+      </Card>
+    })}
   </div>
 }

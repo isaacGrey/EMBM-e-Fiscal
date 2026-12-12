@@ -113,7 +113,9 @@ internal static partial class MasterSpreadsheet
         return XDocument.Load(reader);
     }
 
-    public static byte[] Write(IReadOnlyList<string[]> table, string format)
+    public const string ExcelMediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    public static byte[] Write(IReadOnlyList<string[]> table, string format, string sheetName = "Master data")
     {
         if (format == "csv")
         {
@@ -130,7 +132,7 @@ internal static partial class MasterSpreadsheet
                 <Relationships xmlns="{PackageRel}"><Relationship Id="rId1" Type="{OfficeRel}/officeDocument" Target="xl/workbook.xml"/></Relationships>
                 """);
             Entry(zip, "xl/workbook.xml", $"""
-                <workbook xmlns="{SheetType}" xmlns:r="{OfficeRel}"><sheets><sheet name="Master data" sheetId="1" r:id="rId1"/></sheets></workbook>
+                <workbook xmlns="{SheetType}" xmlns:r="{OfficeRel}"><sheets><sheet name="{System.Security.SecurityElement.Escape(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>
                 """);
             Entry(zip, "xl/_rels/workbook.xml.rels", $"""
                 <Relationships xmlns="{PackageRel}"><Relationship Id="rId1" Type="{OfficeRel}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>

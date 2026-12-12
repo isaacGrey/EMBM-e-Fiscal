@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Badge, Button, EmptyState, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui'
+import { Badge, Button, Dialog, DialogContent, EmptyState, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, apiBlob, errorMessage, manilaDate, manilaTimestamp, sessionQuery } from '@/lib/account-api'
 import { ScrollTable } from './connect'
 import { AccountShell } from './identity'
@@ -21,6 +21,8 @@ type Grant = { id: string; companyName: string; branchName?: string; subscriberI
   branchId?: string; rdoCode: string; categories: Category[]; canExport: boolean; expiresAt: string }
 type RecordPage = { items: Record<string, string | number | null>[]; hasMore: boolean }
 type Search = { path: string; category: Category; page: number; canExport: boolean }
+type Preview = { number: string; type: string; date: string; customerName: string; currency: string;
+  totals: Record<string, string>; lines: { position: number; description: string; quantity: string; unitPrice: string; discount: string; vat: string; total: string }[] }
 
 export function BirWorkspace() {
   const availability = useQuery(birAvailability)
@@ -41,6 +43,7 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
   const [companySearch, setCompanySearch] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<Category>()
   const [search, setSearch] = useState<Search>()
+  const [preview, setPreview] = useState<string>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const districts = [...new Set([rdoFilter, ...(grants.data?.items.map(item => item.rdoCode) ?? [])].filter(Boolean))].sort()
@@ -64,7 +67,7 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
     const form = new FormData(event.currentTarget)
     const category = form.get('category') as Category
     const params = new URLSearchParams({ grantId: grant.id, subscriberId: grant.subscriberId, companyId: grant.companyId })
-    for (const field of ['from', 'through', 'rdo', 'activity', 'q']) {
+    for (const field of ['from', 'through', 'rdo', 'activity', 'q', 'documentType']) {
       const value = String(form.get(field) ?? '').trim()
       if (value) params.set(field, value)
     }
@@ -84,16 +87,16 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
     finally { setBusy(false) }
   }
 
-  async function download() {
+  async function download(format: 'json' | 'xlsx') {
     if (!search) return
     setBusy(true)
     setError('')
     try {
-      const file = await apiBlob(search.path + '&page=' + search.page + '&export=true', 'GET')
+      const file = await apiBlob(search.path + '&page=' + search.page + '&export=true&format=' + format, 'GET')
       const url = URL.createObjectURL(file)
       const link = document.createElement('a')
       link.href = url
-      link.download = 'efiscal-regulator-' + search.category + '-page-' + search.page + '.json'
+      link.download = 'efiscal-regulator-' + search.category + '-page-' + search.page + '.' + format
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (failure) { setError(errorMessage(failure)) }
@@ -128,6 +131,12 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
               </option>)}
             </Select>
           </Field>
+          {category === 'documents' && <Field id="regulator-document-type" label="Transaction type">
+            <Select id="regulator-document-type" name="documentType">
+              <option value="">Invoices and Credit Memos</option><option value="SalesInvoice">Sales Invoices</option>
+              <option value="CreditMemo">Credit Memos</option>
+            </Select>
+          </Field>}
           <div className="connect-grid">
             <Field id="regulator-rdo" label="Authorized RDO"><Input id="regulator-rdo" name="rdo" value={grant.rdoCode} readOnly /></Field>
             <Field id="regulator-from" label="From business date"><Input id="regulator-from" name="from" type="date" defaultValue={manilaDate()} required /></Field>
@@ -152,14 +161,24 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
       {search && <section className="connect-stack" aria-labelledby="regulator-results">
         <h2 id="regulator-results">{categories[search.category]}</h2>
         {results.isFetching ? <LoadingState label="Searching scoped records" /> : results.isError ? <ErrorState>{errorMessage(results.error)}</ErrorState>
-          : results.data && <RegulatorTable key={search.path + search.page} data={results.data} audit={search.category === 'audit'} />}
+          : results.data && <RegulatorTable key={search.path + search.page} data={results.data} audit={search.category === 'audit'}
+            openDocument={search.category === 'documents' ? (id, date) => {
+              const params = new URLSearchParams(search.path.split('?')[1])
+              params.set('documentId', id)
+              if (date) { params.set('from', date); params.set('through', date) }
+              setPreview('/bir/records/documents?' + params)
+            } : undefined} />}
         {results.isSuccess && !results.isFetching && <div className="connect-actions">
           <Button variant="light" disabled={search.page === 1} onClick={() => setSearch({ ...search, page: search.page - 1 })}>Previous</Button>
           <span>Page {search.page}</span>
           <Button variant="light" disabled={!results.data.hasMore} onClick={() => setSearch({ ...search, page: search.page + 1 })}>Next</Button>
-          {search.canExport && <Button variant="light" disabled={busy} onClick={() => void download()}>Export this page as JSON</Button>}
+          {search.canExport && <>
+            <Button variant="light" disabled={busy} onClick={() => void download('xlsx')}>Export this page as Excel</Button>
+            <Button variant="light" disabled={busy} onClick={() => void download('json')}>Export this page as JSON</Button>
+          </>}
         </div>}
       </section>}
+      {preview && <RegulatorDocumentPreview path={preview} close={() => setPreview(undefined)} />}
     </div>
   </AccountShell>
 }
@@ -167,7 +186,9 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
 const auditLabels: Record<string, string> = { UserSignedIn: 'Signed in to eFiscal', UserSignedOut: 'Signed out of eFiscal',
   CompanyRecordAccessed: 'Viewed company records', CompanyActionCompleted: 'Completed company action', CompanyContextSelected: 'Opened company or branch' }
 
-function RegulatorTable({ data, audit }: { data: RecordPage; audit: boolean }) {
+function RegulatorTable({ data, audit, openDocument }: {
+  data: RecordPage; audit: boolean; openDocument?: (id: string, date: string) => void
+}) {
   if (data.items.length === 0) return <EmptyState title="No records in scope">Choose another authorized period or filter.</EmptyState>
   if (audit) return <ScrollTable name="Company audit events">
     <thead><tr>{['Time · Manila', 'User', 'Activity', 'Branch', 'Resource or document', 'HTTP result'].map(label =>
@@ -189,9 +210,29 @@ function RegulatorTable({ data, audit }: { data: RecordPage; audit: boolean }) {
     <thead><tr>{columns.map(column => <th key={column} scope="col">{column === 'vat' ? 'VAT' :
       (column[0].toUpperCase() + column.slice(1)).replace(/([a-z])([A-Z])/g, '$1 $2')}</th>)}</tr></thead>
     <tbody>{data.items.map((row, index) => <tr key={index}>{columns.map(column => <td key={column}>
-      {column === 'content' && typeof row[column] === 'string' ?
+      {column === 'number' && openDocument && typeof row.id === 'string' ?
+        <button type="button" className="text-link" onClick={() => openDocument(row.id as string, String(row.date ?? ''))}>{row[column]}</button>
+        : column === 'content' && typeof row[column] === 'string' ?
         <details className="reporting-evidence"><summary>View structured invoice</summary><pre>{row[column]}</pre></details>
         : column === 'at' && typeof row[column] === 'string' ? manilaTimestamp.format(new Date(row[column])) : row[column] ?? '—'}
     </td>)}</tr>)}</tbody>
   </ScrollTable>
+}
+
+function RegulatorDocumentPreview({ path, close }: { path: string; close: () => void }) {
+  const query = useQuery({ queryKey: ['regulator-document', path], queryFn: () => api<{ items: Preview[] }>(path), retry: false, gcTime: 0 })
+  const document = query.data?.items[0]
+  return <Dialog open onOpenChange={open => { if (!open) close() }}>
+    <DialogContent title={document?.number ?? 'Transaction preview'} description="Committed transaction · Read only">
+      {query.isPending ? <LoadingState /> : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState> : document && <>
+        <p>{document.customerName} · {document.date} · {document.currency}</p>
+        <Table aria-label="Committed line items">
+          <thead><tr>{['Item', 'Quantity', 'Rate', 'Discount', 'VAT', 'Total'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+          <tbody>{document.lines.map(line => <tr key={line.position}><td>{line.description}</td><td>{line.quantity}</td>
+            <td>{line.unitPrice}</td><td>{line.discount}</td><td>{line.vat}</td><td>{line.total}</td></tr>)}</tbody>
+        </Table>
+        <p>Total {document.currency} {document.totals.total}</p>
+      </>}
+    </DialogContent>
+  </Dialog>
 }

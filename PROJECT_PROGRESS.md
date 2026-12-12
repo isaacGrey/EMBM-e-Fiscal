@@ -530,3 +530,13 @@ Company audit reports show Manila timestamps, actors, branch scope, document ref
 Migration `20261212144900_RegulatorRestrictionsAndCompanyAudit` applied in local development and isolated test schemas. EF found no pending model changes. The Release API and frontend builds and all 73 PostgreSQL tests passed. Desktop and mobile Chromium checks verified the vendor identity restrictions, BIR RDO filtering and the sign-in audit report. Refreshed Graphify.
 
 Actual government authentication and use of these reports require the existing production authorization checkpoint.
+
+## Transaction reports and client workspace cleanup
+
+The client Reports menu opens the Sales Order, Sales Invoice and Credit Memo registers and the company audit trail. Registers and document-linked audit rows open the committed viewer. Client registers can export the filtered report as Excel. The audit trail exports the selected page. The BIR portal adds Excel export, an invoice or Credit Memo filter, and read-only line and total previews within each authorized company and RDO. Sales Orders stay in the client registers.
+
+Company Setup groups company administration and numbering, reference lists and fiscal classifications, and optional connections. Client navigation no longer promotes BIR transmission preparation or BIR connector settings. The development simulator remains accessible for its test workflow. Manual clients see vendor-managed credit guidance. Sales Orders use Save. Invoices and Credit Memos use Save & Send and adjustment through a separate Credit Memo.
+
+Three targeted PostgreSQL tests passed. They cover a new manual client through a 5% discount, linked order, invoice and partial Credit Memo, credit balances, immutable records, Excel reports, BIR drill-down and scope, and the AccountingSuite outbound handoff contract. Desktop and mobile Chromium verified the company setup and transaction flow, the three Excel registers, and opening the committed records from reports and audit history. Mobile Chromium also verified the BIR company profile, transaction preview and Excel download. Release and frontend builds passed. The code-only graph was refreshed.
+
+The AccountingSuite TESTEINVOICE OData metadata endpoint requires authentication. The InfoBase33 metadata probe returned HTTP 500. The committed handoff is available for review. Live posting, destination edit protection and reference synchronization still require authorized provider and bridge verification. Other accounting and e-commerce providers remain subject to their connection and mapping verification. Physical databases per company require provisioning and migration beyond the current scoped shared store.

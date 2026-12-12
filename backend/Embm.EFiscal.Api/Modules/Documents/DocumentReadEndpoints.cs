@@ -10,13 +10,14 @@ internal static partial class DocumentEndpoints
 {
     private static async Task<IResult> Register(Guid subscriber, Guid company, string type, string? q, string? number,
         Guid? customer, Guid? branch, DateOnly? from, DateOnly? through, string? source, bool? charged, string? delivery,
-        string? accounting, string? regulator, int? page, bool? export, HttpContext http, EfiscalDbContext db,
+        string? accounting, string? regulator, int? page, bool? export, string? format, HttpContext http, EfiscalDbContext db,
         DocumentRelationships documents, CancellationToken ct)
     {
         if (!Types.Contains(type) || await Access(subscriber, company, Permission(type, false), http, db, ct, existingRecords: true) is not { } scope
             || export == true && !scope.Grant.Grants.Contains(ExportPermission)) return TenantAccess.Missing();
         if (new[] { q, number, source, delivery, accounting, regulator }.Any(x => !ApiSupport.Optional(x, 120)) || from > through)
             return ApiSupport.Invalid("filter", "Choose supported filter values and a valid date range.");
+        if (format is not (null or "csv" or "xlsx")) return ApiSupport.Invalid("format", "Choose CSV or Excel.");
         var query = documents.Scope(subscriber, company).AsNoTracking().Where(x => x.Type == type);
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -52,7 +53,9 @@ internal static partial class DocumentEndpoints
         List<string[]> output = [["Number", "Date", "Customer", "Currency", "Total", "Credits", "Source", "Electronic delivery", "Accounting", "Regulator"]];
         output.AddRange(rows.Select(x => new[] { x.Number, x.Date.ToString("yyyy-MM-dd"), x.CustomerName, x.Currency, Money(x.Total), x.Credits.ToString(),
             x.SourceDocument?.Number ?? x.ExternalOrderNumber ?? "", x.Processing.ElectronicDelivery, x.Processing.Accounting, x.Processing.Regulator }));
-        return Results.File(MasterSpreadsheet.Write(output, "csv"), "text/csv; charset=utf-8", type + "-register.csv");
+        var extension = format ?? "csv";
+        return Results.File(MasterSpreadsheet.Write(output, extension, type),
+            extension == "xlsx" ? MasterSpreadsheet.ExcelMediaType : "text/csv; charset=utf-8", type + "-register." + extension);
     }
 
     private static async Task<IResult> Detail(Guid subscriber, Guid company, string type, Guid id, HttpContext http, EfiscalDbContext db,

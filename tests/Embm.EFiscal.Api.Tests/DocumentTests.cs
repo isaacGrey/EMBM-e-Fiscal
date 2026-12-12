@@ -235,6 +235,11 @@ public sealed partial class IdentityTenantTests
         var company = await CreateCompany(owner, subscriber, code);
         var active = (await Json(owner, "/api/workspace")).GetProperty("active");
         var branch = active.GetProperty("branchId").GetGuid();
+        return await ConfigureDocumentCompany(owner, subscriber, company, branch, invoiceInitial);
+    }
+
+    private async Task<DocumentFixture> ConfigureDocumentCompany(HttpClient owner, Guid subscriber, Guid company, Guid branch, long invoiceInitial = 1)
+    {
         var master = MasterPath(subscriber, company);
         var unit = await Add(owner, master, "units", "EA", new { symbol = "ea" });
         var tax = await Add(owner, master, "tax-groups", "VAT", Vat("Exclusive", "2026-01-01"));

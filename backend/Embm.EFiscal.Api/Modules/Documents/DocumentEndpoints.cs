@@ -59,7 +59,10 @@ internal static partial class DocumentEndpoints
         var canWrite = scope.Grant.Subscriber.Status == CommercialStatus.Active && scope.Grant.Grants.Contains(Permission(type, true));
         return Results.Ok(new { canWrite, canCommit = canWrite && service.CanCommit(type, scope.Grant),
             canExport = scope.Grant.Grants.Contains(ExportPermission), canResend = scope.Grant.Grants.Contains(ResendPermission),
-            development = service.LocalFixture(scope.Grant), canBuyCredits = scope.Grant.Grants.Contains("Credits.Purchase"),
+            development = service.LocalFixture(scope.Grant),
+            canBuyCredits = scope.Grant.Subscriber.Billing != ConnectionRequests.Manual && scope.Grant.Grants.Contains("Credits.Purchase") &&
+                Modules.Billing.BillingCatalog.CheckoutEnabled(http.RequestServices.GetRequiredService<IWebHostEnvironment>(),
+                    http.RequestServices.GetRequiredService<IConfiguration>()),
             availableCredits = SalesOrder(type) || !canWrite ? (long?)null : await service.Balance(subscriber, ct), templates, branches });
     }
 

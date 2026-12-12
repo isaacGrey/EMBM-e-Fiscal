@@ -2,6 +2,8 @@
 
 `EfiscalDbContext` is the single store for the API. The additive `20261126065158_IdentityAndTenantFoundation` migration creates 20 application tables and seeds six roles and their permission grants. Use PostgreSQL 15 or newer for the current-assignment uniqueness constraint.
 
+Company files currently use scoped rows in the shared PostgreSQL database. Physical databases per company need an explicit provisioning and routing design. That work must account for the shared identity directory, company and regulator grants, subscriber wallet, atomic document commitments, background processing, existing record migration and per-company backup and restore.
+
 | Area | Tables | Integrity |
 | --- | --- | --- |
 | Identity | Users, UserIdentities, Registrations, IdentityTokens, Sessions, SecurityAudits | One credential and optional purchasing intent per user. Normalized email is globally unique. Verification and reset tokens store a digest, purpose, expiry and consumption timestamp. Session rows bind an expiry and security stamp to the user. |

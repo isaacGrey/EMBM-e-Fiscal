@@ -13,8 +13,8 @@ internal static partial class DocumentEndpoints
 {
     private static void MapDelivery(RouteGroupBuilder group, bool development)
     {
-        group.MapPost("/{type}/pdf-preview", PreviewPdf).RequireRateLimiting("company-email-preview");
-        group.MapPost("/{type}/email-preview", PreviewEmail);
+        group.MapPost("/{type}/pdf-preview", PreviewPdf).RequireRateLimiting("company-email-preview").WithMetadata(new CompanyActivity.TransientOperation());
+        group.MapPost("/{type}/email-preview", PreviewEmail).WithMetadata(new CompanyActivity.TransientOperation());
         group.MapPost("/template-preview/{type}", PreviewLayout).RequireRateLimiting("company-email-preview");
         group.MapGet("/{type}/{id:guid}/pdf", Download);
         group.MapGet("/delivery-history", History);

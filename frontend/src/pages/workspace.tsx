@@ -5,6 +5,7 @@ import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-
 import { Brand } from '@/components/brand'
 import { CompanyDeliverySettings } from './company-delivery'
 import { CompanySetup } from './company-setup'
+import { CompanyAudit } from './company-audit'
 import { DocumentsWorkspace } from './documents'
 import { mayChangeDocumentContext } from './document-form'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Money, Select } from '@/components/ui'
@@ -45,7 +46,6 @@ const links = [
   { path: 'integrations/marketplace', label: 'Integration Marketplace', icon: Settings, integration: true },
   { path: 'integrations/connections', label: 'My Connections', icon: Database, integration: true },
   { path: 'integrations/company-files', label: 'Accounting Software', icon: Building2, integration: true, grant: 'Company.View' },
-  { path: 'integrations/bir', label: 'BIR', icon: ShieldCheck, integration: true, grant: 'Company.Manage' },
   { path: 'integrations/stores', label: 'E-commerce', icon: Store, integration: true, grant: 'Company.View' },
   { path: 'integrations/field-mapping', label: 'Field Mapping', icon: Settings, integration: true, grant: 'Mapping.Manage', fixture: true, more: true },
   { path: 'integrations/reference-mapping', label: 'Reference Mapping', icon: Database, integration: true, grant: 'Mapping.Manage', fixture: true, more: true },
@@ -54,7 +54,8 @@ const links = [
   { path: 'integrations/history', label: 'Connection Activity', icon: FileText, integration: true, grant: 'Integration.Manage', more: true },
   { path: 'integrations/reconciliation-settings', label: 'Reconciliation Settings', icon: Settings, integration: true, grant: 'Reconciliation.ManageCoverage', fixture: true, more: true },
   { path: 'reconciliation', label: 'Reconciliation', icon: ShieldCheck, grant: 'Reconciliation.View', fixture: true },
-  { path: 'reporting', label: 'BIR Reporting Preparation', icon: ShieldCheck, compliance: true, grant: 'Reports.View' },
+  { path: 'reports', label: 'Transaction Reports', icon: FileText, grant: 'Invoice.View' },
+  { path: 'reports/audit', label: 'Company Audit Trail', icon: FileText, grant: 'Reports.View' },
   { path: 'portability', label: 'Data Portability', icon: Database, compliance: true, grant: 'Documents.Export', more: true },
   { path: 'continuity', label: 'Reporting Continuity', icon: ShieldCheck, compliance: true, grant: 'Reports.View', more: true },
   { path: 'preservation', label: 'Record Preservation', icon: ShieldCheck, compliance: true, grant: 'Reports.View', more: true },
@@ -73,6 +74,7 @@ const workspaceKey = (id: string) => ['workspace', id]
 
 const navigationGroups = [
   { id: 'sales', label: 'Sales', icon: FileText, paths: ['workstations', 'documents/SalesInvoice', 'documents/CreditMemo', 'documents/SalesOrder'] },
+  { id: 'reports', label: 'Reports', icon: FileText, paths: ['reports', 'reports/audit'] },
   { id: 'connections', label: 'Integrations', icon: Settings, paths: [] as string[] },
   { id: 'compliance', label: 'BIR Compliance', icon: ShieldCheck, paths: [] as string[] },
   { id: 'billing', label: 'Credits & Billing', icon: Wallet, paths: [] as string[] },
@@ -91,7 +93,7 @@ function WorkspaceNavigation({ subscriber, grants, section, onNavigate, checkout
     if (link.path === 'subscription' && !checkout) return false
     if (subscriber.billing === 'manual' && link.billing && link.path !== 'credits') return false
     if (subscriber.roleId === 'client-operator')
-      return ['workstations', 'documents/SalesInvoice', 'documents/CreditMemo', 'documents/SalesOrder', 'master-data'].includes(link.path) &&
+      return ['workstations', 'documents/SalesInvoice', 'documents/CreditMemo', 'documents/SalesOrder', 'reports', 'master-data'].includes(link.path) &&
         (!link.grant || grants.includes(link.grant))
     return (!link.grant || grants.includes(link.grant)) && (!link.fixture || subscriber.developmentFixture)
   })
@@ -276,6 +278,18 @@ function SubscriberWorkspace({ subscriber, user, active, section, startSetup }: 
     else if (section === 'preservation') content = <TaxpayerPreservation key={companyPath} base={companyPath + '/preservation'} branches={branches.data ?? []} />
     else if (section === 'reporting') content = grants.includes('Reports.View')
       ? <ReportingWorkspace key={companyPath} base={companyPath + '/reporting'} /> : <ErrorState>Reporting access is unavailable for your role.</ErrorState>
+    else if (section === 'reports/audit') content = grants.includes('Reports.View')
+      ? <CompanyAudit key={companyPath} base={companyPath} grants={grants} /> : <ErrorState>Reporting access is unavailable for your role.</ErrorState>
+    else if (section === 'reports') content = <Card className="workspace-card workspace-stack">
+      <h2>Sales registers</h2>
+      <p>Filter committed transactions, open the original record, or export the register to Excel.</p>
+      <div className="access-actions">
+        {grants.includes('SalesOrder.View') && <Link className="text-link" to={root + '/documents/SalesOrder'}>Sales Order report</Link>}
+        {grants.includes('Invoice.View') && <Link className="text-link" to={root + '/documents/SalesInvoice'}>Sales Invoice report</Link>}
+        {grants.includes('CreditMemo.View') && <Link className="text-link" to={root + '/documents/CreditMemo'}>Credit Memo report</Link>}
+        {grants.includes('Reports.View') && <Link className="text-link" to={root + '/reports/audit'}>Company audit trail</Link>}
+      </div>
+    </Card>
     else if (section === 'reconciliation' || section.startsWith('reconciliation/'))
       content = subscriber.developmentFixture && grants.includes('Reconciliation.View') ?
         <ReconciliationWorkspace key={companyPath} base={companyPath + '/connect/reconciliation'} section={section.slice('reconciliation/'.length)}
