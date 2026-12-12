@@ -121,10 +121,25 @@ async function createCompany(client: Page, code: string, name: string, screensho
     await page.getByLabel('Registered Address').fill('Synthetic development address')
     await page.getByLabel('Business Email').fill('office@example.test')
     await page.getByLabel('Contact Number').fill('09000000000')
-    if (screenshot) await page.getByLabel('Company logo (PNG)').setInputFiles({
-      name: 'synthetic-logo.png', mimeType: 'image/png',
-      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQTV8DAAHtATlNfC2AAAAAAElFTkSuQmCC', 'base64'),
-    })
+    if (screenshot) {
+      const logo = page.getByLabel('Company logo (PNG)')
+      const encoded = await page.evaluate(() => {
+        const canvas = document.createElement('canvas')
+        canvas.width = 1600
+        canvas.height = 1600
+        return canvas.toDataURL('image/png').split(',')[1]
+      })
+      const buffer = Buffer.from(encoded, 'base64')
+      expect(buffer.length).toBeLessThanOrEqual(65_536)
+      const oversized = Buffer.from(buffer)
+      oversized.writeUInt32BE(1601, 16)
+      await logo.setInputFiles({ name: 'oversized.png', mimeType: 'image/png', buffer: oversized })
+      await expect(page.getByText(/This logo is 1601 × 1600 px/)).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
+      await logo.setInputFiles({ name: 'synthetic-logo.png', mimeType: 'image/png', buffer })
+      await expect(page.getByRole('img', { name: 'Company logo preview' })).toBeVisible()
+      await expect(page.getByText('1600 × 1600 px', { exact: true })).toBeVisible()
+    }
     await page.getByRole('button', { name: 'Continue' }).click()
     await page.getByLabel('Registered TIN').fill('000000000')
     await page.getByLabel('VAT Registration Status').selectOption('VAT')

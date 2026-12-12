@@ -122,19 +122,23 @@ internal static partial class TemplateRules
         return !remainder.Contains("{{") && !remainder.Contains("}}");
     }
 
+    internal const string LogoSizeMessage = "Upload a PNG logo up to 1,600 × 1,600 px and 64 KiB.";
+    private const int LogoMaxBytes = 64 * 1024;
+    private const uint LogoMaxPixels = 1600;
+
     // Only bounded inline PNGs. Remote images and active content are never fetched or accepted.
     internal static bool ValidLogo(string? value)
     {
         if (string.IsNullOrEmpty(value)) return true;
         const string prefix = "data:image/png;base64,";
-        if (!value.StartsWith(prefix, StringComparison.Ordinal) || value.Length > 87_410) return false;
+        if (!value.StartsWith(prefix, StringComparison.Ordinal) || value.Length > prefix.Length + 4 * ((LogoMaxBytes + 2) / 3)) return false;
         try
         {
             var bytes = Convert.FromBase64String(value[prefix.Length..]);
-            if (bytes.Length is < 33 or > 65_536 || !bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
+            if (bytes.Length is < 33 or > LogoMaxBytes || !bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
                 !bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8)) return false;
-            if (BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16, 4)) is 0 or > 1600 ||
-                BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20, 4)) is 0 or > 1600) return false;
+            if (BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16, 4)) is 0 or > LogoMaxPixels ||
+                BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20, 4)) is 0 or > LogoMaxPixels) return false;
             using var stream = new MemoryStream(bytes);
             using var image = XImage.FromStream(stream);
             return image.PixelWidth > 0 && image.PixelHeight > 0;

@@ -4,6 +4,7 @@ import { PdfSample } from '@/components/company-template-fields'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
 import type { FiscalChoice } from '@/lib/master-data'
+import { invoiceLogoSize, logoUploadLimit } from '@/lib/company-logo'
 import './documents.css'
 
 const path = '/vendor/fiscal-defaults'
@@ -89,6 +90,7 @@ function DefaultsEditor({ published }: { published: Defaults }) {
     <Card className="workspace-card vendor-invoice-default" id="invoice-template">
       <h2>Default Sales Invoice template</h2>
       <p>All companies use the shared invoice layout with their own business details and logo. Changes apply when a new invoice is committed.</p>
+      <p>{logoUploadLimit} {invoiceLogoSize}</p>
       <div className="vendor-invoice-options">
         <Field id="vendor-invoice-paper" label="PDF paper size">
           <Select id="vendor-invoice-paper" value={draft.invoicePaper} disabled={busy} onChange={event => {

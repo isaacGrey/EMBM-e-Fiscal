@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button, Card, ErrorState, Field, Input, Select } from './ui'
 import { api, errorMessage, manilaDate, type BranchInput, type CompanyInput, type RdoReference, type TaxpayerInput } from '@/lib/account-api'
+import { invoiceLogoSize, logoUploadLimit, readCompanyLogo } from '@/lib/company-logo'
 
 const emptyCompany: CompanyInput = { code: '', registeredName: '', tradeName: '', businessClassification: '', address: '', email: '', phone: '' }
 const emptyTaxpayer: TaxpayerInput = { tin: '', vatStatus: '', rdoCode: '', effectiveFrom: '', registrationDetails: '', permitReference: '' }
@@ -89,7 +90,8 @@ export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: Rd
   const [company, setCompany] = useState(emptyCompany)
   const [taxpayer, setTaxpayer] = useState({ ...emptyTaxpayer, effectiveFrom: manilaDate() })
   const [branch, setBranch] = useState(emptyBranch)
-  const [logo, setLogo] = useState<string | null>(null)
+  const [logo, setLogo] = useState<Awaited<ReturnType<typeof readCompanyLogo>> | null>(null)
+  const logoInput = useRef<HTMLInputElement>(null)
   const [logoError, setLogoError] = useState('')
   const [loadingLogo, setLoadingLogo] = useState(false)
   const [configureSeries, setConfigureSeries] = useState(true)
@@ -106,24 +108,16 @@ export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: Rd
     ['Effective date', taxpayer.effectiveFrom],
     ['Branch', branch.code + ' · ' + branch.name],
     ['Branch address', branch.address],
-    ['Company logo', logo ? 'PNG uploaded' : 'No logo selected'],
+    ['Company logo', logo ? `${logo.width} × ${logo.height} px` : 'No logo selected'],
   ]
 
   async function loadLogo(file?: File) {
     setLogo(null)
     setLogoError('')
     if (!file) return
-    if (file.type !== 'image/png' || file.size > 65_536) { setLogoError('Choose a PNG logo up to 64 KB.'); return }
     setLoadingLogo(true)
-    try {
-      const value = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(String(reader.result))
-        reader.onerror = reject
-        reader.readAsDataURL(file)
-      })
-      setLogo(value)
-    } catch { setLogoError('The logo could not be read. Choose the file again.') }
+    try { setLogo(await readCompanyLogo(file)) }
+    catch (failure) { setLogoError(errorMessage(failure)) }
     finally { setLoadingLogo(false) }
   }
 
@@ -138,7 +132,7 @@ export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: Rd
     setError('')
     try {
       const numbering = configureSeries ? series.map(({ type, prefix, digits, initialNumber }) => ({ type, prefix, digits, initialNumber, effectiveFrom: startDate })) : []
-      const created = await api<CreatedCompany>(path + '/companies', 'POST', { company, taxpayer, branch, logo, numbering })
+      const created = await api<CreatedCompany>(path + '/companies', 'POST', { company, taxpayer, branch, logo: logo?.dataUrl ?? null, numbering })
       complete(created)
     } catch (failure) {
       setError(errorMessage(failure))
@@ -152,10 +146,16 @@ export function CompanyWizard({ path, rdos, complete }: { path: string; rdos: Rd
     <form className="workspace-form" onSubmit={event => void submit(event)}>
       {index === 0 && <><CompanyFields value={company} change={setCompany} />
         <Field id="setup-company-logo" label="Company logo (PNG)" error={logoError || undefined}>
-          <Input id="setup-company-logo" type="file" accept="image/png" disabled={loadingLogo} onChange={event => void loadLogo(event.target.files?.[0])} />
+          <Input id="setup-company-logo" type="file" accept="image/png" ref={logoInput} disabled={loadingLogo}
+            aria-describedby="setup-logo-limits" aria-invalid={!!logoError} onChange={event => void loadLogo(event.target.files?.[0])} />
         </Field>
-        {logo && <div className="onboarding-logo"><img alt="Company logo preview" src={logo} />
-          <Button type="button" variant="light" onClick={() => setLogo(null)}>Remove logo</Button></div>}
+        <small id="setup-logo-limits">{logoUploadLimit} {invoiceLogoSize}</small>
+        {logo && <div className="onboarding-logo"><img alt="Company logo preview" src={logo.dataUrl} />
+          <span>{logo.width} × {logo.height} px</span>
+          <Button type="button" variant="light" onClick={() => {
+            setLogo(null)
+            if (logoInput.current) logoInput.current.value = ''
+          }}>Remove logo</Button></div>}
       </>}
       {index === 1 && <TaxpayerFields value={taxpayer} change={setTaxpayer} rdos={rdos} />}
       {index === 2 && <BranchFields value={branch} change={setBranch} rdos={rdos} />}

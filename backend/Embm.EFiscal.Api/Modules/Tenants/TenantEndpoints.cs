@@ -189,7 +189,7 @@ public static partial class TenantEndpoints
         if (ValidateCompany(input.Company) is { } companyError) return companyError;
         if (ValidateTax(input.Taxpayer) is { } taxError) return taxError;
         if (ValidateBranch(input.Branch) is { } branchError) return branchError;
-        if (!TemplateRules.ValidLogo(input.Logo)) return ApiSupport.Invalid("logo", "Upload a PNG logo up to 64 KB.");
+        if (!TemplateRules.ValidLogo(input.Logo)) return ApiSupport.Invalid("logo", TemplateRules.LogoSizeMessage);
         var numbering = input.Numbering ?? [];
         if (numbering.Length != 0 && (numbering.Length != 3 || numbering.Any(x => x is null) ||
             !numbering.Select(x => x.Type).ToHashSet().SetEquals(["SalesInvoice", "SalesOrder", "CreditMemo"])))
@@ -262,7 +262,7 @@ public static partial class TenantEndpoints
         var company = await TenantAccess.CompanyAsync(db, http, subscriberId, companyId, Permissions.CompanyManage, ct);
         if (company is null) return TenantAccess.Missing();
         if (!TemplateRules.ValidLogo(input.Logo))
-            return ApiSupport.Invalid("logo", "Upload a PNG logo up to 64 KB.");
+            return ApiSupport.Invalid("logo", TemplateRules.LogoSizeMessage);
         company.Logo = input.Logo;
         db.Audit("CompanyBrandingUpdated", http.UserId(), subscriberId, companyId);
         await db.SaveChangesAsync(ct);

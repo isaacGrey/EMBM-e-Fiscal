@@ -498,3 +498,9 @@ Free Demo uses an audited complimentary activation. The paid tester uses PayMong
 The local API runs with offers enabled. The Free Demo browser workflow and the existing payment simulator passed on desktop and mobile. The PayMongo path passed the PostgreSQL test with a simulated provider response, including a mismatched amount and repeat confirmation. Hosted sandbox verification still requires a local PayMongo test credential. Real-money testing requires an authorized live merchant setup and separate live integration verification.
 
 Verified with the Release and frontend production builds, all 72 PostgreSQL tests, and 19 browser checks. The three public regulator-preview checks passed after matching the Playwright setting to the enabled local fixture. The final focused payment test passed after adding identity fixture marking and malformed response handling. The migration applied locally and no EF model changes are pending. Refreshed Graphify.
+
+## Company logo dimensions
+
+Onboarding and Company Profile show the PNG upload limit of 1,600 pixels per side and 64 KiB. Vendor Fiscal Defaults shows the same limits and the shared Sales Invoice print box of 40 × 36 pt, approximately 14.1 × 12.7 mm. The onboarding preview displays the selected pixel dimensions. Client and API validation enforce the upload bounds.
+
+Release and frontend production builds passed. Four targeted API tests passed. Desktop and mobile tests accepted a 1,600 × 1,600 PNG and rejected a 1,601-pixel-wide logo before upload. Refreshed Graphify. No migration was needed.

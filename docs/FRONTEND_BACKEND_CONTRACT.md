@@ -31,6 +31,8 @@ JSON requests and responses use camelCase. Mutations require a token from `GET /
 | GET /api/vendor/onboarding/{subscriberId}/companies/{companyId}/invitations | List the latest 25 vendor-issued invitations for the exact subscriber and company, including recipient, role, expiry and status. |
 | GET /api/vendor/onboarding/{subscriberId}/companies/{companyId}/operators | Search verified Client Operators on the selected subscriber and see assignment status for the exact company. |
 | PUT /api/vendor/onboarding/{subscriberId}/companies/{companyId}/operators/{operatorId} | Set `suspended` to false to grant company access or true to suspend it. The server checks the recipient's subscriber role and company scope under the subscriber lock. |
+
+Logo uploads accept a PNG with width and height up to 1,600 pixels and file size up to 65,536 bytes. The shared Sales Invoice PDF fits the logo proportionally into a 40 × 36 point box, approximately 14.1 × 12.7 mm.
 | GET or PUT …/companies/{companyId} | Read scoped details or save authorized company information. |
 | PUT …/companies/{companyId}/branding | Set or clear the company PNG logo, up to 64 KiB. Newly committed documents pin the effective logo. |
 | PUT …/companies/{companyId}/taxpayer | Save taxpayer configuration and preserve prior effective-dated RDO assignments. |

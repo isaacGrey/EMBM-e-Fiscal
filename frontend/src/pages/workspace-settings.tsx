@@ -2,7 +2,8 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { BranchFields, CompanyFields, emptyBranch, TaxpayerFields } from '@/components/company-forms'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
-import { api, ApiError, errorMessage, manilaDate, manilaTimestamp, type Branch, type BranchInput, type CompanyDetails, type CompanyList, type RdoReference, type Session, type TeamData } from '@/lib/account-api'
+import { api, errorMessage, manilaDate, manilaTimestamp, type Branch, type BranchInput, type CompanyDetails, type CompanyList, type RdoReference, type Session, type TeamData } from '@/lib/account-api'
+import { invoiceLogoSize, logoUploadLimit, readCompanyLogo } from '@/lib/company-logo'
 import { NewPasswordFields } from './identity'
 import { PasswordInput } from '@/components/password-input'
 
@@ -42,20 +43,14 @@ export function CompanySettings({ path, details, saved }: ConfigProps) {
     <SettingsForm title="Company Logo" action="Save logo" submit={async data => {
       const file = data.get('logo')
       const remove = data.get('removeLogo') === 'on'
-      if (!remove && !(file instanceof File && file.size)) return
-      if (!remove && (!(file instanceof File) || file.type !== 'image/png' || file.size > 65_536))
-        throw new ApiError(400, 'Choose a PNG logo up to 64 KB.')
-      const encoded = remove ? null : await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('The logo could not be read.'))
-        reader.onerror = () => reject(new Error('The logo could not be read.'))
-        reader.readAsDataURL(file as File)
-      })
+      const selected = file instanceof File && file.size ? file : null
+      if (!remove && !selected) return
+      const encoded = !remove && selected ? (await readCompanyLogo(selected)).dataUrl : null
       await api(path + '/branding', 'PUT', { logo: encoded }); await saved()
     }}>
       {logo && <img src={logo} alt="Company logo preview" width={120} style={{ objectFit: 'contain', maxHeight: 80 }} />}
-      <Field id="company-logo" label="Company logo (PNG)"><Input id="company-logo" name="logo" type="file" accept="image/png" /></Field>
-      <small>Up to 64 KB. The logo appears on newly committed invoice PDFs.</small>
+      <Field id="company-logo" label="Company logo (PNG)"><Input id="company-logo" name="logo" type="file" accept="image/png" aria-describedby="company-logo-limits" /></Field>
+      <small id="company-logo-limits">{logoUploadLimit} {invoiceLogoSize}</small>
       {logo && <label className="acknowledgement"><input type="checkbox" name="removeLogo" /> Remove the current logo</label>}
     </SettingsForm>
   </>
