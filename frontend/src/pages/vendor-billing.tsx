@@ -24,7 +24,7 @@ const flag = (raw: FormData, field: string) => raw.get(field) === 'on'
 const date = (value: string) => manilaTimestamp.format(new Date(value))
 const catalogKey = ['vendor-commercial', 'catalog']
 
-export function VendorBilling({ monitoring = false }: { monitoring?: boolean }) {
+export function VendorBilling({ monitoring = false, canManage = false }: { monitoring?: boolean; canManage?: boolean }) {
   const catalog = useQuery({ queryKey: catalogKey, queryFn: () => api<Catalog>('/vendor/billing/catalog'), enabled: !monitoring, retry: false })
   const [page, setPage] = useState(1)
   const monitor = useQuery({ queryKey: ['vendor-commercial', 'monitor', page],
@@ -35,8 +35,8 @@ export function VendorBilling({ monitoring = false }: { monitoring?: boolean }) 
         <VersionTable items={catalog.data.plans} />
         <VersionTable items={catalog.data.packages} />
       </Card>
-      <VersionForm kind="plans" versions={catalog.data.plans} />
-      <VersionForm kind="packages" versions={catalog.data.packages} />
+      {canManage && <><VersionForm kind="plans" versions={catalog.data.plans} />
+        <VersionForm kind="packages" versions={catalog.data.packages} /></>}
     </>}
     <Card className="workspace-card billing-card"><h2>Commercial activity</h2>
       {monitor.isPending ? <LoadingState /> : monitor.isError ? <ErrorState>{errorMessage(monitor.error)}</ErrorState> : <>
@@ -59,7 +59,7 @@ export function VendorBilling({ monitoring = false }: { monitoring?: boolean }) 
         </div>}
       </>}
     </Card>
-    {!monitoring && monitor.data && <WalletAdjustmentForm subscribers={monitor.data.subscriptions} />}
+    {!monitoring && canManage && monitor.data && <WalletAdjustmentForm subscribers={monitor.data.subscriptions} />}
   </section>
 }
 function WalletAdjustmentForm({ subscribers }: { subscribers: Monitor['subscriptions'] }) {

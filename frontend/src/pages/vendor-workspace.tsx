@@ -1,0 +1,175 @@
+import { useState, type ReactNode } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Activity, ArrowUpRight, Building2, CreditCard, LayoutDashboard, LogOut, Plug, Settings2, ShieldCheck, Users, Wallet,
+} from 'lucide-react'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Brand } from '@/components/brand'
+import { Badge, Button, Card, ErrorState, LoadingState } from '@/components/ui'
+import { api, errorMessage, sessionQuery, type Session } from '@/lib/account-api'
+import { AccountShell } from './identity'
+import { VendorAccess } from './vendor-access'
+import { VendorAccreditationWorkspace } from './vendor-accreditation'
+import { VendorBilling } from './vendor-billing'
+import { VendorBirConnector } from './vendor-bir-connector'
+import { VendorConnect } from './vendor-connect'
+import { VendorBirAccess, VendorDirectory, VendorOverview } from './vendor-monitoring'
+import { VendorOnboarding } from './vendor-onboarding'
+import { VendorRegulatorySchemas } from './vendor-regulatory-schemas'
+import { VendorTaxpayerReview } from './vendor-taxpayer-review'
+import './workspace.css'
+import './vendor-workspace.css'
+
+const root = '/portal/vendor'
+const navigation = [
+  ['Operations', [
+    ['', 'Dashboard', LayoutDashboard],
+    ['companies', 'Companies', Building2],
+    ['client-users', 'Client User Access', Users],
+    ['subscribers', 'Subscribers & Purchasers', Users],
+    ['subscriptions', 'Subscription Monitoring', CreditCard],
+    ['credits', 'Credit Usage', Wallet],
+  ]],
+  ['Platform', [
+    ['connectors', 'API Integrations', Plug],
+    ['bir-access', 'BIR Access Management', ShieldCheck],
+    ['system', 'System Monitoring', Activity],
+    ['security', 'Security & Audit', ShieldCheck],
+    ['platform', 'Platform Administration', Settings2],
+  ]],
+] as const
+
+export function VendorWorkspace() {
+  const user = useQuery(sessionQuery)
+  if (user.isPending) return <AccountShell title="Vendor workspace" description=""><LoadingState /></AccountShell>
+  if (user.isError) return <AccountShell title="Vendor workspace" description=""><ErrorState>{errorMessage(user.error)}</ErrorState></AccountShell>
+  if (user.data?.kind !== 'Vendor') return <AccountShell title="Vendor workspace" description="Sign in with your vendor account.">
+    <Link className="text-link section-link" to="/vendor/sign-in">Sign In</Link>
+  </AccountShell>
+  return <VendorConsole user={user.data} />
+}
+
+function VendorConsole({ user }: { user: Session }) {
+  const [error, setError] = useState('')
+  const [signingOut, setSigningOut] = useState(false)
+  const cache = useQueryClient()
+  const navigate = useNavigate()
+  const [section = ''] = useLocation().pathname.slice(root.length + 1).split('/')
+  const has = (permission: string) => user.vendor?.permissions.includes(permission) ?? false
+  const canOnboard = has('Companies.OnboardClients')
+  const canConnect = has('Connectors.View')
+  const canAssignBir = !!user.vendor?.regulatorAccessEnabled && has('Regulator.ManageDevelopmentAccess')
+  const canReview = has('Vendor.Regulatory.Assign') || has('Vendor.Regulatory.ReviewAssigned')
+  const canReviewAccreditation = !!user.vendor?.development && has('Accreditation.View')
+  const tools = [
+    { section: 'platform', title: 'Commercial settings', allowed: true },
+    { section: 'access', title: 'Access management', allowed: !!user.vendor?.development && has('Access.ManageDevelopmentUsers') },
+    { section: 'connectors', title: 'Universal API Connector Builder', allowed: canConnect },
+    { section: 'accreditation', title: 'Regulatory Compliance', allowed: canReviewAccreditation },
+    { section: 'bir-connector', title: 'BIR API Configuration', allowed: has('Vendor.BirConnector.View') },
+    { section: 'taxpayer-review', title: 'Taxpayer Verification', allowed: canReview },
+    { section: 'regulatory-schemas', title: 'Regulatory Schema Registry', allowed: canReviewAccreditation },
+  ]
+  const integrationLinks = [
+    ['connectors', 'Connector registry'],
+    ['connectors/api-sandbox', 'API sandbox'],
+    ['connectors/mapping-templates', 'Mapping templates'],
+    ['connectors/monitor', 'Connector monitoring'],
+  ]
+  const title = navigation.flatMap(([, entries]) => [...entries]).find(([path]) => section === path)?.[1]
+    ?? tools.find(tool => section === tool.section)?.title ?? 'Vendor workspace'
+  const platform = tools.some(tool => tool.section === section && section !== 'connectors')
+  const allowed = (path: string) => {
+    if (path === 'client-users') return canOnboard
+    if (path === 'connectors') return canConnect
+    if (path === 'bir-access') return canAssignBir
+    return true
+  }
+
+  async function signOut() {
+    setSigningOut(true)
+    setError('')
+    try {
+      await api('/auth/logout', 'POST')
+      cache.clear()
+      cache.setQueryData(sessionQuery.queryKey, null)
+      navigate('/vendor/sign-in', { replace: true })
+    } catch (failure) { setError(errorMessage(failure)); setSigningOut(false) }
+  }
+
+  let content
+  switch (section) {
+    case '':
+      content = <VendorOverview section="overview" canOnboard={canOnboard} canConnect={canConnect} canAssignBir={canAssignBir} />
+      break
+    case 'companies':
+      content = <>
+        {canOnboard && <VendorOnboarding canReview={canReview} />}
+        <VendorDirectory key="companies" type="companies" canAssignBir={canAssignBir} />
+      </>
+      break
+    case 'client-users':
+      content = canOnboard ? <VendorOnboarding invitationsOnly /> : <ErrorState>Company onboarding permission is required.</ErrorState>
+      break
+    case 'subscribers': case 'security':
+      content = <VendorDirectory key={section} type={section} />
+      break
+    case 'subscriptions': case 'platform':
+      content = <VendorBilling key={section} monitoring={section === 'subscriptions'} canManage={has('Billing.ManagePlatform')} />
+      break
+    case 'credits': case 'system':
+      content = <VendorOverview section={section} canConnect={canConnect} />
+      break
+    case 'bir-access':
+      content = canAssignBir ? <VendorBirAccess /> : <ErrorState>Development regulator access is unavailable for this session.</ErrorState>
+      break
+    case 'connectors':
+      content = canConnect ? <VendorConnect /> : <ErrorState>Connector view permission is required.</ErrorState>
+      break
+    default: {
+      const pages: Record<string, ReactNode> = {
+        access: <VendorAccess />, accreditation: <VendorAccreditationWorkspace />,
+        'bir-connector': <VendorBirConnector />, 'taxpayer-review': <VendorTaxpayerReview />,
+        'regulatory-schemas': <VendorRegulatorySchemas />,
+      }
+      content = tools.some(tool => tool.section === section && tool.allowed) ? pages[section] : <ErrorState>This workspace is unavailable for your role.</ErrorState>
+    }
+  }
+
+  return <main className="vendor-console" id="main-content">
+    <header className="vendor-console-bar">
+      <Brand />
+      <div className="vendor-console-account"><span>{user.fullName}</span>
+        {user.vendor?.development && <Badge>Development</Badge>}
+        <Button type="button" variant="light" disabled={signingOut} onClick={() => void signOut()}><LogOut size={16} /> Sign Out</Button>
+      </div>
+    </header>
+    <div className="vendor-console-body">
+      <nav className="vendor-console-nav" aria-label="Vendor workspaces">
+        {navigation.map(([group, entries]) => <div className="vendor-nav-group" key={group}>
+          <p>{group}</p>
+          {entries.filter(([path]) => allowed(path)).map(([path, label, Icon]) =>
+            <NavLink key={path} to={path ? root + '/' + path : root} end={path !== 'connectors'}
+              className={path === 'platform' && platform ? 'vendor-nav-selected' : undefined}>
+              <Icon aria-hidden="true" size={17} /><span>{label}</span>
+            </NavLink>)}
+        </div>)}
+      </nav>
+      <section className="vendor-console-content" aria-labelledby="vendor-page-title">
+        <div className="vendor-page-heading">
+          <h1 id="vendor-page-title">{title}</h1>
+          {!section && canOnboard && <Button asChild><Link to={root + '/companies'}>Set up a client <ArrowUpRight size={16} /></Link></Button>}
+        </div>
+        {error && <ErrorState>{error}</ErrorState>}
+        {platform && <nav aria-label="Platform administration tools" className="vendor-subnav">
+          {tools.filter(tool => tool.allowed).map(tool =>
+            <NavLink end key={tool.section} to={root + '/' + tool.section}>{tool.title}</NavLink>)}
+        </nav>}
+        {section === 'connectors' && canConnect && <nav aria-label="Integration tools" className="vendor-subnav">
+          {integrationLinks.map(([path, label]) => <NavLink end key={path} to={root + '/' + path}>{label}</NavLink>)}
+        </nav>}
+        <div className="vendor-page-body">{content}</div>
+      </section>
+    </div>
+  </main>
+}

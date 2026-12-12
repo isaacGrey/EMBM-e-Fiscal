@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Button, Card, EmptyState, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui'
+import { ArrowUpRight, Building2, CreditCard, Plug, ShieldCheck, Users } from 'lucide-react'
+import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
 import { ScrollTable } from './connect'
-import { birAvailability } from './portals'
 
 type Metric = 'subscribers' | 'companies' | 'subscriptions' | 'paymentAttempts' | 'availableCredits' | 'creditsUsed'
 type Summary = Record<Metric, number> & { connectionHealth: { status: string; count: number }[] }
@@ -13,41 +13,57 @@ type Row = { id: string; name: string; status: string; planId?: string; subscrib
   subscriberName?: string; action?: string; at?: string; developmentFixture?: boolean }
 type Page<T> = { items: T[]; page: number; hasMore: boolean }
 const labels = { subscribers: 'Subscribers & Purchasers', companies: 'Companies', security: 'Security & Audit' }
+const registerTitles = { subscribers: 'Subscriber register', companies: 'Company register', security: 'Security event register' }
 const metrics: [Metric, string][] = [['subscribers', 'Subscribers'], ['companies', 'Companies'], ['subscriptions', 'Subscriptions'],
   ['paymentAttempts', 'Payment attempts'], ['availableCredits', 'Available credits'], ['creditsUsed', 'Credits used']]
 const dateTime = (value: string) => manilaTimestamp.format(new Date(value))
 
-export function VendorOverview({ section }: { section: 'overview' | 'credits' | 'system' }) {
+export function VendorOverview({ section, canOnboard, canConnect, canAssignBir }: {
+  section: 'overview' | 'credits' | 'system'; canOnboard?: boolean; canConnect?: boolean; canAssignBir?: boolean
+}) {
   const summary = useQuery({ queryKey: ['vendor-monitoring', 'overview'], queryFn: () => api<Summary>('/vendor/monitoring/overview'), retry: false })
   if (summary.isPending) return <LoadingState />
   if (summary.isError) return <ErrorState>{errorMessage(summary.error)}</ErrorState>
   const displayed = section === 'credits' ? metrics.slice(-2) : metrics
+  const operations = [
+    { path: 'companies', label: 'Onboard a client company', icon: Building2, allowed: canOnboard },
+    { path: 'client-users', label: 'Invite a client administrator', icon: Users, allowed: canOnboard },
+    { path: 'subscriptions', label: 'Monitor subscriptions and payments', icon: CreditCard, allowed: true },
+    { path: 'connectors', label: 'Manage API integrations', icon: Plug, allowed: canConnect },
+    { path: 'bir-access', label: 'Assign company BIR access', icon: ShieldCheck, allowed: canAssignBir },
+  ]
+  const health = <Card className="workspace-card"><h2>Integration health</h2>
+    {summary.data.connectionHealth.length ? <dl className="workspace-definitions">{summary.data.connectionHealth.map(item =>
+      <div key={item.status}><dt>{item.status}</dt><dd>{item.count.toLocaleString('en-PH')}</dd></div>)}
+    </dl> : <p>No connections registered.</p>}
+    {canConnect && <Link className="text-link" to="/portal/vendor/connectors/monitor">Open connector monitoring</Link>}
+  </Card>
   return <section className="workspace-stack">
-    {section !== 'system' && <Card className="workspace-card"><h2>{section === 'credits' ? 'Credit Usage' : 'Platform overview'}</h2>
-      <dl className="workspace-definitions">{displayed.map(([key, label]) => <div key={key}>
+    {section !== 'system' && <dl className="vendor-metrics" aria-label="Platform totals">{displayed.map(([key, label]) =>
+      <div className="card vendor-metric" key={key}>
         <dt>{label}</dt><dd>{summary.data[key].toLocaleString('en-PH')}</dd>
-      </div>)}</dl>
-    </Card>}
-    {section !== 'credits' && <Card className="workspace-card"><h2>System Monitoring</h2>
-      <p>Platform API and database are responding.</p>
-      <h3>Integration health</h3>
-      {summary.data.connectionHealth.length ? <dl className="workspace-definitions">{summary.data.connectionHealth.map(item =>
-        <div key={item.status}><dt>{item.status}</dt><dd>{item.count}</dd></div>)}</dl> : <p>No connections registered.</p>}
-    </Card>}
+      </div>)}</dl>}
+    {section === 'overview' && <div className="vendor-dashboard-panels">
+      <Card className="workspace-card"><h2>Vendor operations</h2>
+        <ul className="vendor-operations-list">{operations.filter(item => item.allowed).map(({ path, label, icon: Icon }) =>
+          <li key={path}><Link to={'/portal/vendor/' + path}><Icon size={18} aria-hidden="true" /> {label}<ArrowUpRight size={15} aria-hidden="true" /></Link></li>)}</ul>
+      </Card>
+      {health}
+    </div>}
+    {section === 'system' && <><p>Platform API and database are responding.</p>{health}</>}
   </section>
 }
 
-export function VendorDirectory({ type }: { type: Directory }) {
+export function VendorDirectory({ type, canAssignBir }: { type: Directory; canAssignBir?: boolean }) {
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
-  const availability = useQuery({ ...birAvailability, enabled: type === 'companies' })
   const results = useQuery({ queryKey: ['vendor-monitoring', type, q, page], queryFn: () =>
     api<Page<Row>>('/vendor/monitoring/' + type + '?' + new URLSearchParams({ q, page: String(page) })), retry: false })
   const headers = type === 'security' ? ['Event', 'Time'] : type === 'companies'
     ? ['Code', 'Company', 'Subscriber', 'Status', 'Access'] : ['Subscriber', 'Plan', 'Status']
   return <Card className="workspace-card">
-    <h2>{labels[type]}</h2>
-    <form className="connect-actions" onSubmit={event => { event.preventDefault(); setPage(1); setQ(String(new FormData(event.currentTarget).get('q') ?? '').trim()) }}>
+    <h2>{registerTitles[type]}</h2>
+    <form className="connect-actions vendor-register-toolbar" onSubmit={event => { event.preventDefault(); setPage(1); setQ(String(new FormData(event.currentTarget).get('q') ?? '').trim()) }}>
       <Field id="vendor-directory-search" label={'Search ' + labels[type]}><Input id="vendor-directory-search" name="q" type="search" maxLength={120} /></Field>
       <Button type="submit">Search</Button>
     </form>
@@ -57,10 +73,10 @@ export function VendorDirectory({ type }: { type: Directory }) {
           <tbody>{results.data.items.map(item => <tr key={item.id}>{type === 'security' ? <>
             <td>{item.action}</td><td>{item.at && dateTime(item.at)}</td>
           </> : type === 'companies' ? <>
-            <td>{item.code}</td><td>{item.name}</td><td>{item.subscriberName}</td><td>{item.status}</td>
-            <td>{item.developmentFixture && availability.data?.enabled ? <Link className="text-link"
+            <td>{item.code}</td><td>{item.name}</td><td>{item.subscriberName}</td><td><Badge>{item.status}</Badge></td>
+            <td>{item.developmentFixture && canAssignBir ? <Link className="text-link"
               to={'/portal/vendor/bir-access?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>BIR Access</Link> : '—'}</td>
-          </> : <><td>{item.name}</td><td>{item.planId}</td><td>{item.status}</td></>}</tr>)}</tbody>
+          </> : <><td>{item.name}</td><td>{item.planId}</td><td><Badge tone={item.status === 'Active' ? 'success' : 'neutral'}>{item.status}</Badge></td></>}</tr>)}</tbody>
         </ScrollTable>
       </>}
     {results.data && <Pagination page={page} more={results.data.hasMore} onChange={setPage} />}
@@ -84,10 +100,7 @@ export function VendorBirAccess() {
   const [params] = useSearchParams()
   const subscriber = params.get('subscriber')
   const company = params.get('company')
-  if (!subscriber || !company) return <Card className="workspace-card">
-    <h2>BIR Access Management</h2><p>Choose a company to manage its fictional regulator assignments.</p>
-    <Link className="text-link" to="/portal/vendor/companies">Find a company</Link>
-  </Card>
+  if (!subscriber || !company) return <VendorDirectory type="companies" canAssignBir />
   return <CompanyBirAccess key={subscriber + company} base={`/vendor/companies/${encodeURIComponent(subscriber)}/${encodeURIComponent(company)}/bir-access`} />
 }
 
@@ -144,7 +157,7 @@ function CompanyBirAccess({ base }: { base: string }) {
   if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
   const { branches, users, categories, items, hasMore, companyName, companyRdo } = query.data
   return <Card className="workspace-card">
-    <Link className="text-link" to="/portal/vendor/companies">Companies</Link>
+    <Link className="text-link" to="/portal/vendor/bir-access">Back to company selection</Link>
     <h2>BIR Access · {companyName}</h2><p>Development only. Assign a fictional regulator to this taxpayer and company file.</p>
     {error && <ErrorState>{error}</ErrorState>}{message && <p role="status">{message}</p>}
     <details>

@@ -17,7 +17,7 @@ JSON requests and responses use camelCase. Mutations require a token from `GET /
 | --- | --- |
 | POST /api/auth/register | Validate B2B or B2C details and preserve selected plan and billing frequency. Return a generic accepted response for new and duplicate addresses. |
 | POST /api/auth/verify-email, /resend-verification | Consume or replace the verification link. |
-| POST /api/auth/login, /logout; GET /api/auth/me | Create or revoke the cookie session. Read verified identity and pending subscription data. |
+| POST /api/auth/login, /logout; GET /api/auth/me | Create or revoke the cookie session. Read verified identity and pending subscription data. Vendor sessions also receive their own route permissions and Development regulator access availability. |
 | POST /api/auth/forgot-password, /reset-password | Request a generic recovery response. Reset with an expiring token and revoke prior sessions. |
 | PUT /api/auth/profile, /password | Update the signed-in user or change their password and end sessions. |
 | POST /api/auth/vendor/login, /bir/login | Explicit local vendor login only. BIR rejects access. |
@@ -28,6 +28,7 @@ JSON requests and responses use camelCase. Mutations require a token from `GET /
 | POST /api/vendor/onboarding/lookup | With the vendor onboarding grant, find active subscribers by exact verified owner email and load their company summaries and RDO options. |
 | POST /api/vendor/onboarding/{subscriberId}/companies | With the vendor onboarding grant, create the company, taxpayer, RDO and first branch in one transaction. Check subscription eligibility and company allowance under the subscriber lock. Return the company ID, code, registered name and branch ID. The vendor invitation form selects the returned company. |
 | POST /api/vendor/onboarding/{subscriberId}/companies/{companyId}/invitations | With the vendor onboarding grant, reserve a user seat and invite a Company Administrator for that company. The standard invitation acceptance flow rechecks the grant and company scope. Development accepts synthetic `.test` recipients only. |
+| GET /api/vendor/onboarding/{subscriberId}/companies/{companyId}/invitations | With the vendor onboarding grant, list the latest 25 vendor-issued Company Administrator invitations for the exact subscriber and company. Returns recipient, expiry, and Pending, Accepted or Expired status. |
 | GET or PUT …/companies/{companyId} | Read scoped details or save authorized company information. |
 | PUT …/companies/{companyId}/branding | Set or clear the company PNG logo, up to 64 KiB. Newly committed documents pin the effective logo. |
 | PUT …/companies/{companyId}/taxpayer | Save taxpayer configuration and preserve prior effective-dated RDO assignments. |

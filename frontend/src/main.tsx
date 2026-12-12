@@ -23,7 +23,7 @@ const RecoverAccount = lazy(() => import('@/pages/identity').then(module => ({ d
 const VerifyEmail = lazy(() => import('@/pages/identity').then(module => ({ default: module.VerifyEmail })))
 const ResetPassword = lazy(() => import('@/pages/identity').then(module => ({ default: module.ResetPassword })))
 const Invitation = lazy(() => import('@/pages/identity').then(module => ({ default: module.Invitation })))
-const VendorWorkspace = lazy(() => import('@/pages/identity').then(module => ({ default: module.VendorWorkspace })))
+const VendorWorkspace = lazy(() => import('@/pages/vendor-workspace').then(module => ({ default: module.VendorWorkspace })))
 const ClientWorkspace = lazy(() => import('@/pages/workspace').then(module => ({ default: module.ClientWorkspace })))
 const BirSignIn = lazy(() => import('@/pages/portals').then(module => ({ default: module.BirSignIn })))
 const BirWorkspace = lazy(() => import('@/pages/regulator').then(module => ({ default: module.BirWorkspace })))
@@ -75,7 +75,7 @@ function App() {
         <Route path="/portal/client/*" element={<ClientWorkspace />} />
         <Route path="/preview/client" element={<PortalLayout role="client" />} />
         <Route path="/portal/vendor" element={<VendorWorkspace />} />
-        {['subscribers', 'companies', 'subscriptions', 'credits', 'bir-access', 'system', 'security', 'platform'].map(section =>
+        {['subscribers', 'companies', 'client-users', 'subscriptions', 'credits', 'bir-access', 'system', 'security', 'platform'].map(section =>
           <Route key={section} path={'/portal/vendor/' + section} element={<VendorWorkspace />} />)}
         <Route path="/portal/vendor/access" element={<VendorWorkspace />} />
         <Route path="/portal/vendor/bir-connector" element={<VendorWorkspace />} />

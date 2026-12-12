@@ -35,4 +35,4 @@ Document numbering setup shows a live example based on the selected prefix, digi
 
 ## Platform and regulator navigation
 
-Use the compact vendor navigation for operational dashboards and directories. Put versioned connector, commercial and access tools in Platform Administration. Companies links to the selected company’s fictional BIR assignments. Use scoped company names in the BIR portal and keep technical evidence in labelled, scrollable details. Preserve the customer’s original branding in document PDFs and delivery.
+Use a vendor workspace sidebar on desktop and a scrollable navigation strip on narrow screens. Lead with Dashboard, Companies, Client User Access, and Subscription Monitoring. Give frequently used API and BIR tools their own entries, with secondary tools grouped within the active workspace. Dashboard totals come from server monitoring. Place company setup and first-administrator invitations next to their company context. Use scoped company names in the BIR portal and keep technical evidence in labelled, scrollable details. Preserve the customer’s original branding in document PDFs and delivery.

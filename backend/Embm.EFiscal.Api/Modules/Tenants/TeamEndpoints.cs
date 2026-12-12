@@ -140,6 +140,24 @@ public static class TeamEndpoints
         return await IssueInvitation(access.Subscriber, actor, input.Email, input.RoleId, companyIds, db, delivery, transaction, ct);
     }
 
+    internal static async Task<IResult> CompanyAdministratorInvitations(Guid subscriberId, Guid companyId, HttpContext http,
+        EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
+    {
+        if (!await CanOnboardCompany(db, http.UserId(), ct) ||
+            !await db.Subscribers.AnyAsync(x => x.Id == subscriberId && x.DevelopmentFixture == env.IsDevelopment(), ct) ||
+            !await db.Companies.AnyAsync(x => x.SubscriberId == subscriberId && x.Id == companyId, ct))
+            return TenantAccess.Missing();
+        var now = DateTimeOffset.UtcNow;
+        var invitations = await (from scope in db.InvitationCompanies.AsNoTracking()
+            join invite in db.Invitations on new { scope.SubscriberId, Id = scope.InvitationId } equals new { invite.SubscriberId, invite.Id }
+            where scope.SubscriberId == subscriberId && scope.CompanyId == companyId && invite.VendorInvitedById != null &&
+                invite.RoleId == Permissions.Administrator
+            orderby invite.ExpiresAt descending, invite.Id
+            select new { invite.Id, invite.Email, invite.ExpiresAt,
+                status = invite.AcceptedAt != null ? "Accepted" : invite.ExpiresAt > now ? "Pending" : "Expired" }).Take(25).ToArrayAsync(ct);
+        return Results.Ok(new { invitations });
+    }
+
     internal static async Task<IResult> InviteCompanyAdministrator(Guid subscriberId, Guid companyId, CompanyAdministratorInvite input,
         HttpContext http, EfiscalDbContext db, IIdentityEmail delivery, IWebHostEnvironment env, CancellationToken ct)
     {

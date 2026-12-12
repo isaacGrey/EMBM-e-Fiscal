@@ -1,19 +1,10 @@
-import { VendorBirAccess, VendorDirectory, VendorOverview } from './vendor-monitoring'
-import { VendorBirConnector } from './vendor-bir-connector'
-import { VendorTaxpayerReview } from './vendor-taxpayer-review'
-import { VendorAccess } from './vendor-access'
-import { VendorOnboarding } from './vendor-onboarding'
-import { VendorBilling } from './vendor-billing'
-import { VendorConnect } from './vendor-connect'
-import { VendorAccreditationWorkspace } from './vendor-accreditation'
-import { VendorRegulatorySchemas } from './vendor-regulatory-schemas'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, LockKeyhole } from 'lucide-react'
-import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Brand } from '@/components/brand'
 import { PasswordInput } from '@/components/password-input'
-import { Badge, Button, Card, ErrorState, Field, Input, LoadingState } from '@/components/ui'
+import { Button, Card, ErrorState, Field, Input, LoadingState } from '@/components/ui'
 import { api, errorMessage, sessionQuery } from '@/lib/account-api'
 
 export function AccountShell({ title, description, children, wide }: { title: string; description: string; children: ReactNode; wide?: boolean }) {
@@ -174,65 +165,5 @@ export function Invitation() {
           <Button type="submit">{action.busy ? 'Creating…' : 'Create account and accept'}</Button>
         </fieldset></form>
       </>}
-  </AccountShell>
-}
-
-export function VendorWorkspace() {
-  const path = useLocation().pathname
-  const section = path.slice('/portal/vendor'.length).split('/')[1] || ''
-  const access = section === 'access'
-  const builder = path.startsWith('/portal/vendor/connectors')
-  const birConnector = path === '/portal/vendor/bir-connector'
-  const taxpayerReview = path === '/portal/vendor/taxpayer-review'
-  const accreditation = path === '/portal/vendor/accreditation'
-  const schemas = path === '/portal/vendor/regulatory-schemas'
-  const user = useQuery(sessionQuery)
-  const queryClient = useQueryClient()
-  const navigate = useNavigate()
-  const action = useAccountAction()
-  return <AccountShell title="Vendor Super Admin Portal" description="Local administrator session" wide={user.data?.kind === 'Vendor'}>
-    {user.isPending ? <LoadingState /> : user.data?.kind !== 'Vendor'
-      ? <Link className="text-link section-link" to="/vendor/sign-in">Sign In</Link>
-      : <div className={builder ? "identity-links connect-builder" : "identity-links"}><Badge>Local development</Badge>
-        <p>Signed in as {user.data.fullName}.</p>
-        {action.error && <ErrorState>{action.error}</ErrorState>}
-        <Button type="button" disabled={action.busy} onClick={() => void action.run(async () => {
-          await api('/auth/logout', 'POST')
-          queryClient.setQueryData(sessionQuery.queryKey, null)
-          navigate('/vendor/sign-in', { replace: true })
-        })}>Sign Out</Button>
-        <nav aria-label="Vendor workspaces" className="vendor-navigation">
-          <NavLink end to="/portal/vendor">Overview</NavLink>
-          <NavLink end to="/portal/vendor/subscribers">Subscribers &amp; Purchasers</NavLink>
-          <NavLink end to="/portal/vendor/companies">Companies</NavLink>
-          <NavLink end to="/portal/vendor/subscriptions">Subscription Monitoring</NavLink>
-          <NavLink end to="/portal/vendor/credits">Credit Usage</NavLink>
-          <NavLink end to="/portal/vendor/bir-access">BIR Access Management</NavLink>
-          <NavLink end to="/portal/vendor/system">System Monitoring</NavLink>
-          <NavLink end to="/portal/vendor/security">Security &amp; Audit</NavLink>
-          <NavLink end to="/portal/vendor/platform">Platform Administration</NavLink>
-        </nav>
-        {(section === 'platform' || access || builder || birConnector || taxpayerReview || accreditation || schemas) &&
-          <nav aria-label="Platform administration tools" className="connect-actions">
-          <Link className="text-link" to="/portal/vendor/access">Access management</Link>
-          <Link className="text-link" to="/portal/vendor/connectors">Universal API Connector Builder</Link>
-          <Link className="text-link" to="/portal/vendor/accreditation">Regulatory Compliance</Link>
-          <Link className="text-link" to="/portal/vendor/bir-connector">BIR API Configuration</Link>
-          <Link className="text-link" to="/portal/vendor/taxpayer-review">Taxpayer Verification</Link>
-          <Link className="text-link" to="/portal/vendor/regulatory-schemas">Regulatory Schema Registry</Link>
-          {builder && <>
-            <Link className="text-link" to="/portal/vendor/connectors/api-sandbox">API sandbox</Link>
-            <Link className="text-link" to="/portal/vendor/connectors/mapping-templates">Mapping templates</Link>
-            <Link className="text-link" to="/portal/vendor/connectors/monitor">Connector monitoring</Link>
-          </>}
-        </nav>}
-        {access ? <VendorAccess /> : builder ? <VendorConnect /> : birConnector ? <VendorBirConnector /> : taxpayerReview ? <VendorTaxpayerReview /> : accreditation ? <VendorAccreditationWorkspace /> : schemas ? <VendorRegulatorySchemas />
-          : section === 'subscriptions' ? <VendorBilling monitoring />
-          : section === 'platform' ? <VendorBilling />
-          : section === 'companies' ? <><VendorOnboarding /><VendorDirectory key={section} type={section} /></>
-          : section === 'subscribers' || section === 'security' ? <VendorDirectory key={section} type={section} />
-          : section === 'bir-access' ? <VendorBirAccess />
-          : <VendorOverview section={section === 'credits' || section === 'system' ? section : 'overview'} />}
-      </div>}
   </AccountShell>
 }

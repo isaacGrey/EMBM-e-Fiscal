@@ -58,6 +58,7 @@ public static partial class TenantEndpoints
         });
         onboarding.MapPost("/lookup", FindOnboardingSubscribers);
         onboarding.MapPost("/{subscriberId:guid}/companies", CreateCompany);
+        onboarding.MapGet("/{subscriberId:guid}/companies/{companyId:guid}/invitations", TeamEndpoints.CompanyAdministratorInvitations);
         onboarding.MapPost("/{subscriberId:guid}/companies/{companyId:guid}/invitations", TeamEndpoints.InviteCompanyAdministrator)
             .RequireRateLimiting("identity");
     }

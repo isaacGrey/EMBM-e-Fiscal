@@ -1,0 +1,59 @@
+.vendor-console { min-height: 100vh; background: var(--color-porcelain); }
+.vendor-console-bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  min-height: 66px; padding: 10px clamp(16px, 3vw, 44px); background: #fff;
+  border-bottom: 1px solid var(--color-line);
+}
+.vendor-console-account { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+.vendor-console-account > span:first-child { font-weight: 600; }
+.vendor-console-body { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: calc(100vh - 66px); }
+.vendor-console-nav { padding: 22px 12px; background: #fff; border-right: 1px solid var(--color-line); }
+.vendor-nav-group + .vendor-nav-group { margin-top: 22px; }
+.vendor-nav-group > p {
+  margin: 0 12px 6px; font-size: 11px; font-weight: 700; letter-spacing: .075em;
+  text-transform: uppercase; color: var(--color-secondary);
+}
+.vendor-nav-group a { display: flex; gap: 9px; align-items: center; border-radius: 8px; padding: 9px 11px; font-size: 13px; font-weight: 600; }
+.vendor-nav-group a svg { flex-shrink: 0; color: var(--color-secondary); }
+.vendor-nav-group a:hover, .vendor-nav-group a[aria-current="page"], .vendor-nav-group a.vendor-nav-selected { background: var(--action-surface); color: var(--action); }
+.vendor-nav-group a[aria-current="page"] svg { color: var(--action); }
+.vendor-console-content { padding: clamp(17px, 3vw, 38px); width: min(100%, 1450px); }
+.vendor-page-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 20px; }
+.vendor-page-heading h1 { font-size: clamp(25px, 3.1vw, 38px); letter-spacing: -.035em; line-height: 1.1; }
+.vendor-page-body { display: grid; gap: 18px; min-width: 0; }
+.vendor-page-body > * { min-width: 0; }
+.vendor-page-body .workspace-card { box-shadow: 0 2px 5px #14243b06; }
+.vendor-subnav { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 16px; padding: 5px; background: white; border: 1px solid var(--color-line); border-radius: 8px; }
+.vendor-subnav a { padding: 7px 9px; border-radius: 5px; font-size: 13px; font-weight: 600; }
+.vendor-subnav a:hover, .vendor-subnav a[aria-current="page"] { color: var(--action); background: var(--action-surface); }
+.vendor-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 12px; }
+.vendor-metric { display: grid; gap: 6px; padding: 16px; border-top: 3px solid var(--action); }
+.vendor-metric dt { color: var(--color-secondary); font-size: 13px; font-weight: 600; }
+.vendor-metric dd { color: var(--color-navy); font-weight: 750; font-size: clamp(23px, 3vw, 32px); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.vendor-dashboard-panels { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; }
+.vendor-dashboard-panels > .workspace-card { align-content: start; }
+.vendor-operations-list { list-style: none; padding: 0; margin: 10px 0 0; }
+.vendor-operations-list li + li { border-top: 1px solid var(--color-line); }
+.vendor-operations-list a { display: flex; align-items: center; gap: 10px; padding: 12px 0; font-size: 14px; font-weight: 650; color: var(--action); }
+.vendor-operations-list a svg:last-child { margin-left: auto; }
+.vendor-register-toolbar { margin: 12px 0 16px; }
+.vendor-register-toolbar .field { flex: 1 1 210px; max-width: 360px; }
+.vendor-invitation-table td:first-child { overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  .vendor-console-body { grid-template-columns: minmax(0, 1fr); }
+  .vendor-console-nav { display: flex; gap: 10px; padding: 8px 12px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--color-line); }
+  .vendor-nav-group { display: flex; gap: 3px; flex-shrink: 0; }
+  .vendor-nav-group + .vendor-nav-group { margin: 0; padding-left: 8px; border-left: 1px solid var(--color-line); }
+  .vendor-nav-group > p, .vendor-console-account > span:first-child { display: none; }
+  .vendor-nav-group a { white-space: nowrap; }
+  .vendor-dashboard-panels { grid-template-columns: minmax(0, 1fr); }
+  .vendor-invitation-table { table-layout: fixed; font-size: 12px; }
+  .vendor-invitation-table th:first-child { width: 42%; }
+  .vendor-invitation-table th:nth-child(2) { width: 24%; }
+  .vendor-invitation-table th, .vendor-invitation-table td { padding: 7px 4px; }
+}
+@media (max-width: 420px) {
+  .vendor-console-account .badge { display: none; }
+  .vendor-console-account .button { padding-inline: 8px; }
+}

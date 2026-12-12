@@ -208,14 +208,22 @@ public static partial class IdentityEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> Me(HttpContext http, EfiscalDbContext db, CancellationToken ct)
+    private static async Task<IResult> Me(HttpContext http, EfiscalDbContext db, IWebHostEnvironment environment,
+        IConfiguration configuration, CancellationToken ct)
     {
         var id = http.UserId();
         var user = await db.Users.Include(x => x.Identity).SingleAsync(x => x.Id == id, ct);
         var intent = await db.Registrations.FindAsync([id], ct);
         var hasMembership = await db.SubscriberMemberships.AnyAsync(x => x.UserId == id, ct);
+        var vendor = user.Kind == IdentityKind.Vendor ? new
+        {
+            development = environment.IsDevelopment(),
+            regulatorAccessEnabled = RegulatorAccess.Enabled(environment, configuration),
+            permissions = await db.VendorConnectorGrants.AsNoTracking().Where(x => x.UserId == id)
+                .Select(x => x.Permission).ToArrayAsync(ct)
+        } : null;
         return Results.Ok(new { user.Id, user.FullName, user.Mobile, user.Identity.Email, kind = user.Kind.ToString(),
-            status = user.Status.ToString(), pending = intent is not null && !hasMembership
+            status = user.Status.ToString(), vendor, pending = intent is not null && !hasMembership
                 ? new { intent.PlanId, intent.Billing, intent.Classification, status = "PendingPayment" } : null });
     }
 

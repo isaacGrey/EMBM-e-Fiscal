@@ -279,13 +279,26 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         var company = await CreateCompany(owner, tenant, "SETUP");
         var sibling = await CreateCompany(owner, tenant, "OTHER");
         var path = $"/api/vendor/onboarding/{tenant}/companies/{company}/invitations";
+        var siblingInvitations = $"/api/vendor/onboarding/{tenant}/companies/{sibling}/invitations";
         var email = Email("setup-admin");
+        var vendorPermissions = (await Json(vendor, "/api/auth/me")).GetProperty("vendor").GetProperty("permissions").EnumerateArray();
+        Assert.Contains(vendorPermissions, permission => permission.GetString() == TenantEndpoints.OnboardClients);
+        Assert.Equal(JsonValueKind.Null, (await Json(owner, "/api/auth/me")).GetProperty("vendor").ValueKind);
+        await Expect(owner.GetAsync(path), HttpStatusCode.Forbidden);
+        await Expect(ungranted.GetAsync(path), HttpStatusCode.Forbidden);
         await Expect(Mutate(owner, path, new { email }), HttpStatusCode.Forbidden);
         await Expect(Mutate(ungranted, path, new { email }), HttpStatusCode.Forbidden);
         await Expect(Mutate(vendor, path, new { email }), HttpStatusCode.Accepted);
+        var invitation = Assert.Single((await Json(vendor, path)).GetProperty("invitations").EnumerateArray());
+        Assert.Equal("Pending", invitation.GetProperty("status").GetString());
+        Assert.Equal(email, invitation.GetProperty("email").GetString());
+        Assert.False(invitation.TryGetProperty("digest", out _));
+        Assert.Empty((await Json(vendor, siblingInvitations)).GetProperty("invitations").EnumerateArray());
         var registration = new InvitationRegistration(Mail(email, "Your eFiscal invitation"), "Company Administrator", "09000000000",
             _password, _password, true, true);
         await Expect(Mutate(invited, "/api/invitations/register", registration), HttpStatusCode.NoContent);
+        var accepted = Assert.Single((await Json(vendor, path)).GetProperty("invitations").EnumerateArray());
+        Assert.Equal("Accepted", accepted.GetProperty("status").GetString());
         await Login(invited, email, _password);
         var companyPath = $"/api/workspace/{tenant}/companies/{company}";
         var siblingPath = $"/api/workspace/{tenant}/companies/{sibling}";

@@ -96,6 +96,12 @@ async function createCompany(client: Page, code: string, name: string, screensho
     await page.getByLabel('Administrator email').fill(vendorEmail!)
     await page.getByLabel('Password', { exact: true }).fill(vendorPassword!)
     await page.getByRole('button', { name: 'Sign In', exact: true }).click()
+    if (screenshot) {
+      await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
+      await expect(page.getByRole('link', { name: 'Monitor subscriptions and payments', exact: true })).toBeVisible()
+      await expect(page.getByRole('link', { name: 'API Integrations', exact: true })).toBeVisible()
+      await capture(page, screenshot + '-dashboard')
+    }
     await page.getByRole('navigation', { name: 'Vendor workspaces' }).getByRole('link', { name: 'Companies', exact: true }).click()
     await page.getByLabel('Account owner email').fill(email)
     await page.getByRole('button', { name: 'Find subscriber' }).click()
@@ -126,6 +132,16 @@ async function createCompany(client: Page, code: string, name: string, screensho
       await page.getByLabel('Client administrator email').fill(administratorEmail)
       await page.getByRole('button', { name: 'Send setup invitation' }).click()
       await expect(page.getByRole('status').filter({ hasText: 'Setup invitation created.' })).toBeVisible()
+      if (screenshot) {
+        await page.getByRole('link', { name: 'Client User Access', exact: true }).click()
+        await page.getByLabel('Account owner email').fill(email)
+        await page.getByRole('button', { name: 'Find subscriber' }).click()
+        await expect(page.getByLabel('Subscriber', { exact: true }).locator('option')).toHaveCount(2)
+        await page.getByLabel('Subscriber', { exact: true }).selectOption({ index: 1 })
+        const row = page.getByRole('table', { name: 'Company administrator invitations' }).getByRole('row').filter({ hasText: administratorEmail })
+        await expect(row).toContainText('Pending')
+        await capture(page, screenshot + '-invitations')
+      }
     }
   } finally { await context.close() }
   await client.reload()
