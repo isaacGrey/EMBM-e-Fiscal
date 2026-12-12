@@ -50,10 +50,14 @@ internal sealed class CheckoutService(EfiscalDbContext db, CreditEngine credits,
     public const string Initial = "InitialSubscription";
     public const string Renewal = "SubscriptionRenewal";
     public const string TopUp = "CreditTopUp";
+    private const string DemoOperation = "efiscal-free-demo";
+    private const string SandboxOperation = "efiscal-paymongo-test";
+    internal const string DemoProvider = "DevelopmentDemo";
 
     public async Task<CheckoutOrder> Create(Guid userId, Guid? subscriberId, StartCheckout input, DateTimeOffset now, CancellationToken ct)
     {
-        if (!ApiSupport.Text(input.OperationKey, 128) || input.OperationKey != input.OperationKey.Trim())
+        if (!ApiSupport.Text(input.OperationKey, 128) || input.OperationKey != input.OperationKey.Trim() ||
+            input.OperationKey == DemoOperation || input.OperationKey.StartsWith(SandboxOperation, StringComparison.Ordinal))
             throw new CommercialConflict("A valid checkout operation key is required.");
         if (subscriberId is null ? input.Purpose != Initial : input.Purpose is not (Renewal or TopUp))
             throw new CommercialConflict("Invalid checkout purpose.");
@@ -122,10 +126,91 @@ internal sealed class CheckoutService(EfiscalDbContext db, CreditEngine credits,
         return order;
     }
 
-    public static bool Eligible(PackageVersion package, string plan) => package.EligiblePlans.Length == 0 || package.EligiblePlans.Contains(plan);
+    public async Task<Guid> ActivateDemo(Guid userId, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockUser(userId, ct);
+        var prior = await db.CheckoutOrders.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId && x.IdempotencyKey == DemoOperation, ct);
+        if (prior?.SubscriberId is Guid active) return active;
+        var order = await CreateTestOrder(userId, BillingCatalog.Demo, DemoOperation, DemoProvider, now, ct);
+        order.Payment.ProviderPaymentId = "demo-" + order.Id.ToString("N");
+        order.Payment.Status = PaymentStatus.Paid;
+        order.Payment.ConfirmedAt = now;
+        db.CheckoutOrders.Add(order);
+        await Fulfill(order, now, ct);
+        db.Audit("Billing.FreeDemoActivated", userId, order.SubscriberId, order.Id);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return order.SubscriberId!.Value;
+    }
+
+    public async Task<Guid> StartSandbox(Guid userId, PayMongoSandbox gateway, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockUser(userId, ct);
+        var prior = await db.CheckoutOrders.AsNoTracking().Where(x => x.UserId == userId && x.Payment.Provider == PayMongoSandbox.Provider &&
+            x.Payment.Status != PaymentStatus.Expired).OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct);
+        if (prior is not null) return prior.Id;
+        var order = await CreateTestOrder(userId, BillingCatalog.PaymentTest, $"{SandboxOperation}/{Guid.NewGuid():N}",
+            PayMongoSandbox.Provider, now, ct);
+        var remote = await gateway.Create(order.Id, ct);
+        if (remote.Status != "active" || remote.CheckoutUrl is null || remote.PaymentId is not null) throw new SandboxUnavailable();
+        order.Payment.ProviderPaymentId = remote.Id;
+        db.CheckoutOrders.Add(order);
+        db.Audit("Billing.SandboxCheckoutCreated", userId, target: order.Id);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return order.Id;
+    }
+
+    public async Task<(CheckoutOrder Order, string? Url)> RefreshSandbox(Guid orderId, Guid userId, PayMongoSandbox gateway,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockUser(userId, ct);
+        var order = await db.CheckoutOrders.Include(x => x.Payment).SingleAsync(x => x.Id == orderId && x.UserId == userId &&
+            x.Payment.Provider == PayMongoSandbox.Provider, ct);
+        if (order.Payment.Status != PaymentStatus.Pending) return (order, null);
+        var remote = await gateway.Read(order.Payment.ProviderPaymentId, order.Id, ct);
+        if (remote.PaymentId is { } paid)
+        {
+            await Fulfill(order, now, ct);
+            order.Payment.Status = PaymentStatus.Paid;
+            order.Payment.ConfirmedAt = now;
+            order.Payment.ProviderTransactionReference = paid;
+            db.PaymentEvents.Add(new PaymentEvent { PaymentId = order.Payment.Id, Provider = PayMongoSandbox.Provider,
+                EventKey = paid, EventType = "sandbox-payment-confirmed", PayloadDigest = remote.Digest, At = now });
+            db.Audit("Billing.SandboxPaymentConfirmed", userId, order.SubscriberId, order.Id);
+        }
+        else if (remote.Status == "expired") order.Payment.Status = PaymentStatus.Expired;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return (order, order.Payment.Status == PaymentStatus.Pending && remote.Status == "active" ? remote.CheckoutUrl : null);
+    }
+
+    private async Task<CheckoutOrder> CreateTestOrder(Guid userId, string code, string operation, string provider, DateTimeOffset now, CancellationToken ct)
+    {
+        if (await db.SubscriberMemberships.AnyAsync(x => x.UserId == userId, ct))
+            throw new CommercialConflict("This account already belongs to a subscriber.");
+        if (!await db.Users.AnyAsync(x => x.Id == userId && x.Kind == IdentityKind.Customer && x.Status == IdentityStatus.Verified &&
+            x.Identity.NormalizedEmail.EndsWith(".TEST"), ct))
+            throw new CommercialConflict("Verify a synthetic test account before continuing.");
+        var registration = await db.Registrations.FindAsync([userId], ct);
+        if (registration?.PlanId != code || registration.Billing != "annual")
+            throw new CommercialConflict("Select this annual offer during website registration.");
+        var plan = await BillingCatalog.TestPlans(db).SingleAsync(x => x.Code == code, ct);
+        var order = new CheckoutOrder { UserId = userId, Purpose = Initial, PlanVersionId = plan.Id,
+            BillingFrequency = "annual", Amount = plan.AnnualPrice, IdempotencyKey = operation, CreatedAt = now, ExpiresAt = now.AddHours(4) };
+        order.Payment = new Payment { OrderId = order.Id, Provider = provider, CreatedAt = now, Status = PaymentStatus.Pending };
+        return order;
+    }
+
+    public static bool Eligible(PackageVersion package, string plan) =>
+        !BillingCatalog.IsTestPlan(plan) && (package.EligiblePlans.Length == 0 || package.EligiblePlans.Contains(plan));
 
     public static PaymentStatus DisplayStatus(CheckoutOrder order, DateTimeOffset now) =>
-        order.ExpiresAt <= now && order.Payment.Status is PaymentStatus.Created or PaymentStatus.Pending or PaymentStatus.Processing
+        order.Payment.Provider != PayMongoSandbox.Provider && order.ExpiresAt <= now &&
+        order.Payment.Status is PaymentStatus.Created or PaymentStatus.Pending or PaymentStatus.Processing
             ? PaymentStatus.Expired : order.Payment.Status;
 
     public async Task<CheckoutOrder> Accept(SignedEvent notification, DateTimeOffset now, CancellationToken ct)
@@ -200,7 +285,7 @@ internal sealed class CheckoutService(EfiscalDbContext db, CreditEngine credits,
             if (user.Status != IdentityStatus.Verified) throw new CommercialConflict("The account is unavailable.");
             var registration = await db.Registrations.SingleAsync(x => x.UserId == user.Id, ct);
             var subscriber = new Subscriber { Name = registration.BusinessName ?? user.FullName, Status = CommercialStatus.Active,
-                CreatedAt = now, DevelopmentFixture = gateway.Name == "DevelopmentMock" };
+                CreatedAt = now, DevelopmentFixture = order.Payment.Provider is "DevelopmentMock" or DemoProvider or PayMongoSandbox.Provider };
             SetPlan(subscriber, plan, order.BillingFrequency);
             order.SubscriberId = subscriber.Id;
             db.Subscribers.Add(subscriber);

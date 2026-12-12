@@ -6,7 +6,7 @@ import { CreditEstimator } from '@/components/credit-estimator'
 import { PageIntro, SectionIntro } from '@/components/public-content'
 import { Badge, Button, Card, ErrorState, LoadingState, Money, Table } from '@/components/ui'
 import { integrations } from '@/lib/marketing-content'
-import { billingPeriods, catalogQuery, documentTypes, formatCount, isBilling, registrationUrl, type Billing, type CreditPackage, type Plan } from '@/lib/subscriptions'
+import { billingPeriods, catalogQuery, demoPlan, documentTypes, formatCount, isBilling, registrationUrl, type Billing, type CreditPackage, type Plan } from '@/lib/subscriptions'
 import type { ReactNode } from 'react'
 
 function BillingSelector({ billing, select }: { billing: Billing; select: (billing: Billing) => void }) {
@@ -89,6 +89,16 @@ export function Pricing() {
     <PageIntro label="SUBSCRIPTIONS & SAVE & SEND CREDITS" title="Plans for your invoicing volume">
       Compare Save &amp; Send Credits, company files, and team access. Tier names, prices, and planned entitlements are illustrative.
     </PageIntro>
+    {!!catalog.data?.testOffers?.length && <section className="section section-tint"><div className="container">
+      <SectionIntro label="DEVELOPMENT" title="Try eFiscal" text="Each testing offer includes one year and 5,000 Save & Send Credits." />
+      <div className="subscription-grid">{catalog.data.testOffers.map(plan => <Card className="subscription-card" key={plan.id}>
+        <h2>{plan.name}</h2><p>{plan.description}</p>
+        <div className="subscription-price"><strong><Money amount={plan.billing.annual.price} /></strong><span> / year</span></div>
+        <p>{plan.id === demoPlan ? 'Activate after email verification.' : catalog.data.payMongoSandboxAvailable
+          ? 'PayMongo sandbox accepts test GCash and card payments.' : 'PayMongo sandbox setup is required to open checkout.'}</p>
+        <Button asChild><Link to={registrationUrl(plan, 'annual')}>{plan.id === demoPlan ? 'Start Free Demo' : 'Try ₱1 Checkout'}</Link></Button>
+      </Card>)}</div>
+    </div></section>}
     <section className="section plan-section"><div className="container">
       <div className="pricing-toolbar"><Badge tone="warning">Illustrative pricing</Badge>
         <BillingSelector billing={billing} select={value => setParams({ billing: value }, { replace: true, preventScrollReset: true })} />

@@ -6,6 +6,7 @@ using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.Identity;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -15,6 +16,107 @@ namespace Embm.EFiscal.Api.Tests;
 
 public sealed partial class IdentityTenantTests
 {
+    [PostgresFact]
+    public async Task AnnualDemoAndPesoCheckoutUseSeparateAuditedActivationPaths()
+    {
+        using var defaultBrowser = Browser();
+        Assert.Empty((await Json(defaultBrowser, "/api/billing/catalog")).GetProperty("testOffers").EnumerateArray());
+        await Expect(Mutate(defaultBrowser, "/api/auth/register", Registration(Email("disabled-demo")) with { PlanId = BillingCatalog.Demo }),
+            HttpStatusCode.BadRequest);
+        var provider = new SandboxCheckoutHandler();
+        using var enabled = _app.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?> {
+                ["Billing:EnableTestOffers"] = "true", ["Billing:PayMongo:TestSecretKey"] = "sk_test_" + Guid.NewGuid().ToString("N")
+            })).ConfigureServices(services => services.AddHttpClient<PayMongoSandbox>().ConfigurePrimaryHttpMessageHandler(() => provider)));
+        using var demo = enabled.CreateClient();
+        using var buyer = enabled.CreateClient();
+        var available = await Json(demo, "/api/billing/catalog");
+        Assert.True(available.GetProperty("payMongoSandboxAvailable").GetBoolean());
+        Assert.Equal(2, available.GetProperty("testOffers").GetArrayLength());
+        async Task RegisterOffer(HttpClient browser, string code)
+        {
+            var email = Email(code);
+            var data = Registration(email) with { PlanId = code };
+            await Expect(Mutate(browser, "/api/auth/register", data with { Billing = "monthly" }), HttpStatusCode.BadRequest);
+            await Expect(Mutate(browser, "/api/auth/register", data), HttpStatusCode.Accepted);
+            await Expect(Mutate(browser, "/api/auth/verify-email", new { token = Mail(email, "Verify your email") }), HttpStatusCode.NoContent);
+            await Login(browser, email, _password);
+        }
+        await RegisterOffer(demo, BillingCatalog.Demo);
+        var activated = await RequestJson(demo, "/api/billing/demo/activate", new { });
+        var demoSubscriber = activated.GetProperty("subscriberId").GetGuid();
+        Assert.Equal(demoSubscriber, (await RequestJson(demo, "/api/billing/demo/activate", new { })).GetProperty("subscriberId").GetGuid());
+
+        await RegisterOffer(buyer, BillingCatalog.PaymentTest);
+        await Expect(Mutate(buyer, "/api/billing/checkout", Order(CheckoutService.Initial)), HttpStatusCode.Conflict);
+        await Expect(Mutate(buyer, "/api/billing/demo/activate"), HttpStatusCode.Conflict);
+        var start = "/api/billing/paymongo-sandbox/checkout";
+        var id = (await RequestJson(buyer, start, new { })).GetProperty("id").GetGuid();
+        Assert.Equal(id, (await RequestJson(buyer, start, new { })).GetProperty("id").GetGuid());
+        Assert.Equal(1, provider.Created);
+        var path = $"/api/billing/checkout/{id}";
+        Assert.Equal(1m, (await Json(buyer, path)).GetProperty("amount").GetDecimal());
+        await Expect(Mutate(demo, path + "/paymongo-sandbox"), HttpStatusCode.NotFound);
+        await Expect(Mutate(buyer, path + "/simulate/paid"), HttpStatusCode.NotFound);
+        var check = path + "/paymongo-sandbox";
+        var pending = await RequestJson(buyer, check, new { });
+        Assert.Equal("Pending", pending.GetProperty("order").GetProperty("status").GetString());
+        Assert.StartsWith("https://checkout.paymongo.com/", pending.GetProperty("checkoutUrl").GetString());
+        provider.Amount = 101;
+        await Expect(Mutate(buyer, check), HttpStatusCode.ServiceUnavailable);
+        Assert.Empty((await Json(buyer, "/api/workspace")).GetProperty("subscribers").EnumerateArray());
+        provider.Amount = 100;
+        var paid = (await RequestJson(buyer, check, new { })).GetProperty("order");
+        Assert.Equal("Paid", paid.GetProperty("status").GetString());
+        var paidSubscriber = paid.GetProperty("subscriberId").GetGuid();
+        Assert.Equal(paidSubscriber, (await RequestJson(buyer, check, new { })).GetProperty("order").GetProperty("subscriberId").GetGuid());
+        foreach (var (browser, subscriber) in new[] { (demo, demoSubscriber), (buyer, paidSubscriber) })
+        {
+            var summary = await Json(browser, $"/api/billing/subscribers/{subscriber}/summary");
+            Assert.Equal(5000, summary.GetProperty("wallet").GetProperty("available").GetInt32());
+            var end = summary.GetProperty("periodEnd").GetDateTimeOffset();
+            Assert.Equal(summary.GetProperty("periodStart").GetDateTimeOffset().AddMonths(12), end);
+            Assert.Equal(end, Assert.Single(summary.GetProperty("wallet").GetProperty("lots").EnumerateArray()).GetProperty("expiresAt").GetDateTimeOffset());
+            Assert.False(summary.GetProperty("renewalAvailable").GetBoolean());
+        }
+    }
+
+    private sealed class SandboxCheckoutHandler : HttpMessageHandler
+    {
+        public int Created { get; private set; }
+        public int Amount { get; set; }
+        private string _reference = "";
+        private readonly string _checkout = "cs_" + Guid.NewGuid().ToString("N");
+        private readonly string _payment = "pay_" + Guid.NewGuid().ToString("N");
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal("api.paymongo.com", request.RequestUri!.Host);
+            if (request.Method == HttpMethod.Post)
+            {
+                Created++;
+                var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+                var attributes = body.GetProperty("data").GetProperty("attributes");
+                _reference = attributes.GetProperty("reference_number").GetString()!;
+                Assert.Equal(100, Assert.Single(attributes.GetProperty("line_items").EnumerateArray()).GetProperty("amount").GetInt32());
+                Assert.Equal(["gcash", "card"], attributes.GetProperty("payment_method_types").EnumerateArray().Select(x => x.GetString()));
+            }
+            else Assert.EndsWith("/" + _checkout, request.RequestUri.AbsolutePath);
+            var confirmation = Amount == 0 ? Array.Empty<object>() : new object[]
+            {
+                new { id = _payment, attributes = new { status = "paid", amount = Amount, currency = "PHP", source = new { type = "gcash" } } }
+            };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new
+            {
+                data = new { id = _checkout, attributes = new
+                {
+                    livemode = false, reference_number = _reference, status = "active", payments = confirmation,
+                    checkout_url = "https://checkout.paymongo.com/" + _checkout
+                } }
+            }) };
+        }
+    }
+
     [PostgresFact]
     public async Task BillingOnlyProvisionsOnceAfterVerifiedSuccessAndKeepsTaxAuthorizationSeparate()
     {

@@ -32,7 +32,7 @@ const registrationSchema = z.object({
 
 type RegistrationValues = z.infer<typeof registrationSchema>
 
-function RegistrationForm({ planId, billing }: { planId: string; billing: Billing }) {
+function RegistrationForm({ planId, billing, testOffer }: { planId: string; billing: Billing; testOffer: boolean }) {
   const [complete, setComplete] = useState(false)
   const [failure, setFailure] = useState('')
   const { register, control, handleSubmit, reset, setError, formState: { errors, isSubmitting } } = useForm<RegistrationValues>({
@@ -61,7 +61,7 @@ function RegistrationForm({ planId, billing }: { planId: string; billing: Billin
 
   if (complete) return <Card className="registration-card registration-success">
     <div role="status"><CircleCheck size={30} /><h2>Check your email</h2>
-      <p>If eligible, you’ll receive a verification link. Verify your email, then sign in to view your selected subscription and payment status.</p>
+      <p>If eligible, you’ll receive a verification link. Verify your email, then sign in to {testOffer ? 'continue with your test subscription' : 'view your selected subscription and payment status'}.</p>
       {import.meta.env.DEV && <p>Local development uses a simulated mailbox. Use test details.</p>}</div>
     <div className="identity-links"><Link className="text-link" to="/resend-verification">Resend verification</Link>
       <Link className="text-link" to="/sign-in">Sign In</Link></div>
@@ -69,7 +69,8 @@ function RegistrationForm({ planId, billing }: { planId: string; billing: Billin
 
   return <Card className="registration-card">
     <h2>Subscriber details</h2>
-    <p>Verify your email to continue. After verified payment and provisioning, the purchasing subscriber becomes the Account Owner.</p>
+    <p>{testOffer ? 'Use a synthetic email address ending in .test. Verify your email to continue.' :
+      'Verify your email to continue. After verified payment and provisioning, the purchasing subscriber becomes the Account Owner.'}</p>
     {import.meta.env.DEV && <p>Local development uses test accounts and a simulated mailbox.</p>}
     <form noValidate onSubmit={handleSubmit(async values => {
       setFailure('')
@@ -131,11 +132,12 @@ export function GetStarted() {
   const [params] = useSearchParams()
   const planId = params.get('plan')
   const requested = params.get('billing')
-  const billing: Billing = isBilling(requested) ? requested : 'monthly'
+  const testOffer = planId === 'free-demo' || planId === 'peso-payment-test'
+  const billing: Billing = isBilling(requested) ? requested : testOffer ? 'annual' : 'monthly'
   const catalog = useQuery(catalogQuery)
-  const selected = catalog.data?.plans.find(plan => plan.id === planId)
+  const selected = (testOffer ? catalog.data?.testOffers : catalog.data?.plans)?.find(plan => plan.id === planId)
   const offer = selected?.billing[billing]
-  const invalid = (planId !== null && !selected) || (requested !== null && !isBilling(requested))
+  const invalid = (planId !== null && !selected) || (requested !== null && !isBilling(requested)) || testOffer && billing !== 'annual'
   return <main id="main-content">
     <PageIntro label="SUBSCRIPTION REGISTRATION" title="Get started with EMBM EFiscal">
       Choose a subscription and verify your email to continue.
@@ -145,7 +147,7 @@ export function GetStarted() {
       {planId && catalog.isPending ? <LoadingState label="Loading your subscription…" /> : planId && catalog.isError
         ? <ErrorState>{errorMessage(catalog.error)}</ErrorState> : selected && offer && !invalid ? <div className="registration-layout">
         <Card className="registration-summary">
-          <Badge tone="warning">Illustrative plan</Badge><h2>{selected.name}</h2>
+          <Badge tone="warning">{testOffer ? 'Development offer' : 'Illustrative plan'}</Badge><h2>{selected.name}</h2>
           <div className="subscription-price"><strong><Money amount={offer.price} /></strong><span> / {billingPeriods[billing].unit}</span></div>
           <dl className="subscription-limits">
             <div><dt>Billing frequency</dt><dd>{billingPeriods[billing].label}</dd></div>
@@ -155,14 +157,19 @@ export function GetStarted() {
           </dl>
           <p>Included Credits are for successful Save &amp; Send commitments. Sales Order saving uses zero credits.</p>
           <p>Company TIN, RDO, taxpayer information, files, and branches are collected during company onboarding.</p>
-          <p>Checkout follows email verification. The server activates the subscription after confirming payment.</p>
+          <p>{testOffer ? planId === 'free-demo' ? 'Sign in after email verification to activate your demo.' :
+            'Sign in after email verification to open the PayMongo sandbox checkout.' :
+            'Checkout follows email verification. The server activates the subscription after confirming payment.'}</p>
         </Card>
-        <RegistrationForm key={selected.id + billing} planId={selected.id} billing={billing} />
+        <RegistrationForm key={selected.id + billing} planId={selected.id} billing={billing} testOffer={testOffer} />
       </div> : <Card className="registration-card choose-plan">
         <h2>Choose a subscription</h2>
         {invalid && <ErrorState>This plan or billing option is unavailable. Choose an option from Pricing.</ErrorState>}
         <p>Compare monthly and annual plans, or explore the sample e-Invoicing workspace.</p>
         <div className="access-actions">
+          {catalog.data?.testOffers?.map(plan => <Button key={plan.id} asChild><Link to={'/get-started?plan=' + plan.id + '&billing=annual'}>
+            {plan.name}
+          </Link></Button>)}
           <Button asChild><Link to={pricingUrl(billing)}>Browse pricing <ArrowRight size={16} /></Link></Button>
           <Button variant="light" asChild><Link to="/preview/client">Explore sample workspace</Link></Button>
         </div>

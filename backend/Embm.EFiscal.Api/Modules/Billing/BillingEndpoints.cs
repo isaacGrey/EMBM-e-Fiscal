@@ -28,17 +28,57 @@ internal static class BillingEndpoints
             workspace.MapPost("/checkout", StartWorkspace);
             client.MapGet("/checkout/{id:guid}", GetCheckout);
             client.MapPost("/checkout/{id:guid}/simulate/{outcome}", Simulate);
+            if (BillingCatalog.TestOffersEnabled(app.Environment, app.Configuration))
+            {
+                client.MapPost("/demo/activate", ActivateDemo).RequireRateLimiting("identity");
+                client.MapPost("/paymongo-sandbox/checkout", StartSandbox).RequireRateLimiting("identity");
+                client.MapPost("/checkout/{id:guid}/paymongo-sandbox", CheckSandbox).RequireRateLimiting("identity");
+            }
             app.MapVendorBilling();
         }
     }
 
-    private static async Task<IResult> Catalog(EfiscalDbContext db, IWebHostEnvironment environment, CancellationToken ct)
+    private static async Task<IResult> Catalog(EfiscalDbContext db, IWebHostEnvironment environment, IConfiguration configuration,
+        IServiceProvider services, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
         var plans = await BillingCatalog.PublishedPlans(db, now).OrderBy(x => x.MonthlyPrice).ToArrayAsync(ct);
         var packages = await BillingCatalog.PublishedPackages(db, now).OrderBy(x => x.Credits).ToArrayAsync(ct);
-        return Results.Ok(new { plans = plans.Select(BillingCatalog.PublicPlan), packages = packages.Select(PublicPackage), checkoutAvailable = environment.IsDevelopment() });
+        var enabled = BillingCatalog.TestOffersEnabled(environment, configuration);
+        var testOffers = enabled ? await BillingCatalog.TestPlans(db).OrderBy(x => x.AnnualPrice).ToArrayAsync(ct) : [];
+        return Results.Ok(new { plans = plans.Select(BillingCatalog.PublicPlan), packages = packages.Select(PublicPackage),
+            checkoutAvailable = environment.IsDevelopment(), testOffers = testOffers.Select(BillingCatalog.PublicPlan),
+            payMongoSandboxAvailable = enabled && services.GetRequiredService<PayMongoSandbox>().Available });
     }
+
+    private static async Task<IResult> ActivateDemo(HttpContext http, CheckoutService service, CancellationToken ct)
+    {
+        try { return Results.Ok(new { subscriberId = await service.ActivateDemo(http.UserId(), DateTimeOffset.UtcNow, ct) }); }
+        catch (CommercialConflict error) { return ApiSupport.Problem(409, error.Message); }
+    }
+
+    private static async Task<IResult> StartSandbox(HttpContext http, CheckoutService service, PayMongoSandbox gateway, CancellationToken ct)
+    {
+        try { return Results.Ok(new { id = await service.StartSandbox(http.UserId(), gateway, DateTimeOffset.UtcNow, ct) }); }
+        catch (SandboxUnavailable) { return SandboxError(); }
+        catch (CommercialConflict error) { return ApiSupport.Problem(409, error.Message); }
+    }
+
+    private static async Task<IResult> CheckSandbox(Guid id, HttpContext http, EfiscalDbContext db, CheckoutService service,
+        PayMongoSandbox gateway, CancellationToken ct)
+    {
+        var order = await OwnedCheckout(id, db, http, ct);
+        if (order?.Payment.Provider != PayMongoSandbox.Provider) return TenantAccess.Missing();
+        try
+        {
+            var (current, url) = await service.RefreshSandbox(id, http.UserId(), gateway, DateTimeOffset.UtcNow, ct);
+            return Results.Ok(new { order = await CheckoutDto(db, current, ct), checkoutUrl = url });
+        }
+        catch (SandboxUnavailable) { return SandboxError(); }
+        catch (CommercialConflict error) { return ApiSupport.Problem(409, error.Message); }
+    }
+
+    private static IResult SandboxError() => ApiSupport.Problem(503, "PayMongo sandbox checkout is unavailable. Check the local test configuration and try again.");
 
     private static object PublicPackage(PackageVersion x) => new { id = x.Code, versionId = x.Id, x.Name, x.Credits, x.Price,
         x.Currency, x.ValidityDays, x.EligiblePlans, x.Version };
@@ -78,7 +118,7 @@ internal static class BillingEndpoints
         DevelopmentPaymentGateway gateway, CheckoutService service, CancellationToken ct)
     {
         var order = await OwnedCheckout(id, db, http, ct);
-        if (order is null) return TenantAccess.Missing();
+        if (order?.Payment.Provider != gateway.Name) return TenantAccess.Missing();
         if (outcome is not ("paid" or "failed" or "cancelled" or "processing" or "duplicate" or "refund"))
             return ApiSupport.Invalid("outcome", "Choose a supported simulated payment outcome.");
         var duplicate = outcome == "duplicate";
@@ -129,8 +169,8 @@ internal static class BillingEndpoints
         var renewal = await db.CheckoutOrders.Where(x => x.SubscriberId == subscriber && x.Purpose == CheckoutService.Renewal
                 && x.CreatedAt >= subscription.PeriodEnd).OrderByDescending(x => x.CreatedAt).Select(x => (PaymentStatus?)x.Payment.Status).FirstOrDefaultAsync(ct);
         var method = await db.BillingPaymentMethods.AnyAsync(x => x.SubscriberId == subscriber && x.Id == subscription.PaymentMethodId && x.Active, ct);
-        var packages = await BillingCatalog.PublishedPackages(db, now).Where(x => x.EligiblePlans.Length == 0 || x.EligiblePlans.Contains(plan.Code))
-            .OrderBy(x => x.Credits).ToArrayAsync(ct);
+        var packages = BillingCatalog.IsTestPlan(plan.Code) ? [] : await BillingCatalog.PublishedPackages(db, now)
+            .Where(x => x.EligiblePlans.Length == 0 || x.EligiblePlans.Contains(plan.Code)).OrderBy(x => x.Credits).ToArrayAsync(ct);
         await tx.CommitAsync(ct);
         var status = CreditEngine.Status(subscription, plan, now);
         return Results.Ok(new
@@ -157,6 +197,8 @@ internal static class BillingEndpoints
         var subscription = await db.SubscriberSubscriptions.FindSubscriber(subscriber, ct);
         if (subscription is null) return TenantAccess.Missing();
         var plan = await db.PlanVersions.SingleAsync(x => x.Id == subscription.PlanVersionId, ct);
+        if (BillingCatalog.IsTestPlan(plan.Code) && (input.AutoRenew == true || input.StoreDemoMethod == true || input.NextPlanVersionId.HasValue))
+            return ApiSupport.Invalid("subscription", "The annual test plan ends automatically and has no payment settings.");
         if (input.NextPlanVersionId.HasValue != (input.NextFrequency is "monthly" or "annual") ||
             (!input.NextPlanVersionId.HasValue && input.NextFrequency is not null) || (input.ClearChange == true && input.NextPlanVersionId.HasValue))
             return ApiSupport.Invalid("nextPlanVersionId", "Select a plan and billing cycle.");

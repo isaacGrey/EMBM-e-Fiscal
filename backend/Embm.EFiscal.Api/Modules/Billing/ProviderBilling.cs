@@ -12,7 +12,8 @@ internal static class ProviderBilling
             return TenantAccess.Missing();
         if (page is < 1 or > 10000) return ApiSupport.Invalid("page", "Choose a valid page.");
         var currentPage = page ?? 1;
-        var paid = db.CheckoutOrders.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.Payment.ConfirmedAt != null);
+        var paid = db.CheckoutOrders.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.Payment.ConfirmedAt != null &&
+            x.Payment.Provider != CheckoutService.DemoProvider && x.Payment.Provider != PayMongoSandbox.Provider);
         var total = await paid.CountAsync(ct);
         var rows = await paid.OrderByDescending(x => x.Payment.ConfirmedAt).ThenBy(x => x.Id)
             .Skip((currentPage - 1) * 25).Take(25)

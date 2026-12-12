@@ -61,7 +61,8 @@ public static partial class IdentityEndpoints
         auth.MapPut("/password", ChangePassword).RequireAuthorization("customer").RequireRateLimiting("identity");
     }
 
-    private static async Task<IResult> Register(RegisterRequest input, EfiscalDbContext db, IPasswordHasher<User> hasher, IIdentityEmail email, CancellationToken ct)
+    private static async Task<IResult> Register(RegisterRequest input, EfiscalDbContext db, IPasswordHasher<User> hasher, IIdentityEmail email,
+        IWebHostEnvironment environment, IConfiguration config, CancellationToken ct)
     {
         if (!ApiSupport.Email(input.Email)) return ApiSupport.Invalid("email", "Enter a valid email address.");
         if (!ApiSupport.Text(input.FullName, 100)) return ApiSupport.Invalid("fullName", "Enter the account owner's full name.");
@@ -71,12 +72,20 @@ public static partial class IdentityEndpoints
         if (!IdentitySecurity.ValidPassword(input.Password) || input.Password != input.Confirmation)
             return ApiSupport.Invalid("password", "Use a matching password of 12 to 128 characters.");
         if (!input.TermsAccepted || !input.PrivacyAccepted) return ApiSupport.Invalid("termsAccepted", "Acknowledge both terms and privacy.");
-        if (input.Billing is not ("monthly" or "annual") || !await BillingCatalog.PublishedPlans(db, DateTimeOffset.UtcNow).AnyAsync(x => x.Code == input.PlanId, ct))
+        var eligible = BillingCatalog.IsTestPlan(input.PlanId)
+            ? BillingCatalog.TestOffersEnabled(environment, config) && input.Billing == "annual" &&
+              await BillingCatalog.TestPlans(db).AnyAsync(x => x.Code == input.PlanId, ct)
+            : input.Billing is "monthly" or "annual" &&
+              await BillingCatalog.PublishedPlans(db, DateTimeOffset.UtcNow).AnyAsync(x => x.Code == input.PlanId, ct);
+        if (!eligible)
             return ApiSupport.Invalid("planId", "Select an available subscription option.");
+        if (BillingCatalog.IsTestPlan(input.PlanId) && !input.Email.EndsWith(".test", StringComparison.OrdinalIgnoreCase))
+            return ApiSupport.Invalid("email", "Use a synthetic email address ending in .test.");
         if (!email.Available) return ApiSupport.Problem(503, "Registration email delivery is unavailable");
 
         var normalized = ApiSupport.NormalizeEmail(input.Email);
         var user = IdentitySecurity.CreateUser(hasher, input.Email, input.FullName, input.Mobile, input.Password);
+        user.DevelopmentFixture = BillingCatalog.IsTestPlan(input.PlanId);
         if (await db.UserIdentities.AnyAsync(x => x.NormalizedEmail == normalized, ct)) return Accepted();
         db.Users.Add(user);
         db.Registrations.Add(new Registration { UserId = user.Id, PlanId = input.PlanId, Billing = input.Billing,

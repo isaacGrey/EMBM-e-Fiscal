@@ -97,6 +97,18 @@ The Documents endpoints implement the final actions below. The estimator informs
 - A committed Sales Order can be referenced by a new invoice. Verify that only the resulting invoice's successful Save & Send debits credits. The original order is preserved and unauthorized, duplicate, or excessive fulfillment is rejected.
 
 
+## Development annual test offers
+
+`GET /api/billing/catalog` exposes `testOffers` and `payMongoSandboxAvailable` for the opt-in Development environment. Registration accepts the annual tester plans with synthetic `.test` addresses. Customer sessions and CSRF protection apply to activation, checkout initiation, and payment verification.
+
+| Route | Behavior |
+| --- | --- |
+| POST /api/billing/demo/activate | Activate the registered Free Demo after verification. A repeated request returns the existing subscriber. |
+| POST /api/billing/paymongo-sandbox/checkout | Create or reopen the registered tester’s ₱1 checkout with PayMongo GCash and card. |
+| POST /api/billing/checkout/{id}/paymongo-sandbox | Retrieve the owned session from PayMongo. Check sandbox mode, session and order references, amount, currency, payment status and method. Return the hosted URL while pending. On verified payment, atomically persist the payment evidence and provision the subscriber once. |
+
+Both offers allocate 5,000 credits at activation and expire the lot with the annual term. The vendor performs company onboarding. Production catalog selection and activation exclude the test offers.
+
 ## Company master data and financial previews
 
 Routes are relative to `/api/workspace/{subscriber}/companies/{company}/master-data`. Customer sessions, company grants and the existing CSRF header apply. Mutations take the subscriber lock and recheck access.

@@ -71,6 +71,20 @@ The company workspace now includes BIR Reporting Preparation. Authorized adminis
 
 Use BIR Compliance in the client portal to manage company and branch authorization evidence. Owners assign the Regulatory Reviewer role to a different account and select its covered companies. Open a committed Sales Invoice or Credit Memo to view or download its internal structured invoice. Older documents can generate internal JSON from their committed snapshot. Use the Development vendor portal to manage provider evidence, review regulatory sources, and inspect published internal schema versions.
 
+### Free demo and ₱1 checkout test
+
+Set `Billing__EnableTestOffers=true` in the local Development API process. Apply the database migrations, then open **Pricing**. **Free Demo** activates after synthetic email verification and sign-in. **₱1 Payment Test** opens a PayMongo-hosted sandbox with GCash and card. Both offers include 5,000 Save & Send Credits for one year. The vendor creates the company file after activation.
+
+To enable the hosted checkout, open a local PowerShell prompt and enter the PayMongo test secret for the API process. The credential is entered through the secure prompt.
+
+```powershell
+$payMongoTestSecret = Read-Host 'PayMongo test secret key' -AsSecureString
+$env:Billing__PayMongo__TestSecretKey = [System.Net.NetworkCredential]::new('', $payMongoTestSecret).Password
+$env:Billing__EnableTestOffers = 'true'
+```
+
+Start the local API from that PowerShell process with the normal Development settings. Use a new `.test` account for each offer. After returning from PayMongo, select **Check payment status**. The API verifies the checkout session and its payment with PayMongo before provisioning the account. Test mode uses simulated funds. [PayMongo hosted checkout](https://docs.paymongo.com/docs/payment-channels-hosted-checkout) · [PayMongo test payment methods](https://docs.paymongo.com/docs/payment-acceptance-testing)
+
 ## Codex Cloud development
 
 Use the existing checkout at `/workspace/EMBM-e-Fiscal`. The cloud environment configuration prepares .NET, PostgreSQL, repository dependencies, and local development tools under `/workspace/.efiscal`. On a restored task, source the environment and restart the services. Run the saved install script when the prepared files are missing or dependencies or migrations change. The script uses the npm manifest and lockfile to decide when to run `npm ci`. The .NET SDK handles incremental NuGet restore from project inputs. Stop your API and Vite processes before refreshing build outputs.

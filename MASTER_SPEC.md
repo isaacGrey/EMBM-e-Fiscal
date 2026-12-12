@@ -17,7 +17,7 @@ General accounting, ERP, general transaction management, and all-in-one business
 
 ## Subscriber operations
 
-- Self-service B2B and B2C registration and subscription purchase. Provision accounts only after payment is verified.
+- Self-service B2B and B2C registration and subscription purchase. Provision paid accounts after payment is verified. Development can enable isolated annual demo offers for synthetic users with a server-authorized complimentary activation or verified sandbox checkout.
 - Save & Send Credits, online top-ups, automatic subscription renewal, and optional automatic top-ups for eligible plans.
 - Configure monthly and annual billing, Save & Send credit allowances, company file and user limits, integration eligibility, capabilities, and credit packages centrally. Display provisional prices, names, and allowances as illustrative until the owner approves commercial terms.
 - Display Save & Send Credits, Available Credits, Used Credits, Included Credits, Additional Credits, Buy Credits, and Credit Usage History in the applicable customer interfaces. Default estimates use monthly Sales Invoices plus monthly Credit Memos, multiplied by 12 for annual totals. Sales Order volume contributes zero. Recommend plans using credit requirements and applicable entitlements.

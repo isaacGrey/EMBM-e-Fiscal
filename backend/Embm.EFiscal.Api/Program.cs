@@ -110,6 +110,11 @@ if (development)
     builder.Services.AddSingleton<DevelopmentPaymentGateway>();
     builder.Services.AddSingleton<IPaymentGateway>(services => services.GetRequiredService<DevelopmentPaymentGateway>());
     builder.Services.AddScoped<CheckoutService>();
+    builder.Services.AddHttpClient<PayMongoSandbox>(client =>
+    {
+        client.Timeout = TimeSpan.FromSeconds(10);
+        client.MaxResponseContentBufferSize = 256 * 1024;
+    }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 }
 builder.Services.AddDbContext<EfiscalDbContext>(options =>
 {

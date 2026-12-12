@@ -42,7 +42,10 @@ export type CreditPackage = {
   id: string; versionId: string; version: number; name: string; credits: number; price: number; currency: string
   validityDays: number | null; eligiblePlans: string[]
 }
-export type Catalog = { plans: Plan[]; packages: CreditPackage[]; checkoutAvailable: boolean }
+export const demoPlan = 'free-demo'
+export const paymentTestPlan = 'peso-payment-test'
+export const isTestOffer = (plan: string | null) => plan === demoPlan || plan === paymentTestPlan
+export type Catalog = { plans: Plan[]; packages: CreditPackage[]; checkoutAvailable: boolean; testOffers: Plan[]; payMongoSandboxAvailable: boolean }
 export const catalogQuery = { queryKey: ['billing-catalog'], queryFn: () => api<Catalog>('/billing/catalog'), staleTime: 30_000, retry: false } as const
 
 export function isBilling(value: string | null): value is Billing {

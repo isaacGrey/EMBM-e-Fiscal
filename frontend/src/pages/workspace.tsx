@@ -10,8 +10,8 @@ import { mayChangeDocumentContext } from './document-form'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Money, Select } from '@/components/ui'
 import { api, errorMessage, sessionQuery, type ActiveContext, type Branch, type CompanyDetails, type CompanyList, type PendingSubscription, type RdoReference, type Session, type Subscriber, type WorkspaceData } from '@/lib/account-api'
 import type { SenderData } from '@/lib/company-configuration'
-import { billingPeriods, catalogQuery } from '@/lib/subscriptions'
-import { BillingWorkspace, CheckoutButton, HostedCheckout } from './billing'
+import { billingPeriods, catalogQuery, demoPlan, isTestOffer } from '@/lib/subscriptions'
+import { BillingWorkspace, CheckoutButton, HostedCheckout, TestSubscriptionButton } from './billing'
 import { MasterData } from './master-data'
 import { CompanyBirIntegration } from './company-bir-integration'
 import { ConnectWorkspace } from './connect'
@@ -127,6 +127,18 @@ function WorkspaceNavigation({ subscriber, grants, section, onNavigate }: { subs
 
 function PendingPayment({ pending }: { pending: PendingSubscription }) {
   const catalog = useQuery(catalogQuery)
+  if (isTestOffer(pending.planId)) {
+    const demo = pending.planId === demoPlan
+    const testPlan = catalog.data?.testOffers?.find(plan => plan.id === pending.planId)
+    const ready = !!testPlan && (demo || !!catalog.data?.payMongoSandboxAvailable)
+    return <Card className="workspace-card">
+      <h2>{demo ? 'Activate your Free Demo' : 'Test your ₱1 subscription payment'}</h2>
+      <p>Your email is verified. The offer includes one year and 5,000 Save &amp; Send Credits.</p>
+      {catalog.isPending ? <LoadingState /> : catalog.isError ? <ErrorState>{errorMessage(catalog.error)}</ErrorState> :
+        <><TestSubscriptionButton demo={demo} available={ready} />
+          {!ready && <p>{testPlan ? 'PayMongo sandbox setup is required to open checkout.' : 'This test offer is currently unavailable.'}</p>}</>}
+    </Card>
+  }
   const plan = catalog.data?.plans.find(item => item.id === pending.planId)
   return <Card className="workspace-card">
     <Badge tone="warning">Pending Payment</Badge><h2>Subscription checkout</h2>

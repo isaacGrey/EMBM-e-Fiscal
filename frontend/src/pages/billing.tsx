@@ -1,8 +1,8 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, errorMessage, manilaTimestamp, sessionQuery } from '@/lib/account-api'
-import { billingPeriods, catalogQuery, documentTypes, formatCount, type Billing, type CreditPackage, type Plan } from '@/lib/subscriptions'
+import { billingPeriods, catalogQuery, documentTypes, formatCount, isTestOffer, type Billing, type CreditPackage, type Plan } from '@/lib/subscriptions'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Money, Select, Table } from '@/components/ui'
 import './billing.css'
 
@@ -72,6 +72,24 @@ export function CheckoutButton({ base, purpose, packageId, children, disabled }:
   </div>
 }
 
+export function TestSubscriptionButton({ demo, available }: { demo: boolean; available: boolean }) {
+  const navigate = useNavigate()
+  const client = useQueryClient()
+  const action = useBillingAction()
+  return <div className="billing-action">
+    <Button disabled={action.busy || !available} onClick={() => void action.run(async () => {
+      if (!demo) {
+        const order = await api<{ id: string }>('/billing/paymongo-sandbox/checkout', 'POST')
+        navigate(checkoutPath(order.id))
+        return
+      }
+      await api('/billing/demo/activate', 'POST')
+      await Promise.all([client.invalidateQueries({ queryKey: ['workspace'] }), client.invalidateQueries({ queryKey: sessionQuery.queryKey })])
+    })}>{action.busy ? 'Please wait…' : demo ? 'Activate Free Demo' : 'Start ₱1 PayMongo test'}</Button>
+    {action.error && <ErrorState>{action.error}</ErrorState>}
+  </div>
+}
+
 export function HostedCheckout({ id }: { id: string }) {
   const client = useQueryClient()
   const action = useBillingAction()
@@ -80,6 +98,7 @@ export function HostedCheckout({ id }: { id: string }) {
   if (query.isError) return <Card className="workspace-card"><ErrorState>{errorMessage(query.error)}</ErrorState>
     <Link className="text-link" to={billingRoot}>Return to workspace</Link></Card>
   const order = query.data
+  if (order.provider === 'PayMongoSandbox') return <PayMongoCheckout order={order} />
   const awaiting = ['Created', 'Pending', 'Processing'].includes(order.status)
   const initial = order.purpose === 'InitialSubscription'
   const returnTo = initial ? billingRoot : subsection(order.purpose === 'CreditTopUp' ? 'credits' : 'subscription')
@@ -123,6 +142,43 @@ export function HostedCheckout({ id }: { id: string }) {
   </Card>
 }
 
+function PayMongoCheckout({ order }: { order: HostedOrder }) {
+  const client = useQueryClient()
+  const action = useBillingAction()
+  const [params] = useSearchParams()
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null)
+  const [checked, setChecked] = useState(false)
+  const paid = order.status === 'Paid'
+  const pending = order.status === 'Pending'
+  return <Card className="workspace-card billing-card">
+    <Badge tone="warning">PayMongo sandbox</Badge>
+    <h2>₱1 Subscription Payment Test</h2>
+    <p>Use PayMongo’s test GCash or card flow. The sandbox uses test payment details.</p>
+    <dl className="workspace-definitions">
+      <Fact name="Amount"><Money amount={order.amount} /></Fact>
+      <Fact name="Subscription">One year · {formatCount(order.credits)} Save &amp; Send Credits</Fact>
+      <Fact name="Status">{order.status}</Fact>
+    </dl>
+    {paid && <p role="status">Payment verified. Your subscriber account is ready for company onboarding.</p>}
+    {pending && checked && <p role="status">Payment is pending. Return here to check again after completing the PayMongo test.</p>}
+    {action.error && <ErrorState>{action.error}</ErrorState>}
+    <div className="access-actions">
+      {pending && <Button type="button" disabled={action.busy} onClick={() => void action.run(async () => {
+        const response = await api<{ order: HostedOrder; checkoutUrl: string | null }>('/billing/checkout/' + order.id + '/paymongo-sandbox', 'POST')
+        setCheckoutUrl(response.checkoutUrl)
+        setChecked(true)
+        client.setQueryData(['checkout', order.id], response.order)
+        if (response.order.status === 'Paid')
+          await Promise.all([client.invalidateQueries({ queryKey: ['workspace'] }), client.invalidateQueries({ queryKey: sessionQuery.queryKey })])
+        else if (!params.has('returned') && !checked && response.checkoutUrl)
+          window.location.assign(response.checkoutUrl)
+      })}>{action.busy ? 'Checking PayMongo…' : params.has('returned') || checked ? 'Check payment status' : 'Open PayMongo checkout'}</Button>}
+      {pending && checkoutUrl && <Button asChild><a href={checkoutUrl} rel="noreferrer">Continue to PayMongo</a></Button>}
+      <Button variant="light" asChild><Link to={billingRoot}>{paid ? 'Open client workspace' : 'Return to workspace'}</Link></Button>
+    </div>
+  </Card>
+}
+
 function Fact({ name, children }: { name: string; children: ReactNode }) {
   return <div><dt>{name}</dt><dd>{children}</dd></div>
 }
@@ -148,6 +204,7 @@ function SubscriptionOverview({ base, data, plans, checkout, refresh }: {
 }) {
   const action = useBillingAction()
   const plan = data.plan
+  const testOffer = isTestOffer(plan.id)
   const settings = (body: object) => action.run(async () => { await api(base + '/subscription', 'PUT', body); await refresh() })
   return <>
     <Card className="workspace-card billing-card">
@@ -156,9 +213,9 @@ function SubscriptionOverview({ base, data, plans, checkout, refresh }: {
         <Fact name="Billing cycle">{billingPeriods[data.billingFrequency].label}</Fact>
         <Fact name="Subscription start">{date(data.startedAt)}</Fact>
         <Fact name="Current period ends">{date(data.periodEnd)}</Fact>
-        <Fact name="Next billing date">{data.cancelAtPeriodEnd ? 'Cancelled at period end' : date(data.periodEnd)}</Fact>
-        <Fact name="Renewal amount"><Money amount={data.renewalAmount} /></Fact>
-        <Fact name="Automatic renewal">{data.renewalConsentAt ? 'Consent recorded' : 'Off'}</Fact>
+        {!testOffer && <><Fact name="Next billing date">{data.cancelAtPeriodEnd ? 'Cancelled at period end' : date(data.periodEnd)}</Fact>
+          <Fact name="Renewal amount"><Money amount={data.renewalAmount} /></Fact>
+          <Fact name="Automatic renewal">{data.renewalConsentAt ? 'Consent recorded' : 'Off'}</Fact></>}
         {data.renewalStatus && <Fact name="Latest renewal attempt">{label(data.renewalStatus)}</Fact>}
         <Fact name="Included Credits">{formatCount(data.currentIncluded)}</Fact>
         <Fact name="Available Credits">{formatCount(data.wallet.available)}</Fact>
@@ -169,12 +226,12 @@ function SubscriptionOverview({ base, data, plans, checkout, refresh }: {
       </dl>
       {!!plan.integrations.length && <p>Eligible connectors · {plan.integrations.map(id => connectorNames[id] ?? id).join(', ')}</p>}
       <div className="access-actions">
-        <Button asChild><Link to={subsection('credits') + '#buy-credits'}>Buy Credits</Link></Button>
+        <Button asChild><Link to={subsection('credits') + (testOffer ? '' : '#buy-credits')}>{testOffer ? 'View Credits' : 'Buy Credits'}</Link></Button>
         <Button variant="light" asChild><Link to={subsection('billing-history')}>View Billing History</Link></Button>
         {checkout && data.renewalAvailable && <CheckoutButton base={base} purpose="SubscriptionRenewal">Renew subscription</CheckoutButton>}
       </div>
     </Card>
-    <Card className="workspace-card billing-card">
+    {!testOffer && <><Card className="workspace-card billing-card">
       <h2>Change Plan</h2>
       <p>Changes apply after confirmation of the next renewal payment.</p>
       {data.nextPlanVersionId && <p role="status">Scheduled · {data.nextPlanName} · {data.nextFrequency && billingPeriods[data.nextFrequency].label}</p>}
@@ -209,7 +266,7 @@ function SubscriptionOverview({ base, data, plans, checkout, refresh }: {
         </Button>
       </div>
       {action.error && <ErrorState>{action.error}</ErrorState>}
-    </Card>
+    </Card></>}
   </>
 }
 

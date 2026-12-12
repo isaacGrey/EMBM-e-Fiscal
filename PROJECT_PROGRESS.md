@@ -488,3 +488,13 @@ The vendor can publish versioned template appearance and add VAT, withholding an
 Migration `20261212063854_VendorOnboardingAndFiscalAdministration` adds the template and custom catalog fields and seeds the Client Operator role and account permissions. The existing 1C transport, live SMTP provider authorization, production issuance and official BIR access are separate rollout requirements.
 
 Applied the migration locally and verified that no EF model changes are pending. The Release and frontend production builds passed. All 71 PostgreSQL tests passed, followed by three targeted API checks on the final PDF and onboarding build. Eight desktop and mobile Playwright checks passed for onboarding, company-scoped regulator assignments, master data and linked discounted sales transactions. Rechecked both vendor onboarding and regulator assignments after the mobile company register adjustment. Verified the client wallet form, template preview and classification form with the local vendor account. Refreshed Graphify.
+
+## Annual subscription test offers
+
+The opt-in Development Pricing page offers a Free Demo and a separate ₱1 Payment Test for verified synthetic accounts. Each starts a one-year period with 5,000 credits granted upfront and expiring with the period. Activation provisions the subscriber and wallet. Vendor onboarding creates the company file.
+
+Free Demo uses an audited complimentary activation. The paid tester uses PayMongo hosted sandbox checkout with GCash and card. The authenticated API checks the PayMongo session and paid payment before awarding credits. The two offers use the existing ledger and cannot activate in Production. Migration `20261212070158_DevelopmentAnnualSubscriptionOffers` adds their plan versions.
+
+The local API runs with offers enabled. The Free Demo browser workflow and the existing payment simulator passed on desktop and mobile. The PayMongo path passed the PostgreSQL test with a simulated provider response, including a mismatched amount and repeat confirmation. Hosted sandbox verification still requires a local PayMongo test credential. Real-money testing requires an authorized live merchant setup and separate live integration verification.
+
+Verified with the Release and frontend production builds, all 72 PostgreSQL tests, and 19 browser checks. The three public regulator-preview checks passed after matching the Playwright setting to the enabled local fixture. The final focused payment test passed after adding identity fixture marking and malformed response handling. The migration applied locally and no EF model changes are pending. Refreshed Graphify.

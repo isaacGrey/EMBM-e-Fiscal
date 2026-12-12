@@ -685,6 +685,56 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                             Rollover = true,
                             UserLimit = 50,
                             Version = 1
+                        },
+                        new
+                        {
+                            Id = new Guid("e415ca10-0000-4000-8000-000000000004"),
+                            Active = true,
+                            AllocationFrequency = "period",
+                            AnnualCredits = 5000,
+                            AnnualPrice = 0m,
+                            AutoTopUpAllowed = false,
+                            Code = "free-demo",
+                            CompanyLimit = 3,
+                            ConnectorCategories = new[] { "Accounting", "Commerce" },
+                            ConnectorLimit = 5,
+                            Description = "Explore company setup and eFiscal invoicing for one year.",
+                            EffectiveAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Features = new[] { "Electronic invoice issuance and delivery", "Philippine tax configuration", "Secure invoice records and audit history", "Accounting field mapping", "Electronic invoice reconciliation", "BIR reporting readiness" },
+                            GraceDays = 0,
+                            Integrations = new[] { "autocount", "qbd", "qbo", "accountingsuite", "shopee" },
+                            MonthlyCredits = 0,
+                            MonthlyPrice = 0m,
+                            Name = "Free Demo",
+                            RenewalAllowed = false,
+                            Rollover = false,
+                            UserLimit = 10,
+                            Version = 1
+                        },
+                        new
+                        {
+                            Id = new Guid("e415ca10-0000-4000-8000-000000000005"),
+                            Active = true,
+                            AllocationFrequency = "period",
+                            AnnualCredits = 5000,
+                            AnnualPrice = 1m,
+                            AutoTopUpAllowed = false,
+                            Code = "peso-payment-test",
+                            CompanyLimit = 3,
+                            ConnectorCategories = new[] { "Accounting", "Commerce" },
+                            ConnectorLimit = 5,
+                            Description = "Test a one-time GCash or card checkout for a one-year subscription.",
+                            EffectiveAt = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            Features = new[] { "Electronic invoice issuance and delivery", "Philippine tax configuration", "Secure invoice records and audit history", "Accounting field mapping", "Electronic invoice reconciliation", "BIR reporting readiness" },
+                            GraceDays = 0,
+                            Integrations = new[] { "autocount", "qbd", "qbo", "accountingsuite", "shopee" },
+                            MonthlyCredits = 0,
+                            MonthlyPrice = 0m,
+                            Name = "₱1 Payment Test",
+                            RenewalAllowed = false,
+                            Rollover = false,
+                            UserLimit = 10,
+                            Version = 1
                         });
                 });
 

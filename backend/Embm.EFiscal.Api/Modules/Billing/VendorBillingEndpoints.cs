@@ -42,7 +42,7 @@ internal static class VendorBillingEndpoints
 
     private static async Task<IResult> Plan(PublishPlan input, HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
-        if (!ValidCode(input.Code) || !ApiSupport.Text(input.Name, 80) || !ApiSupport.Text(input.Description, 500)
+        if (!ValidCode(input.Code) || BillingCatalog.IsTestPlan(input.Code) || !ApiSupport.Text(input.Name, 80) || !ApiSupport.Text(input.Description, 500)
             || !BillingEndpoints.ValidMoney(input.MonthlyPrice) || !BillingEndpoints.ValidMoney(input.AnnualPrice)
             || input.MonthlyCredits is < 0 or > 10_000_000 || input.AnnualCredits is < 0 or > 10_000_000
             || input.AllocationFrequency is not ("monthly" or "period") || input.CompanyLimit is < 1 or > 10_000
