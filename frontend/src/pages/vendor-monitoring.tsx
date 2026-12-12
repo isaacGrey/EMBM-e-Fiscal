@@ -100,7 +100,7 @@ function Pagination({ page, more, onChange }: { page: number; more: boolean; onC
 type Grant = { id: string; userId: string; branchId?: string; rdoCode?: string; categories: string[]; reference: string;
   startsAt: string; expiresAt: string; createdAt: string; revokedAt?: string; evidence: { filename: string; sha256: string } | null }
 type Access = Page<Grant> & { companyName: string; companyRdo: string | null; branches: { id: string; code: string; name: string; rdoCode: string | null }[];
-  users: { userId: string; email: string; fullName: string; status: string }[]; categories: string[] }
+  users: { userId: string; email: string; fullName: string; status: string; scope: 'company' | 'rdo' | 'grant'; rdoCode: string | null }[]; categories: string[] }
 
 export function VendorBirAccess() {
   const [params] = useSearchParams()
@@ -162,6 +162,7 @@ function CompanyBirAccess({ base }: { base: string }) {
   if (query.isPending) return <LoadingState />
   if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
   const { branches, users, categories, items, hasMore, companyName, companyRdo } = query.data
+  const registeredRdos = [...new Set([companyRdo, ...branches.map(branch => branch.rdoCode)].filter(Boolean))].sort()
   return <Card className="workspace-card">
     <Link className="text-link" to="/portal/vendor/bir-access">Back to company selection</Link>
     <h2>BIR Access · {companyName}</h2><p>Development only. Assign a fictional regulator to this taxpayer and company file.</p>
@@ -172,13 +173,20 @@ function CompanyBirAccess({ base }: { base: string }) {
         <Field id="bir-fixture-name" label="Fictional name"><Input id="bir-fixture-name" name="fullName" required maxLength={100} /></Field>
         <Field id="bir-fixture-email" label="Fictional email"><Input id="bir-fixture-email" name="email" type="email" required /></Field>
         <Field id="bir-fixture-password" label="Fixture password"><Input id="bir-fixture-password" name="password" type="password" autoComplete="new-password" required /></Field>
+        <Field id="bir-fixture-scope" label="User access restriction"><Select id="bir-fixture-scope" name="rdoCode">
+          <option value="">This company only</option>
+          {registeredRdos.map(rdo => <option key={rdo} value={rdo ?? ''}>RDO {rdo} only</option>)}
+        </Select></Field>
+        <p>Assign authorized companies below after creating the identity.</p>
         <div><Button type="submit">Create identity</Button></div>
       </fieldset></form>
     </details>
     <form className="workspace-form" onSubmit={assign}><fieldset disabled={busy} className="connect-grid">
       <Field id="bir-grant-user" label="Regulator identity"><Select name="userId" id="bir-grant-user" required>
         <option value="">Select verified identity</option>
-        {users.filter(user => user.status === 'Verified').map(user => <option key={user.userId} value={user.userId}>{user.fullName} · {user.email}</option>)}
+        {users.filter(user => user.status === 'Verified').map(user => <option key={user.userId} value={user.userId}>
+          {user.fullName} · {user.email} · {user.scope === 'rdo' ? 'RDO ' + user.rdoCode : user.scope === 'company' ? 'This company' : 'Assigned grants'}
+        </option>)}
       </Select></Field>
       <Field id="bir-grant-branch" label="Registered branch"><Select name="branchId" id="bir-grant-branch">
         <option value="">Company RDO{companyRdo ? ' · ' + companyRdo : ' unavailable'}</option>
@@ -194,7 +202,7 @@ function CompanyBirAccess({ base }: { base: string }) {
       <p>The assignment uses the company or branch RDO registered on the effective date.</p>
       <Field id="bir-grant-expiration" label="Expires at"><Input id="bir-grant-expiration" name="expiresAt" type="datetime-local" required /></Field>
       <fieldset className="company-checks"><legend>Read-only record categories</legend>{categories.map(category =>
-        <label key={category}><input type="checkbox" name="categories" value={category} /> {category.replaceAll('-', ' ')}</label>)}
+        <label key={category}><input type="checkbox" name="categories" value={category} /> {category === 'audit' ? 'Audit log' : category.replaceAll('-', ' ')}</label>)}
         <label><input type="checkbox" name="canExport" /> Allow scoped JSON export</label>
       </fieldset>
       <div><Button type="submit">Assign access</Button></div>

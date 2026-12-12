@@ -28,6 +28,14 @@ public sealed partial class IdentityTenantTests
         await CommitDocument(owner, first, "SalesInvoice", siblingInvoice, await DocPreview(owner, first, "SalesInvoice", siblingInvoice));
         var order = Input(first, "SalesOrder");
         await CommitDocument(owner, first, "SalesOrder", order, await DocPreview(owner, first, "SalesOrder", order));
+        var ownerEmail = (await Json(owner, "/api/auth/me")).GetProperty("email").GetString()!;
+        await Expect(Mutate(owner, "/api/auth/logout"), HttpStatusCode.NoContent);
+        await Login(owner, ownerEmail, _password);
+        await Expect(Mutate(owner, $"/api/workspace/{first.Subscriber}/context",
+            new { companyId = first.Company, branchId = siblingBranch }), HttpStatusCode.NoContent);
+        await Expect(Mutate(owner, $"/api/workspace/{first.Subscriber}/context",
+            new { companyId = first.Company }), HttpStatusCode.NoContent);
+        await Json(owner, $"/api/workspace/{first.Subscriber}/companies/{first.Company}");
 
         using var admin = await ConnectorVendor(VendorRegulatorAccess.Manage);
         using var monitor = await ConnectorVendor(ConnectorRules.View);
@@ -40,12 +48,25 @@ public sealed partial class IdentityTenantTests
         var user = (await RequestJson(admin, access + "/identities", profile)).GetProperty("userId").GetGuid();
 
         object Grant(Guid? branch, string? rdoCode = null) => new { userId = user, branchId = branch, rdoCode,
-            categories = new[] { "company", "documents", "tax-summary", "structured" },
+            categories = new[] { "company", "documents", "tax-summary", "structured", "audit" },
             canExport = true, reference = "Fictional authorization", startsAt = DateTimeOffset.UtcNow.AddMinutes(-2),
             expiresAt = DateTimeOffset.UtcNow.AddDays(1) };
         await Expect(Mutate(admin, access + "/grants", Grant(otherBranch)), HttpStatusCode.BadRequest);
         await Expect(Mutate(admin, access + "/grants", Grant(null, "009")), HttpStatusCode.BadRequest);
         await Expect(Mutate(admin, access + "/grants", Grant(siblingBranch, "001")), HttpStatusCode.BadRequest);
+        await Expect(Mutate(admin, $"{root}/{second}/bir-access/grants", Grant(null)), HttpStatusCode.BadRequest);
+        var districtProfile = new { email = Email("bir-district"), fullName = "Fictional RDO reviewer", password = _password, rdoCode = "001" };
+        var districtUser = (await RequestJson(admin, access + "/identities", districtProfile)).GetProperty("userId").GetGuid();
+        object DistrictGrant(Guid? branch) => new { userId = districtUser, branchId = branch, categories = new[] { "audit" },
+            canExport = false, reference = "Fictional district assignment", startsAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+            expiresAt = DateTimeOffset.UtcNow.AddDays(1) };
+        await Expect(Mutate(admin, access + "/grants", DistrictGrant(siblingBranch)), HttpStatusCode.BadRequest);
+        await Expect(Mutate(admin, $"{root}/{second}/bir-access/grants", DistrictGrant(null)), HttpStatusCode.OK);
+        using var districtReader = Browser();
+        await Expect(Mutate(districtReader, "/api/auth/bir/login", districtProfile), HttpStatusCode.NoContent);
+        Assert.Empty((await Json(districtReader, "/api/bir/grants?rdo=009")).GetProperty("items").EnumerateArray());
+        Assert.Equal(second, Assert.Single((await Json(districtReader, "/api/bir/grants?rdo=001")).GetProperty("items").EnumerateArray())
+            .GetProperty("companyId").GetGuid());
         var syntheticPdf = "%PDF-1.4\n% Fictional assignment evidence\n%%EOF"u8.ToArray();
         async Task<HttpResponseMessage> UploadGrant(byte[] evidence)
         {
@@ -98,9 +119,19 @@ public sealed partial class IdentityTenantTests
         await Expect(reader.GetAsync(Path(first.Company) + "&rdo=009&export=true"), HttpStatusCode.NotFound);
         var exported = await Json(reader, Path(first.Company) + "&export=true");
         Assert.Equal(document.GetProperty("id").GetGuid(), Assert.Single(exported.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        var auditPath = Path(first.Company).Replace("/records/documents", "/records/audit");
+        var signIn = Assert.Single((await Json(reader, auditPath + "&activity=session&q=UserSignedIn&export=true"))
+            .GetProperty("items").EnumerateArray());
+        Assert.Equal("UserSignedIn", signIn.GetProperty("action").GetString());
+        var audit = (await Json(reader, auditPath)).GetProperty("items").EnumerateArray().ToArray();
+        Assert.Contains(audit, x => x.GetProperty("action").GetString() == "CompanyRecordAccessed");
+        Assert.Contains(audit, x => x.GetProperty("action").GetString() == "Documents.SalesInvoice.Committed");
+        Assert.DoesNotContain(audit, x => x.GetProperty("branch").GetString() == "Synthetic branch");
+        Assert.Empty((await Json(reader, auditPath + "&branchId=" + siblingBranch)).GetProperty("items").EnumerateArray());
         await Expect(Mutate(admin, $"{root}/{second}/bir-access/grants/{grant}/revoke"), HttpStatusCode.NotFound);
         await Expect(Mutate(admin, $"{access}/grants/{grant}/revoke"), HttpStatusCode.NoContent);
         await Expect(reader.GetAsync(Path(first.Company)), HttpStatusCode.NotFound);
+        await Expect(reader.GetAsync(auditPath), HttpStatusCode.NotFound);
         await Expect(admin.GetAsync(evidencePath), HttpStatusCode.OK);
         Assert.Empty((await Json(reader, "/api/bir/grants")).GetProperty("items").EnumerateArray());
         await Db(async db => Assert.True(await db.Set<RegulatorReadAudit>().AnyAsync(x => x.GrantId == grant && x.Export && x.Count == 1)));

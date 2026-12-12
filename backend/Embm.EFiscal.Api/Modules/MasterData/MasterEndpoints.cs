@@ -22,8 +22,8 @@ internal static class MasterEndpoints
         routes.MapPut("/{kind}/{id:guid}", Update);
         routes.MapGet("/{kind}/file", Download);
         routes.MapPost("/{kind}/import/{action}", Import).DisableAntiforgery(); // The route group enforces the SPA antiforgery header.
-        routes.MapPost("/calculate", Calculate);
-        routes.MapPost("/resolve-price", Quote);
+        routes.MapPost("/calculate", Calculate).WithMetadata(new CompanyActivity.TransientOperation());
+        routes.MapPost("/resolve-price", Quote).WithMetadata(new CompanyActivity.TransientOperation());
     }
 
     internal static async Task<MasterScope?> Authorize(Guid subscriber, Guid company, string permission, HttpContext http,

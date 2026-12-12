@@ -10,6 +10,8 @@
 - Evidence accepts one PDF attachment up to 2 MB, with a signature check and per-company count limit. Attachments are stored privately and are never served inline. Malware scanning, retention tooling, backup encryption policy, live email, live MFA and production RDO approval are deployment work.
 
 
+- Regulator requests recheck the identity restriction, active company grant, category, branch and effective RDO. Audit records use the event's Manila date. Branch grants exclude company-wide sign-in and access events. Company activity events store the route template, method and outcome of successful API requests without retaining raw bodies, cookies or query parameters. Transient transaction previews, calculations and source form retrieval stay read-only.
+
 ## Commercial authorization
 
 - Connection request intake uses CSRF protection, request rate limits and bounded fields. Only a vendor with the onboarding grant can read, contact or approve requests. Approval creates one account and wallet and never grants client access. The invitation is addressed to the approved contact, and acceptance rechecks the vendor grant and verifies possession of the invitation or the existing invited account.

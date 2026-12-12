@@ -63,7 +63,12 @@ public sealed class SecurityAudit
     public Guid? ActorId { get; set; }
     public Guid? SubscriberId { get; set; }
     public Guid? CompanyId { get; set; }
+    public Guid? BranchId { get; set; }
     public Guid? TargetId { get; set; }
     public string Action { get; set; } = "";
     public DateTimeOffset At { get; set; }
+    public DateOnly BusinessDate { get; private set; }
+    public string? Endpoint { get; set; }
+    public string? Method { get; set; }
+    public int? StatusCode { get; set; }
 }

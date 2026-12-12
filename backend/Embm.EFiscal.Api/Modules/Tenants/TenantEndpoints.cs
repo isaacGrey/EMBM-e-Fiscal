@@ -185,6 +185,8 @@ public static partial class TenantEndpoints
         session.ActiveSubscriberId = subscriberId;
         session.ActiveCompanyId = input.CompanyId;
         session.ActiveBranchId = input.BranchId;
+        db.SecurityAudits.Add(new SecurityAudit { Action = "CompanyContextSelected", ActorId = http.UserId(),
+            SubscriberId = subscriberId, CompanyId = input.CompanyId, BranchId = input.BranchId, At = DateTimeOffset.UtcNow });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return Results.NoContent();

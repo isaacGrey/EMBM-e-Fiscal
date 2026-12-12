@@ -14,7 +14,7 @@ const categories = {
   'tax-summary': 'Tax summary',
   reconciliation: 'Reconciliation',
   reporting: 'Reporting history',
-  audit: 'Fiscal audit history',
+  audit: 'Company audit log',
 }
 type Category = keyof typeof categories
 type Grant = { id: string; companyName: string; branchName?: string; subscriberId: string; companyId: string;
@@ -38,11 +38,17 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
   const grants = useQuery({ queryKey: ['regulator-grants'], queryFn: () => api<{ items: Grant[] }>('/bir/grants'), retry: false })
   const [grantId, setGrantId] = useState('')
   const [rdoFilter, setRdoFilter] = useState(initialRdo)
+  const [companySearch, setCompanySearch] = useState('')
+  const [selectedCategory, setSelectedCategory] = useState<Category>()
   const [search, setSearch] = useState<Search>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const eligible = grants.data?.items.filter(item => !rdoFilter || item.rdoCode === rdoFilter) ?? []
+  const districts = [...new Set([rdoFilter, ...(grants.data?.items.map(item => item.rdoCode) ?? [])].filter(Boolean))].sort()
+  const queryName = companySearch.trim().toLocaleLowerCase()
+  const eligible = grants.data?.items.filter(item => (!rdoFilter || item.rdoCode === rdoFilter) &&
+    (!queryName || (item.companyName + ' ' + (item.branchName ?? '')).toLocaleLowerCase().includes(queryName))) ?? []
   const grant = eligible.find(item => item.id === grantId) ?? eligible[0]
+  const category = selectedCategory && grant?.categories.includes(selectedCategory) ? selectedCategory : grant?.categories[0]
   const results = useQuery({
     queryKey: ['regulator-records', search],
     queryFn: () => api<RecordPage>(search!.path + '&page=' + search!.page),
@@ -58,7 +64,7 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
     const form = new FormData(event.currentTarget)
     const category = form.get('category') as Category
     const params = new URLSearchParams({ grantId: grant.id, subscriberId: grant.subscriberId, companyId: grant.companyId })
-    for (const field of ['from', 'through', 'rdo']) {
+    for (const field of ['from', 'through', 'rdo', 'activity', 'q']) {
       const value = String(form.get(field) ?? '').trim()
       if (value) params.set(field, value)
     }
@@ -97,12 +103,21 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
   return <AccountShell title="BIR Read-Only Portal" description="Synthetic regulator workspace for scoped record review." wide>
     <div className="connect-stack">
       <div className="connect-actions"><Badge>Development fixture</Badge><Button variant="light" disabled={busy} onClick={() => void signOut()}>Sign Out</Button></div>
-      {rdoFilter && <div className="connect-actions"><span>RDO filter · {rdoFilter}</span>
+      <div className="connect-grid">
+        <Field id="regulator-rdo-filter" label="Filter companies by RDO"><Select id="regulator-rdo-filter" value={rdoFilter}
+          onChange={event => { setRdoFilter(event.target.value); setSearch(undefined); setError('') }}>
+          <option value="">All assigned RDOs</option>
+          {districts.map(rdo => <option key={rdo} value={rdo}>RDO {rdo}</option>)}
+        </Select></Field>
+        <Field id="regulator-company-search" label="Find a client company"><Input id="regulator-company-search" type="search"
+          value={companySearch} onChange={event => { setCompanySearch(event.target.value); setSearch(undefined); setError('') }} /></Field>
+      </div>
+      {rdoFilter && <div className="connect-actions">
         <Button variant="light" type="button" onClick={() => { setRdoFilter(''); setSearch(undefined); setError('') }}>Show all assigned RDOs</Button>
       </div>}
       {error && <ErrorState>{error}</ErrorState>}
       {grants.isPending ? <LoadingState label="Loading active grants" /> : grants.isError ? <ErrorState>{errorMessage(grants.error)}</ErrorState> :
-        !grant ? <EmptyState title={rdoFilter ? 'No active grants for this RDO' : 'No active grants'}>
+        !grant ? <EmptyState title={companySearch ? 'No matching client companies' : rdoFilter ? 'No active grants for this RDO' : 'No active grants'}>
           A vendor administrator can assign a company to your regulator account.
         </EmptyState> :
         <form key={grant.id} className="connect-stack" onSubmit={submit}>
@@ -119,16 +134,25 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
             <Field id="regulator-through" label="Through business date"><Input id="regulator-through" name="through" type="date" defaultValue={manilaDate()} required /></Field>
           </div>
           <Field id="regulator-category" label="Record category">
-            <Select id="regulator-category" name="category">
+            <Select id="regulator-category" name="category" value={category}
+              onChange={event => { setSelectedCategory(event.target.value as Category); setSearch(undefined) }}>
               {grant.categories.map(category => <option key={category} value={category}>{categories[category]}</option>)}
             </Select>
           </Field>
+          {category === 'audit' && <div className="connect-grid">
+            <Field id="regulator-audit-activity" label="Activity type"><Select id="regulator-audit-activity" name="activity">
+              <option value="">All activity</option><option value="session">Sign-in and sign-out</option>
+              <option value="access">Company access</option><option value="action">Completed actions</option>
+            </Select></Field>
+            <Field id="regulator-audit-search" label="Search audit events"><Input id="regulator-audit-search" name="q" type="search"
+              maxLength={100} placeholder="User, action or document number" /></Field>
+          </div>}
           <div><Button type="submit" disabled={results.isFetching}>Search records</Button></div>
         </form>}
       {search && <section className="connect-stack" aria-labelledby="regulator-results">
         <h2 id="regulator-results">{categories[search.category]}</h2>
         {results.isFetching ? <LoadingState label="Searching scoped records" /> : results.isError ? <ErrorState>{errorMessage(results.error)}</ErrorState>
-          : results.data && <RegulatorTable key={search.path + search.page} data={results.data} />}
+          : results.data && <RegulatorTable key={search.path + search.page} data={results.data} audit={search.category === 'audit'} />}
         {results.isSuccess && !results.isFetching && <div className="connect-actions">
           <Button variant="light" disabled={search.page === 1} onClick={() => setSearch({ ...search, page: search.page - 1 })}>Previous</Button>
           <span>Page {search.page}</span>
@@ -140,8 +164,26 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
   </AccountShell>
 }
 
-function RegulatorTable({ data }: { data: RecordPage }) {
+const auditLabels: Record<string, string> = { UserSignedIn: 'Signed in to eFiscal', UserSignedOut: 'Signed out of eFiscal',
+  CompanyRecordAccessed: 'Viewed company records', CompanyActionCompleted: 'Completed company action', CompanyContextSelected: 'Opened company or branch' }
+
+function RegulatorTable({ data, audit }: { data: RecordPage; audit: boolean }) {
   if (data.items.length === 0) return <EmptyState title="No records in scope">Choose another authorized period or filter.</EmptyState>
+  if (audit) return <ScrollTable name="Company audit events">
+    <thead><tr>{['Time · Manila', 'User', 'Activity', 'Branch', 'Resource or document', 'HTTP result'].map(label =>
+      <th key={label} scope="col">{label}</th>)}</tr></thead>
+    <tbody>{data.items.map(row => {
+      const endpoint = typeof row.endpoint === 'string' ? row.endpoint
+        .replace(/^\/api\/workspace\/[^/]+\/companies\/[^/]+\/?/, '')
+        .replace(/\{([^}:]+)(?::[^}]+)?\}/g, '[$1]') || 'Company profile' : null
+      return <tr key={row.id}>
+        <td>{manilaTimestamp.format(new Date(String(row.at)))}</td><td>{row.actor}</td>
+        <td>{auditLabels[String(row.action)] ?? String(row.action).replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('.', ' · ')}</td>
+        <td>{row.branch ?? 'Company-wide'}</td><td>{row.documentNumber ?? endpoint ?? '—'}</td>
+        <td>{row.method ? row.method + ' ' + row.statusCode : '—'}</td>
+      </tr>
+    })}</tbody>
+  </ScrollTable>
   const columns = Object.keys(data.items[0])
   return <ScrollTable name="Regulator records">
     <thead><tr>{columns.map(column => <th key={column} scope="col">{column === 'vat' ? 'VAT' :

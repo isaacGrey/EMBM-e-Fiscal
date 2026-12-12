@@ -520,3 +520,13 @@ The next rollout step is to configure the verified eFiscal intake mailbox and ap
 Vendor Platform Administration now includes Official Email. An authorized operator saves the platform inbox, checks delivery readiness and sends a test. The Connection Requests portal shows the selected address and its delivery status. In production, the saved address must match the mailbox approved for the server relay. Local delivery uses synthetic addresses.
 
 Migration `20261212143902_PlatformOfficialEmail` applied in local development and an isolated test schema. EF found no pending model changes. Release API and frontend builds passed, four PostgreSQL API tests passed, and desktop and mobile browser checks verified mailbox editing, persistence, test delivery and connection inbox visibility. Refreshed Graphify. The verified live mailbox and approved relay still need deployment configuration.
+
+## Scoped BIR identities and company audit reports
+
+Vendor BIR Access lets an authorized operator create a fictional regulator identity limited to one registered RDO or the selected company. The API enforces that restriction for subsequent grants and reads. The BIR portal filters authorized company files by RDO and name. Every file continues to require an explicit grant, which can allow report categories, audit history and export.
+
+Company audit reports show Manila timestamps, actors, branch scope, document references, scoped fiscal events and successful company API activity. Client sign-in, sign-out, and company and branch selections are recorded. Transient financial calculations and document previews retain their read-only behavior. The audit report can be filtered by activity or search term, and a permitted export includes the same scope.
+
+Migration `20261212144900_RegulatorRestrictionsAndCompanyAudit` applied in local development and isolated test schemas. EF found no pending model changes. The Release API and frontend builds and all 73 PostgreSQL tests passed. Desktop and mobile Chromium checks verified the vendor identity restrictions, BIR RDO filtering and the sign-in audit report. Refreshed Graphify.
+
+Actual government authentication and use of these reports require the existing production authorization checkpoint.

@@ -56,6 +56,8 @@ internal static class ApiSupport
             try { await antiforgery.ValidateRequestAsync(http); }
             catch (AntiforgeryValidationException) { return Problem(400, "Invalid request verification token"); }
         }
-        return await next(context);
+        var response = await next(context);
+        await Modules.Tenants.CompanyActivity.RecordRequest(http, response);
+        return response;
     }
 }

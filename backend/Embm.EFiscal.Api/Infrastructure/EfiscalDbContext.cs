@@ -151,6 +151,11 @@ public sealed class EfiscalDbContext(DbContextOptions<EfiscalDbContext> options)
         b.Entity<UserSession>().HasOne<User>().WithMany().HasForeignKey(x => x.UserId);
         b.Entity<UserSession>().HasIndex(x => new { x.UserId, x.ExpiresAt });
         b.Entity<SecurityAudit>().HasIndex(x => new { x.SubscriberId, x.At });
+        b.Entity<SecurityAudit>().HasIndex(x => new { x.SubscriberId, x.CompanyId, x.At });
+        b.Entity<SecurityAudit>().Property(x => x.BusinessDate)
+            .HasComputedColumnSql("""("At" AT TIME ZONE 'Asia/Manila')::date""", stored: true);
+        b.Entity<SecurityAudit>().Property(x => x.Endpoint).HasMaxLength(512);
+        b.Entity<SecurityAudit>().Property(x => x.Method).HasMaxLength(10);
 
         b.Entity<Subscriber>().Property(x => x.Status).HasConversion<string>();
         b.Entity<RoleDefinition>().HasKey(x => x.Id);

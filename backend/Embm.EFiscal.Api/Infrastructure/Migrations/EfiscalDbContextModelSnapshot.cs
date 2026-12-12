@@ -2568,8 +2568,27 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("At")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("BusinessDate")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("date")
+                        .HasComputedColumnSql("(\"At\" AT TIME ZONE 'Asia/Manila')::date", true);
+
                     b.Property<Guid?>("CompanyId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Endpoint")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("Method")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<int?>("StatusCode")
+                        .HasColumnType("integer");
 
                     b.Property<Guid?>("SubscriberId")
                         .HasColumnType("uuid");
@@ -2580,6 +2599,8 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("SubscriberId", "At");
+
+                    b.HasIndex("SubscriberId", "CompanyId", "At");
 
                     b.ToTable("SecurityAudits");
                 });
@@ -3853,6 +3874,32 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.HasIndex("GrantId");
 
                     b.ToTable("CompanyRegulatorReadAudits", (string)null);
+                });
+
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.Reporting.RegulatorRestriction", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RdoCode")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("SubscriberId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("RdoCode");
+
+                    b.HasIndex("SubscriberId", "CompanyId");
+
+                    b.ToTable("RegulatorRestrictions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_RegulatorRestriction_Scope", "(\"RdoCode\" IS NOT NULL AND \"SubscriberId\" IS NULL AND \"CompanyId\" IS NULL) OR\n(\"RdoCode\" IS NULL AND \"SubscriberId\" IS NOT NULL AND \"CompanyId\" IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.Reporting.RegulatoryAuthorization", b =>
@@ -7446,6 +7493,26 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .HasForeignKey("GrantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.Reporting.RegulatorRestriction", b =>
+                {
+                    b.HasOne("Embm.EFiscal.Api.Modules.Tenants.RdoReference", null)
+                        .WithMany()
+                        .HasForeignKey("RdoCode")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Embm.EFiscal.Api.Modules.Identity.User", null)
+                        .WithOne()
+                        .HasForeignKey("Embm.EFiscal.Api.Modules.Reporting.RegulatorRestriction", "UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Embm.EFiscal.Api.Modules.Tenants.Company", null)
+                        .WithMany()
+                        .HasForeignKey("SubscriberId", "CompanyId")
+                        .HasPrincipalKey("SubscriberId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.Reporting.RegulatoryAuthorization", b =>

@@ -23,14 +23,14 @@ internal static partial class DocumentEndpoints
             .RequireAuthorization("customer").AddEndpointFilter(ApiSupport.Protect).WithTags("Committed documents");
         group.MapGet("/numbering", Numbering);
         group.MapPost("/numbering/{type}", PublishNumbering);
-        group.MapGet("/external-order/{key}", ExternalSource);
-        group.MapGet("/historical-credit/{reference:guid}", HistoricalSource);
+        group.MapGet("/external-order/{key}", ExternalSource).WithMetadata(new CompanyActivity.TransientOperation());
+        group.MapGet("/historical-credit/{reference:guid}", HistoricalSource).WithMetadata(new CompanyActivity.TransientOperation());
         group.MapGet("/commit-result/{key}", RecoverCommit);
         group.MapGet("/{type}/options", Options);
         group.MapGet("/{type}/register", Register);
         group.MapGet("/{type}/{id:guid}", Detail);
         group.MapGet("/{type}/{id:guid}/source-lines", SourceLines);
-        group.MapPost("/{type}/preview", Preview);
+        group.MapPost("/{type}/preview", Preview).WithMetadata(new CompanyActivity.TransientOperation());
         group.MapPost("/{type}/commit", Commit);
         CanonicalInvoices.MapCanonicalInvoices(group);
         MapDelivery(group, app.Environment.IsDevelopment());

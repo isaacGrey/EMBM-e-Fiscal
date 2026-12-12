@@ -212,6 +212,8 @@ public static partial class IdentityEndpoints
                 .ExecuteUpdateAsync(update => update.SetProperty(session => session.RevokedAt, now), ct);
         }
         var remember = input.RememberMe && kind == IdentityKind.Customer;
+        if (kind == IdentityKind.Customer)
+            await Modules.Tenants.CompanyActivity.AddIdentityEvents(db, http, identity.UserId, "UserSignedIn", ct);
         var session = await IdentitySecurity.IssueSessionAsync(db, http, identity, remember, ct);
         await transaction.CommitAsync(ct);
         await IdentitySecurity.SetCookieAsync(http, identity, session, remember);
@@ -243,6 +245,8 @@ public static partial class IdentityEndpoints
         var now = DateTimeOffset.UtcNow;
         await db.Sessions.Where(x => x.Id == id && x.RevokedAt == null).ExecuteUpdateAsync(update => update.SetProperty(x => x.RevokedAt, now), ct);
         db.Audit("SessionRevoked", http.UserId());
+        if (http.User.FindFirst("identity_kind")?.Value == nameof(IdentityKind.Customer))
+            await Modules.Tenants.CompanyActivity.AddIdentityEvents(db, http, http.UserId(), "UserSignedOut", ct);
         await db.SaveChangesAsync(ct);
         await http.SignOutAsync();
         return Results.NoContent();

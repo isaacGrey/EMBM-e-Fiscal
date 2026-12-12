@@ -16,7 +16,7 @@ internal static class VendorRegulatorAccess
     private const int GrantRequestLimit = EvidenceLimit + 16 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private sealed record ProvisionInput(string Email, string FullName, string Password);
+    private sealed record ProvisionInput(string Email, string FullName, string Password, string? RdoCode);
     private sealed record GrantInput(Guid UserId, Guid? BranchId, string? RdoCode,
         string[] Categories, bool CanExport, string Reference, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt);
 
@@ -58,9 +58,17 @@ internal static class VendorRegulatorAccess
             .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name,
                 rdoCode = districts.Where(rdo => rdo.BranchId == x.Id).OrderByDescending(rdo => rdo.EffectiveFrom)
                     .ThenBy(rdo => rdo.Id).Select(rdo => rdo.Code).FirstOrDefault() ?? companyRdo }).ToArrayAsync(ct);
-        var users = await db.UserIdentities.AsNoTracking().Where(x => x.User.Kind == IdentityKind.Regulator &&
-                x.User.DevelopmentFixture).OrderBy(x => x.NormalizedEmail)
-            .Select(x => new { x.UserId, x.Email, x.User.FullName, status = x.User.Status.ToString() }).ToArrayAsync(ct);
+        var codes = branches.Select(x => x.rdoCode).Append(companyRdo).Where(x => x != null).Distinct().ToArray();
+        var users = await (from identity in db.UserIdentities.AsNoTracking()
+            where identity.User.Kind == IdentityKind.Regulator && identity.User.DevelopmentFixture
+            join scope in db.Set<RegulatorRestriction>().AsNoTracking() on identity.UserId equals scope.UserId into scopes
+            from scope in scopes.DefaultIfEmpty()
+            where scope == null || (scope.RdoCode != null ? codes.Contains(scope.RdoCode) :
+                scope.SubscriberId == subscriber && scope.CompanyId == company)
+            orderby identity.NormalizedEmail
+            select new { identity.UserId, identity.Email, identity.User.FullName, status = identity.User.Status.ToString(),
+                scope = scope == null ? "grant" : scope.RdoCode == null ? "company" : "rdo", rdoCode = scope == null ? null : scope.RdoCode })
+            .ToArrayAsync(ct);
         var items = await db.Set<RegulatorGrant>().AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company)
             .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id).Skip((number - 1) * 25).Take(26)
             .Select(x => new { x.Id, x.UserId, x.SubscriberId, x.CompanyId, x.BranchId, x.RdoCode, x.Categories,
@@ -74,18 +82,24 @@ internal static class VendorRegulatorAccess
             items = items.Take(25), page = number, hasMore = items.Length > 25 });
     }
 
-    private static async Task<IResult> Provision(Guid subscriber, ProvisionInput input, EfiscalDbContext db,
+    private static async Task<IResult> Provision(Guid subscriber, Guid company, ProvisionInput input, EfiscalDbContext db,
         IPasswordHasher<User> hasher, HttpContext http, CancellationToken ct)
     {
         if (!ApiSupport.Email(input.Email) || !input.Email.Trim().EndsWith("@example.test", StringComparison.OrdinalIgnoreCase) ||
             !ApiSupport.Text(input.FullName, 100) || !IdentitySecurity.ValidPassword(input.Password))
             return ApiSupport.Invalid("identity", "Use an example.test address, a fictional name and a valid password.");
 
+        var rdo = string.IsNullOrWhiteSpace(input.RdoCode) ? null : input.RdoCode.Trim().ToUpperInvariant();
+        if (rdo is not null && !await RegulatorAccess.RegisteredRdos(db, subscriber, company, TenantEndpoints.ManilaDate())
+            .AnyAsync(x => x.Code == rdo, ct))
+            return ApiSupport.Invalid("rdoCode", "Choose an RDO registered to this company or its branches.");
         var user = IdentitySecurity.CreateUser(hasher, input.Email.Trim(), input.FullName.Trim(), "", input.Password, verified: true);
         user.Kind = IdentityKind.Regulator;
         user.DevelopmentFixture = true;
         db.Users.Add(user);
-        db.Audit("Regulator.FixtureBootstrapped", http.UserId(), subscriber, user.Id);
+        db.Add(new RegulatorRestriction { UserId = user.Id, RdoCode = rdo,
+            SubscriberId = rdo is null ? subscriber : null, CompanyId = rdo is null ? company : null });
+        db.Audit("Regulator.FixtureBootstrapped", http.UserId(), subscriber, user.Id, company);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException error) when (ApiSupport.IsUniqueViolation(error))
         {
@@ -140,6 +154,9 @@ internal static class VendorRegulatorAccess
         if (rdo is null) return ApiSupport.Invalid("rdoCode", "Register an effective RDO for the company or branch before assigning access.");
         if (!string.IsNullOrWhiteSpace(input.RdoCode) && !string.Equals(rdo, input.RdoCode.Trim(), StringComparison.OrdinalIgnoreCase))
             return ApiSupport.Invalid("rdoCode", "The RDO must match the selected company's or branch's registration on the effective date.");
+        if (await db.Set<RegulatorRestriction>().AnyAsync(x => x.UserId == input.UserId &&
+            (x.RdoCode != null ? x.RdoCode != rdo : x.SubscriberId != subscriber || x.CompanyId != company), ct))
+            return ApiSupport.Invalid("userId", "This user's restriction does not allow the selected company or RDO.");
 
         var grant = new RegulatorGrant { UserId = input.UserId, SubscriberId = subscriber, CompanyId = company,
             BranchId = input.BranchId, RdoCode = rdo, StartsAt = input.StartsAt.ToUniversalTime(),
@@ -193,7 +210,7 @@ internal static class VendorRegulatorAccess
         var updated = await db.Set<RegulatorGrant>().Where(x => x.Id == id && x.SubscriberId == subscriber &&
             x.CompanyId == company && x.RevokedAt == null).ExecuteUpdateAsync(change => change.SetProperty(x => x.RevokedAt, now), ct);
         if (updated == 0) return Results.NotFound();
-        db.Audit("Regulator.FixtureGrantRevoked", http.UserId(), subscriber, id);
+        db.Audit("Regulator.FixtureGrantRevoked", http.UserId(), subscriber, id, company);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Results.NoContent();
