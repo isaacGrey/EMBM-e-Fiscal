@@ -115,7 +115,7 @@ internal static partial class MasterSpreadsheet
 
     public const string ExcelMediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-    public static byte[] Write(IReadOnlyList<string[]> table, string format, string sheetName = "Master data")
+    public static byte[] Write(IReadOnlyList<string[]> table, string format, string sheetName = "Master data", IReadOnlySet<int>? numericColumns = null)
     {
         if (format == "csv")
         {
@@ -151,13 +151,20 @@ internal static partial class MasterSpreadsheet
                     var column = (a == 0 ? "" : ((char)('A' + a - 1)).ToString()) + (char)('A' + cell % 26);
                     writer.WriteStartElement("c", SheetType);
                     writer.WriteAttributeString("r", column + (index + 1).ToString(CultureInfo.InvariantCulture));
-                    writer.WriteAttributeString("t", "inlineStr");
-                    writer.WriteStartElement("is", SheetType);
-                    writer.WriteStartElement("t", SheetType);
-                    writer.WriteAttributeString("xml", "space", "http://www.w3.org/XML/1998/namespace", "preserve");
-                    writer.WriteString(table[index][cell]);
-                    writer.WriteEndElement();
-                    writer.WriteEndElement();
+                    var value = table[index][cell];
+                    if (index > 0 && numericColumns?.Contains(cell) == true &&
+                        decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number))
+                        writer.WriteElementString("v", SheetType, number.ToString(CultureInfo.InvariantCulture));
+                    else
+                    {
+                        writer.WriteAttributeString("t", "inlineStr");
+                        writer.WriteStartElement("is", SheetType);
+                        writer.WriteStartElement("t", SheetType);
+                        writer.WriteAttributeString("xml", "space", "http://www.w3.org/XML/1998/namespace", "preserve");
+                        writer.WriteString(value);
+                        writer.WriteEndElement();
+                        writer.WriteEndElement();
+                    }
                     writer.WriteEndElement();
                 }
                 writer.WriteEndElement();

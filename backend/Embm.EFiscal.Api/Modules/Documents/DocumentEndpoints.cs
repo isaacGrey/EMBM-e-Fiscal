@@ -28,6 +28,7 @@ internal static partial class DocumentEndpoints
         group.MapGet("/commit-result/{key}", RecoverCommit);
         group.MapGet("/{type}/options", Options);
         group.MapGet("/{type}/register", Register);
+        group.MapGet("/{type}/customer-sources", CustomerSources).WithMetadata(new CompanyActivity.TransientOperation());
         group.MapGet("/{type}/{id:guid}", Detail);
         group.MapGet("/{type}/{id:guid}/source-lines", SourceLines);
         group.MapPost("/{type}/preview", Preview).WithMetadata(new CompanyActivity.TransientOperation());
@@ -57,22 +58,28 @@ internal static partial class DocumentEndpoints
         var branches = await db.Branches.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company)
             .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name }).ToArrayAsync(ct);
         var canWrite = scope.Grant.Subscriber.Status == CommercialStatus.Active && scope.Grant.Grants.Contains(Permission(type, true));
+        var billing = canWrite ? await service.MeteredTerms(scope.Grant, type, ct) : null;
         return Results.Ok(new { canWrite, canCommit = canWrite && service.CanCommit(type, scope.Grant),
             canExport = scope.Grant.Grants.Contains(ExportPermission), canResend = scope.Grant.Grants.Contains(ResendPermission),
             development = service.LocalFixture(scope.Grant),
             canBuyCredits = scope.Grant.Subscriber.Billing != ConnectionRequests.Manual && scope.Grant.Grants.Contains("Credits.Purchase") &&
                 Modules.Billing.BillingCatalog.CheckoutEnabled(http.RequestServices.GetRequiredService<IWebHostEnvironment>(),
                     http.RequestServices.GetRequiredService<IConfiguration>()),
-            availableCredits = SalesOrder(type) || !canWrite ? (long?)null : await service.Balance(subscriber, ct), templates, branches });
+            availableCredits = SalesOrder(type) || !canWrite || billing is not null ? (long?)null : await service.Balance(subscriber, ct),
+            billingChargePhp = billing is null ? null : type == "SalesInvoice" ? billing.InvoiceRate : 0m, templates, branches });
     }
 
     private static async Task<IResult> Preview(Guid subscriber, Guid company, string type, DocumentInput input, HttpContext http,
         EfiscalDbContext db, DocumentAssembly assembly, DocumentCommitService service, CancellationToken ct)
     {
         if (!Types.Contains(type)) return TenantAccess.Missing();
-        return await ReadPreview(subscriber, company, type, input, http, db, async scope => Results.Ok(DocumentDtos.Preview(
-            await assembly.Prepare(scope.Company, http.UserId(), type, input, service.LocalFixture(scope.Grant), ct),
-            SalesOrder(type) ? null : await service.Balance(subscriber, ct))), ct);
+        return await ReadPreview(subscriber, company, type, input, http, db, async scope =>
+        {
+            var billing = await service.MeteredTerms(scope.Grant, type, ct);
+            return Results.Ok(DocumentDtos.Preview(
+                await assembly.Prepare(scope.Company, http.UserId(), type, input, service.LocalFixture(scope.Grant), ct),
+                SalesOrder(type) || billing is not null ? null : await service.Balance(subscriber, ct), billing));
+        }, ct);
     }
 
     internal static async Task<IResult> ReadPreview(Guid subscriber, Guid company, string type, DocumentInput input, HttpContext http, EfiscalDbContext db,

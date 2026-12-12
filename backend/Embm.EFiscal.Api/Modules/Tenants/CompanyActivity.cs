@@ -30,17 +30,22 @@ internal static class CompanyActivity
             if (await TenantAccess.CompanyAsync(db, http, subscriber, company, Permissions.CompanyView, ct, existingRecords: true) is null)
                 return;
             Guid? branch = null;
+            Guid? target = null;
             if (RouteId(http, "branch", "branchId", out var branchId) &&
                 await db.Branches.AnyAsync(x => x.Id == branchId && x.SubscriberId == subscriber && x.CompanyId == company, ct))
                 branch = branchId;
-            if (!branch.HasValue && route.Contains("/documents/", StringComparison.Ordinal) &&
+            if (route.Contains("/documents/", StringComparison.Ordinal) &&
                 RouteId(http, "documentId", "id", out var documentId))
-                branch = await db.FiscalDocuments.Where(x => x.Id == documentId && x.SubscriberId == subscriber && x.CompanyId == company)
-                    .Select(x => (Guid?)x.BranchId).SingleOrDefaultAsync(ct);
+            {
+                var document = await db.FiscalDocuments.Where(x => x.Id == documentId && x.SubscriberId == subscriber && x.CompanyId == company)
+                    .Select(x => new { x.Id, x.BranchId }).SingleOrDefaultAsync(ct);
+                target = document?.Id;
+                branch ??= document?.BranchId;
+            }
             db.SecurityAudits.Add(new SecurityAudit
             {
                 Action = HttpMethods.IsGet(http.Request.Method) ? "CompanyRecordAccessed" : "CompanyActionCompleted",
-                ActorId = actor, SubscriberId = subscriber, CompanyId = company, BranchId = branch, At = DateTimeOffset.UtcNow,
+                ActorId = actor, SubscriberId = subscriber, CompanyId = company, BranchId = branch, TargetId = target, At = DateTimeOffset.UtcNow,
                 Endpoint = route, Method = http.Request.Method, StatusCode = status,
             });
             await db.SaveChangesAsync(ct);

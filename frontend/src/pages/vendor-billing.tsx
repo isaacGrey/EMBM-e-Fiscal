@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
+import { api, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
 import { Button, Card, ErrorState, Field, Input, LoadingState, Money, Select, Table } from '@/components/ui'
 import './billing.css'
 
@@ -63,7 +63,11 @@ export function VendorBilling({ monitoring = false, canManage = false }: { monit
     {!monitoring && canManage && monitor.data && <WalletAdjustmentForm subscribers={monitor.data.subscriptions} />}
   </section>
 }
-type WalletSubscriber = { subscriberId: string; name: string; available: number; used: number }
+type WalletSubscriber = { subscriberId: string; name: string; available: number; used: number; manual: boolean; invoiceRate: number | null }
+type ManualBillingTerms = { revision: number; invoiceRate: number | null; effectiveAt: string | null }
+type ManualBillingUsage = { terms: ManualBillingTerms; invoices: number; total: number; rates: { rate: number; invoices: number }[] }
+const months = Array.from({ length: 12 }, (_, index) =>
+  new Intl.DateTimeFormat('en-PH', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, index, 1))))
 
 export function VendorCreditManagement() {
   const [params, setParams] = useSearchParams()
@@ -76,25 +80,115 @@ export function VendorCreditManagement() {
       new URLSearchParams({ q: search, page: String(page), ...(account ? { account } : {}) })) })
   const wallet = query.data?.items.find(item => item.subscriberId === (selected || account))
   return <>
-    <Card className="workspace-card billing-card"><h2>Client credits</h2>
-      <p>Each subscriber's wallet funds its company files. Add credits to the selected client wallet.</p>
+    <Card className="workspace-card billing-card"><h2>Client billing</h2>
+      <p>Manage each subscriber’s prepaid credits or Pay as you go terms.</p>
       <form className="connect-actions" onSubmit={event => {
         event.preventDefault(); setParams({}); setPage(1); setSelected(''); setSearch(String(new FormData(event.currentTarget).get('q')).trim())
       }}><Field id="credit-wallet-search" label="Search by subscriber or company"><Input id="credit-wallet-search" name="q" type="search" maxLength={120} /></Field>
         <Button type="submit">Search</Button></form>
       {query.isPending ? <LoadingState /> : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState> :
         query.data.items.length ? <div className="billing-table" role="region" aria-label="Client credit wallets" tabIndex={0}><Table>
-          <thead><tr><th scope="col">Subscriber</th><th scope="col">Available</th><th scope="col">Used</th><th scope="col">Action</th></tr></thead>
+          <thead><tr><th scope="col">Subscriber</th><th scope="col">Available</th><th scope="col">Used</th><th scope="col">Billing</th><th scope="col">Action</th></tr></thead>
           <tbody>{query.data.items.map(item => <tr key={item.subscriberId}><td>{item.name}</td>
             <td>{item.available.toLocaleString('en-PH')}</td><td>{Math.abs(item.used).toLocaleString('en-PH')}</td>
-            <td><Button type="button" variant="light" onClick={() => setSelected(item.subscriberId)}>Add credits</Button></td></tr>)}</tbody>
+            <td>{item.invoiceRate === null ? 'Prepaid credits' : 'Pay as you go'}</td>
+            <td><Button type="button" variant="light" onClick={() => setSelected(item.subscriberId)}>
+              {item.manual ? 'Manage billing' : 'Add credits'}</Button></td></tr>)}</tbody>
         </Table></div> : <p>No matching client wallets.</p>}
       {query.data && (page > 1 || query.data.hasMore) && <div className="access-actions">
         <Button variant="light" disabled={page === 1} onClick={() => { setPage(page - 1); setSelected('') }}>Previous page</Button>
         <Button variant="light" disabled={!query.data.hasMore} onClick={() => { setPage(page + 1); setSelected('') }}>Next page</Button>
       </div>}
     </Card>
-    {wallet && <WalletAdjustmentForm key={wallet.subscriberId} subscribers={[wallet]} initial={wallet.subscriberId} />}
+    {wallet?.manual && <ManualClientBilling key={wallet.subscriberId} subscriber={wallet} />}
+    {wallet && wallet.invoiceRate === null && <WalletAdjustmentForm key={wallet.subscriberId} subscribers={[wallet]} initial={wallet.subscriberId} />}
+  </>
+}
+
+function ManualClientBilling({ subscriber }: { subscriber: WalletSubscriber }) {
+  const queryClient = useQueryClient()
+  const [currentYear, currentMonth] = manilaDate().split('-')
+  const [year, setYear] = useState(currentYear)
+  const [month, setMonth] = useState(String(Number(currentMonth)))
+  const [period, setPeriod] = useState({ year, month })
+  const path = '/vendor/billing/wallets/' + subscriber.subscriberId + '/manual-billing'
+  const queryKey = ['vendor-commercial', 'manual-billing', subscriber.subscriberId]
+  const query = useQuery({ queryKey: [...queryKey, period], retry: false, placeholderData: previous => previous,
+    queryFn: () => api<ManualBillingUsage>(path + '?' + new URLSearchParams({ year: period.year, ...(period.month ? { month: period.month } : {}) })) })
+
+  return <>
+    <Card className="workspace-card billing-card"><h2>Billing terms</h2><p>{subscriber.name}</p>
+      {query.isPending ? <LoadingState /> : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState> :
+        <ManualBillingForm key={query.data.terms.revision} terms={query.data.terms} save={async change => {
+          await api(path, 'PUT', change)
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey }),
+            queryClient.invalidateQueries({ queryKey: ['vendor-commercial', 'wallets'] }),
+          ])
+        }} />}
+    </Card>
+    <Card className="workspace-card billing-card"><h2>Invoice usage</h2>
+      <p>Billing uses the date each Sales Invoice was posted in Philippine time. Totals are for manual billing.</p>
+      <form className="connect-actions" onSubmit={event => { event.preventDefault(); setPeriod({ year, month }) }}>
+        <Field id="usage-year" label="Calendar year"><Input id="usage-year" type="number" min={2000} max={9998} required
+          value={year} onChange={event => setYear(event.target.value)} /></Field>
+        <Field id="usage-month" label="Month"><Select id="usage-month" value={month} onChange={event => setMonth(event.target.value)}>
+          <option value="">Whole year</option>
+          {months.map((label, index) => <option value={index + 1} key={label}>{label}</option>)}
+        </Select></Field>
+        <Button type="submit" disabled={query.isFetching}>Show usage</Button>
+      </form>
+      {query.isFetching ? <LoadingState /> : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState> : query.data &&
+        <><h3>{period.month ? months[Number(period.month) - 1] + ' ' : ''}{period.year}</h3>
+          <dl className="workspace-definitions">
+            <div><dt>Billable Sales Invoices</dt><dd>{query.data.invoices.toLocaleString('en-PH')}</dd></div>
+            <div><dt>Usage total</dt><dd><Money amount={query.data.total} /></dd></div>
+          </dl>
+          {query.data.rates.length > 1 && <Table>
+            <thead><tr><th scope="col">Rate per invoice</th><th scope="col">Invoices</th></tr></thead>
+            <tbody>{query.data.rates.map(row => <tr key={row.rate}>
+              <td><Money amount={row.rate} /></td><td>{row.invoices.toLocaleString('en-PH')}</td>
+            </tr>)}</tbody>
+          </Table>}
+        </>}
+    </Card>
+  </>
+}
+
+function ManualBillingForm({ terms, save }: { terms: ManualBillingTerms; save: (change: {
+  revision: number; mode: string; invoiceRate: number | null
+}) => Promise<void> }) {
+  const [mode, setMode] = useState(terms.invoiceRate === null ? 'credits' : 'payAsYouGo')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    setPending(true)
+    setError('')
+    try {
+      await save({ revision: terms.revision, mode, invoiceRate: mode === 'payAsYouGo' ? num(fields, 'invoiceRate') : null })
+    } catch (failure) { setError(errorMessage(failure)) }
+    finally { setPending(false) }
+  }
+
+  return <>
+    <p role="status">{terms.invoiceRate === null ? 'Current terms use prepaid credits.' :
+      <>Current terms charge <Money amount={terms.invoiceRate} /> per Sales Invoice.</>}
+      {terms.effectiveAt && <> Effective {date(terms.effectiveAt)}.</>}</p>
+    <form onSubmit={event => void submit(event)}><fieldset disabled={pending} className="billing-fields">
+      <Field id="client-billing-mode" label="Billing mode"><Select id="client-billing-mode" value={mode} onChange={event => setMode(event.target.value)}>
+        <option value="credits">Prepaid credits</option><option value="payAsYouGo">Pay as you go</option>
+      </Select></Field>
+      {mode === 'payAsYouGo' && <Field id="client-invoice-rate" label="PHP per posted Sales Invoice">
+        <Input id="client-invoice-rate" name="invoiceRate" type="number" min="0.01" max="99999999.99" step="0.01"
+          defaultValue={terms.invoiceRate ?? undefined} required />
+      </Field>}
+      <Button type="submit">Save billing terms</Button>
+    </fieldset></form>
+    {mode === 'payAsYouGo' && <p>Unlimited Sales Invoices. Sales Orders and Credit Memos are free to post on these terms.</p>}
+    {error && <ErrorState>{error}</ErrorState>}
   </>
 }
 

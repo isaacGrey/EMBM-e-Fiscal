@@ -30,6 +30,8 @@ The shared editor starts with customer or source, date, and document branch. On 
 
 Keep the transaction header and item grid full width. On wider workstations, place transaction settings and the review panel side by side below the grid. Fiscal setup links open in a separate tab so the entry stays available. Show remaining quantity and creditable amount next to each source line. Put related committed documents directly above the stored line values so users can follow the order, invoice and memo.
 
+In Sales Invoices and Credit Memos, place the customer selector before the source document selector. List eligible orders or invoices for the selected customer by number and date. Changing the customer clears a linked source and its lines. Keep the direct invoice workflow available and carry the selected source number into the permanent record.
+
 Document numbering setup shows a live example based on the selected prefix, digit count and starting sequence. The transaction link opens setup with the current document type, branch and date. After publishing, recheck numbering from the review panel to update the open transaction. The example is illustrative and the server assigns the actual number at commitment.
 
 
@@ -38,3 +40,5 @@ Document numbering setup shows a live example based on the selected prefix, digi
 Use a vendor workspace sidebar on desktop and a scrollable navigation strip on narrow screens. Lead with Dashboard, Connection Requests, Companies, Client User Access, and Client Credits. Give frequently used API and BIR tools their own entries, with secondary tools grouped within the active workspace. Dashboard totals come from server monitoring. Place company setup and owner invitations next to their company context. Use scoped company names in the BIR portal and keep technical evidence in labelled, scrollable details. Preserve the customer’s original branding in document PDFs and delivery.
 
 Group platform VAT, withholding, discount, and shared invoice settings in Fiscal Defaults. Show the published revision, label the pending choices, and provide a fictional PDF preview before publishing.
+
+In Client Credits, show each client's billing mode and allow billing administrators to set the PHP rate per posted Sales Invoice. Show invoice count and usage total by Philippine calendar month or year. Use the same review panel and confirmation dialog to show the charge before posting. In the client Company Audit Trail, support date, activity, user and transaction searches, link events to the original records and open request details on demand.

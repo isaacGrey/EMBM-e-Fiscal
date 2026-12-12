@@ -22,6 +22,7 @@ public sealed class FiscalDocument
     public DateTimeOffset CommittedAt { get; set; }
     public int LineCount { get; set; }
     public int Credits { get; set; }
+    public Guid? ManualBillingTermId { get; set; }
     public string Currency { get; set; } = "PHP";
     public int Precision { get; set; } = 2;
     public decimal ExchangeRate { get; set; }

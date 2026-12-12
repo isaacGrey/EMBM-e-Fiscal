@@ -173,8 +173,9 @@ internal static class BillingEndpoints
             expired = totals.GetValueOrDefault("Expiry"), lots };
         if (subscription is null)
         {
+            var billing = await ManualBilling.Current(db, subscriber, ct);
             await tx.CommitAsync(ct);
-            return Results.Ok(new { available = true, manual = true, companies, wallet = balances });
+            return Results.Ok(new { available = true, manual = true, invoiceRate = billing?.InvoiceRate, companies, wallet = balances });
         }
         var plan = await db.PlanVersions.SingleAsync(x => x.Id == subscription.PlanVersionId, ct);
         var nextPlan = subscription.NextPlanVersionId is Guid next ? await db.PlanVersions.SingleAsync(x => x.Id == next, ct) : plan;

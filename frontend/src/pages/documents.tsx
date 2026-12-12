@@ -42,7 +42,7 @@ export function DocumentsWorkspace({ base, companyPath, section, branch, grants,
     return choices.length ? <div className="transaction-choices" aria-label="Transaction types">
       {choices.map(({ type, icon: Icon, permission, action, description }) => <Card className="workspace-card transaction-choice" key={type}>
         <Icon size={20} aria-hidden="true" /><h2>{documentLabels[type]}</h2><p>{description}</p>
-        <p className="doc-note">{type === 'SalesOrder' ? 'Save · 0 credits' : 'Save & Send · 1 credit'}</p>
+        <p className="doc-note">{type === 'SalesOrder' ? 'Save · 0 credits' : 'Save & Send'}</p>
         <div className="doc-actions">
           {active && grants.includes(permission + '.' + action) && <Button asChild>
             <Link to={documentsRoot + '/' + type + '/new'}>New {documentLabels[type]}</Link>

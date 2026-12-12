@@ -1,3 +1,4 @@
+using Embm.EFiscal.Api.Modules.Billing;
 using static Embm.EFiscal.Api.Modules.Documents.DocumentRules;
 
 namespace Embm.EFiscal.Api.Modules.Documents;
@@ -8,7 +9,7 @@ internal static class DocumentDtos
     {
         doc.Id, doc.Type, doc.Number, doc.Date, doc.Currency, doc.CustomerId, doc.CustomerCode, doc.CustomerName,
         doc.BranchId, doc.Credits, doc.CommittedAt, doc.DevelopmentFixture, doc.SourceDocumentId, doc.ExternalOrderNumber,
-        total = Money(doc.Total), amountDue = Money(doc.AmountDue)
+        total = Money(doc.Total), amountDue = Money(doc.AmountDue), payAsYouGo = doc.ManualBillingTermId.HasValue
     };
 
     public static object Totals(FiscalDocument doc) => new
@@ -29,14 +30,15 @@ internal static class DocumentDtos
         vatWithholding = Money(line.VatWithholding), total = Money(line.Total), line.Terms
     };
 
-    public static object Preview(PreparedDocument prepared, long? balance)
+    public static object Preview(PreparedDocument prepared, long? balance, ManualBillingTerm? billing)
     {
         var doc = prepared.Document;
         var template = Read<DocumentTemplates>(doc.Snapshot.Templates);
         var delivery = Read<DeliveryStamp>(doc.Snapshot.Delivery);
         return new
         {
-            prepared.Confirmation, doc.Type, doc.Date, doc.DueDate, doc.Currency, doc.Precision, exchangeRate = Money(doc.ExchangeRate),
+            confirmation = DocumentCommitService.Confirmation(prepared, billing),
+            doc.Type, doc.Date, doc.DueDate, doc.Currency, doc.Precision, exchangeRate = Money(doc.ExchangeRate),
             doc.CustomerId, doc.CustomerCode, doc.CustomerName, doc.SourceDocumentId, doc.ExternalOrderNumber,
             documentNumber = (string?)null, seriesConfigured = prepared.Series is not null, totals = Totals(doc),
             parties = doc.Snapshot.Parties, lines = doc.Lines.Select(Line), recipients = prepared.Recipients, delivery.Recipient,
@@ -46,7 +48,9 @@ internal static class DocumentDtos
             recipientReady = delivery.Recipient is not null && (!doc.DevelopmentFixture || DocumentCommitService.TestAddress(delivery.Recipient)),
             pdfTemplate = template.Pdf is null ? null : new { template.Pdf.Id, template.Pdf.Name, template.Pdf.Version },
             emailTemplate = template.Email is null ? null : new { template.Email.Id, template.Email.Name, template.Email.Version },
-            availableCredits = balance, doc.Credits, remainingCredits = balance is null ? (long?)null : Math.Max(0, balance.Value - doc.Credits)
+            availableCredits = balance, credits = billing is null ? doc.Credits : 0,
+            remainingCredits = balance is null ? (long?)null : Math.Max(0, balance.Value - doc.Credits),
+            billingChargePhp = billing is null ? null : doc.Type == "SalesInvoice" ? billing.InvoiceRate : 0m
         };
     }
 }

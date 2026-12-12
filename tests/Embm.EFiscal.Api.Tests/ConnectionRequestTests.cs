@@ -1,6 +1,8 @@
 using System.Net;
+using System.IO.Compression;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Xml.Linq;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.Documents;
@@ -16,6 +18,95 @@ namespace Embm.EFiscal.Api.Tests;
 
 public sealed partial class IdentityTenantTests
 {
+    [PostgresFact]
+    public async Task ManualPayAsYouGoCountsOnlyCommittedInvoicesAtTheirOriginalRate()
+    {
+        using var vendor = await ConnectorVendor(TenantEndpoints.OnboardClients, VendorBillingEndpoints.Manage);
+        using var onboardingOnly = await ConnectorVendor(TenantEndpoints.OnboardClients);
+        using var client = _app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var email = Email("metered-client");
+        using var submitted = await Mutate(client, "/api/connection-requests", new
+        {
+            companyName = "Synthetic Metered Company", contactName = "Synthetic Contact", email,
+            phone = "09000000000", connection = "Standalone eFiscal", contactConsent = true
+        });
+        Assert.Equal(HttpStatusCode.Accepted, submitted.StatusCode);
+        var request = await submitted.Content.ReadFromJsonAsync<JsonElement>();
+        var intake = "/api/vendor/onboarding/requests/" + request.GetProperty("reference").GetGuid();
+        await Expect(Mutate(vendor, intake + "/contacted", method: HttpMethod.Put), HttpStatusCode.NoContent);
+        var subscriber = (await RequestJson(vendor, intake + "/prepare", new { userLimit = 3 })).GetProperty("subscriberId").GetGuid();
+        var create = $"/api/vendor/onboarding/{subscriber}/companies";
+        using var created = await Mutate(vendor, create, Form("METERED"));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var company = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var companyId = company.GetProperty("id").GetGuid();
+        var branch = company.GetProperty("branchId").GetGuid();
+        await Expect(Mutate(vendor, $"{create}/{companyId}/invitations", new { email, roleId = "owner" }), HttpStatusCode.Accepted);
+        await Expect(Mutate(client, "/api/invitations/register", new InvitationRegistration(Mail(email, "Your eFiscal invitation"),
+            "Synthetic Contact", "09000000000", _password, _password, true, true)), HttpStatusCode.NoContent);
+        await Login(client, email, _password);
+        await Expect(Mutate(client, $"/api/workspace/{subscriber}/context", new { companyId, branchId = branch }), HttpStatusCode.NoContent);
+        var fixture = await ConfigureDocumentCompany(client, subscriber, companyId, branch);
+        const string invoiceType = "SalesInvoice";
+        const string orderType = "SalesOrder";
+        const string memoType = "CreditMemo";
+        var invoice = Input(fixture, invoiceType) with { Date = ManilaToday() };
+        var stale = await DocPreview(client, fixture, invoiceType, invoice);
+        var billing = $"/api/vendor/billing/wallets/{subscriber}/manual-billing";
+        var first = new ManualBillingChange(0, "payAsYouGo", 1.25m);
+        await Expect(client.GetAsync(billing), HttpStatusCode.Forbidden);
+        await Expect(Mutate(onboardingOnly, billing, first, HttpMethod.Put), HttpStatusCode.Forbidden);
+        await Expect(vendor.GetAsync(billing.Replace(subscriber.ToString(), Guid.NewGuid().ToString())), HttpStatusCode.NotFound);
+        await Expect(Mutate(vendor, billing, first with { InvoiceRate = 1.257m }, HttpMethod.Put), HttpStatusCode.BadRequest);
+        await Expect(Mutate(vendor, billing, first, HttpMethod.Put), HttpStatusCode.OK);
+        await Expect(Mutate(client, fixture.Path + "/SalesInvoice/commit", Operation(invoice, stale)), HttpStatusCode.Conflict);
+        var review = await DocPreview(client, fixture, invoiceType, invoice);
+        Assert.Equal(1.25m, review.GetProperty("billingChargePhp").GetDecimal());
+        Assert.Equal(0, review.GetProperty("credits").GetInt32());
+        Assert.Equal(0, (await Json(vendor, billing)).GetProperty("invoices").GetInt64());
+        var options = await Json(client, fixture.Path + "/SalesInvoice/options");
+        Assert.True(options.GetProperty("canCommit").GetBoolean());
+        Assert.Equal(1.25m, options.GetProperty("billingChargePhp").GetDecimal());
+        var key = Guid.NewGuid().ToString("N");
+        var saved = await CommitDocument(client, fixture, invoiceType, invoice, review, key);
+        Assert.Equal(0, saved.GetProperty("credits").GetInt32());
+        Assert.True(saved.GetProperty("payAsYouGo").GetBoolean());
+        var second = new ManualBillingChange(1, "payAsYouGo", 2.50m);
+        await Expect(Mutate(vendor, billing, second, HttpMethod.Put), HttpStatusCode.OK);
+        await Expect(Mutate(vendor, billing, first, HttpMethod.Put), HttpStatusCode.Conflict);
+        Assert.Equal(saved.GetProperty("id").GetGuid(),
+            (await CommitDocument(client, fixture, invoiceType, invoice, review, key)).GetProperty("id").GetGuid());
+        var fresh = await DocPreview(client, fixture, invoiceType, invoice);
+        Assert.Equal(2.50m, fresh.GetProperty("billingChargePhp").GetDecimal());
+        await CommitDocument(client, fixture, invoiceType, invoice, fresh);
+        var order = Input(fixture, orderType) with { Date = invoice.Date };
+        await CommitDocument(client, fixture, orderType, order, await DocPreview(client, fixture, orderType, order));
+        var invoiceId = saved.GetProperty("id").GetGuid();
+        var original = await Json(client, fixture.Path + "/SalesInvoice/" + invoiceId + "/source-lines");
+        var memo = Input(fixture, memoType) with { Date = invoice.Date, CustomerId = null, SourceDocumentId = invoiceId,
+            AdjustmentKind = "Return", AdjustmentReason = "Synthetic return",
+            Lines = [new(fixture.Item, fixture.Unit, "1", null, null, null, null,
+                SourceLineId: original.GetProperty("lines")[0].GetProperty("id").GetGuid())] };
+        var memoReview = await DocPreview(client, fixture, memoType, memo);
+        Assert.Equal(0m, memoReview.GetProperty("billingChargePhp").GetDecimal());
+        await CommitDocument(client, fixture, memoType, memo, memoReview);
+        Assert.Equal(0, await Balance(client, subscriber));
+        var posted = saved.GetProperty("committedAt").GetDateTimeOffset().ToOffset(TimeSpan.FromHours(8));
+        var monthly = await Json(vendor, $"{billing}?year={posted.Year}&month={posted.Month}");
+        Assert.Equal(2, monthly.GetProperty("invoices").GetInt64());
+        Assert.Equal(3.75m, monthly.GetProperty("total").GetDecimal());
+        Assert.Equal(2, monthly.GetProperty("rates").GetArrayLength());
+        var annual = await Json(vendor, $"{billing}?year={posted.Year}");
+        Assert.Equal(3.75m, annual.GetProperty("total").GetDecimal());
+        var previous = posted.AddMonths(-1);
+        Assert.Equal(0, (await Json(vendor, $"{billing}?year={previous.Year}&month={previous.Month}")).GetProperty("invoices").GetInt64());
+        await Expect(Mutate(vendor, billing, new ManualBillingChange(2, "credits", null), HttpMethod.Put), HttpStatusCode.OK);
+        var prepaid = await DocPreview(client, fixture, invoiceType, invoice);
+        Assert.Equal(1, prepaid.GetProperty("credits").GetInt32());
+        await Expect(Mutate(client, fixture.Path + "/SalesInvoice/commit", Operation(invoice, prepaid)), HttpStatusCode.Conflict);
+        Assert.Equal(3.75m, (await Json(vendor, $"{billing}?year={posted.Year}")).GetProperty("total").GetDecimal());
+    }
+
     [PostgresFact]
     public async Task VendorReviewsConnectionRequestAndFundsClientWithoutCheckout()
     {
@@ -123,6 +214,14 @@ public sealed partial class IdentityTenantTests
         var savedOrder = await CommitDocument(contact, fixture, orderType, order, await DocPreview(contact, fixture, orderType, order));
         var orderId = savedOrder.GetProperty("id").GetGuid();
         Assert.Equal(0, savedOrder.GetProperty("credits").GetInt32());
+        var otherBuyer = await Add(contact, master, "customers", "OTHER-BUYER", new
+        {
+            classification = "Corporate", registeredName = "Another synthetic buyer"
+        });
+        var invoiceSources = fixture.Path + "/SalesInvoice/customer-sources";
+        var customerOrders = await Json(contact, $"{invoiceSources}?customer={fixture.Customer}&on={order.Date:yyyy-MM-dd}&q=SO-");
+        Assert.Equal(orderId, Assert.Single(customerOrders.EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.Empty((await Json(contact, $"{invoiceSources}?customer={otherBuyer}")).EnumerateArray());
 
         var adjustment = $"/api/vendor/billing/wallets/{tenant}/adjustments";
         var grant = new WalletAdjustment(5, "manual-test", "Synthetic credit allocation");
@@ -140,6 +239,11 @@ public sealed partial class IdentityTenantTests
         Assert.Equal("10", invoicePreview.GetProperty("totals").GetProperty("commercialDiscount").GetString());
         var invoiceRow = await CommitDocument(contact, fixture, invoiceType, invoice, invoicePreview);
         var invoiceId = invoiceRow.GetProperty("id").GetGuid();
+        Assert.Empty((await Json(contact, $"{invoiceSources}?customer={fixture.Customer}")).EnumerateArray());
+        var creditSources = fixture.Path + "/CreditMemo/customer-sources";
+        Assert.Equal(invoiceId, Assert.Single((await Json(contact, $"{creditSources}?customer={fixture.Customer}&adjustment=Return"))
+            .EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.Empty((await Json(contact, $"{creditSources}?customer={otherBuyer}")).EnumerateArray());
         var invoiceSource = await Json(contact, fixture.Path + "/SalesInvoice/" + invoiceId + "/source-lines");
         var memo = Input(fixture, memoType) with { Date = order.Date, CustomerId = null, SourceDocumentId = invoiceId,
             AdjustmentKind = "Return", AdjustmentReason = "Partial return",
@@ -157,6 +261,16 @@ public sealed partial class IdentityTenantTests
             using var excel = await contact.GetAsync(registerPath + "/register?export=true&format=xlsx");
             Assert.Equal(HttpStatusCode.OK, excel.StatusCode);
             Assert.Equal(Modules.MasterData.MasterSpreadsheet.ExcelMediaType, excel.Content.Headers.ContentType?.MediaType);
+            if (type == invoiceType)
+            {
+                using var workbook = new ZipArchive(await excel.Content.ReadAsStreamAsync());
+                using var worksheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+                var sheet = XDocument.Load(worksheet);
+                XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+                Assert.Contains(sheet.Descendants(ns + "t"), cell => cell.Value == "Commercial discount");
+                var discountCell = Assert.Single(sheet.Descendants(ns + "c"), cell => (string?)cell.Attribute("r") == "N2");
+                Assert.Equal("10", discountCell.Element(ns + "v")?.Value);
+            }
             using var edit = await Mutate(contact, registerPath + "/" + id, new { }, HttpMethod.Put);
             using var delete = await Mutate(contact, registerPath + "/" + id, method: HttpMethod.Delete);
             Assert.Contains(edit.StatusCode, new[] { HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed });
@@ -165,6 +279,10 @@ public sealed partial class IdentityTenantTests
         var auditPath = $"/api/workspace/{tenant}/companies/{company}/reports/audit?from={order.Date:yyyy-MM-dd}&through={order.Date:yyyy-MM-dd}";
         var audit = (await Json(contact, auditPath)).GetProperty("items").EnumerateArray().ToArray();
         Assert.Contains(audit, x => x.GetProperty("documentId").GetString() == memoRow.GetProperty("id").GetString());
+        var memoNumber = memoRow.GetProperty("number").GetString();
+        var accessEvents = (await Json(contact, auditPath + "&activity=access&q=" + memoNumber)).GetProperty("items").EnumerateArray().ToArray();
+        Assert.Contains(accessEvents, x => x.GetProperty("documentNumber").GetString() == memoNumber &&
+            x.GetProperty("method").GetString() == "GET" && x.GetProperty("statusCode").GetInt32() == 200);
         using var auditWorkbook = await contact.GetAsync(auditPath + "&export=true");
         Assert.Equal(Modules.MasterData.MasterSpreadsheet.ExcelMediaType, auditWorkbook.Content.Headers.ContentType?.MediaType);
     }

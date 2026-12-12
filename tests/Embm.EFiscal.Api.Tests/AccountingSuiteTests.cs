@@ -273,7 +273,7 @@ public sealed partial class IdentityTenantTests
             Assert.Equal(DocumentRules.Action(type), handoff.GetProperty("action").GetString());
             Assert.True(handoff.GetProperty("sourceReadOnly").GetBoolean());
             Assert.False(handoff.GetProperty("transferAvailable").GetBoolean());
-            Assert.Equal("VerificationRequired", handoff.GetProperty("destinationEditLock").GetString());
+            Assert.Equal("NotRequired", handoff.GetProperty("destinationEditLock").GetString());
             Assert.NotEqual(Guid.Empty, handoff.GetProperty("accountingOperationId").GetGuid());
             Assert.Equal(handoff.GetRawText(), (await Json(owner, path)).GetRawText());
             await Expect(Mutate(owner, company.Path + $"/{type}/{id}", form, HttpMethod.Put), HttpStatusCode.NotFound);

@@ -27,7 +27,7 @@ internal static partial class ClientConnectEndpoints
             handoffVersion = "accountingsuite-outbound-v1",
             sourceSystem = "EMBM eFiscal",
             transport = "WindowsBridgeRequired",
-            destinationEditLock = "VerificationRequired",
+            destinationEditLock = "NotRequired",
             modules = new[]
             {
                 new { documentType = "SalesInvoice", action = DocumentRules.Action("SalesInvoice"), accounting = "DraftReadbackVerified", fiscalEvidence = "InternalStructuredInvoice" },
@@ -93,7 +93,7 @@ internal static partial class ClientConnectEndpoints
             document.Type, document.Number, document.BranchId, document.CommittedAt,
             action = DocumentRules.Action(type),
             sourceReadOnly = true,
-            destinationEditLock = "VerificationRequired",
+            destinationEditLock = "NotRequired",
             transferAvailable = false,
             financialDirection = type == "CreditMemo" ? "Reversal" : "Original",
             relationship = new { document.SourceDocumentId, document.HistoricalInvoiceReferenceId, document.ExternalOrderKey,

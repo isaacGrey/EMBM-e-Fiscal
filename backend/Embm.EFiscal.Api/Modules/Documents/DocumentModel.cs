@@ -1,3 +1,4 @@
+using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.Reconciliation;
 using System.Text.Json;
 using Embm.EFiscal.Api.Modules.MasterData;
@@ -15,6 +16,11 @@ internal static class DocumentModel
         document.HasIndex(x => new { x.SubscriberId, x.CompanyId, x.Type, x.Number }).IsUnique();
         document.HasIndex(x => new { x.SubscriberId, x.CompanyId, x.Type, x.Date, x.Id });
         document.HasIndex(x => new { x.SubscriberId, x.CompanyId, x.SourceDocumentId });
+        document.HasIndex(x => new { x.SubscriberId, x.CommittedAt }).HasFilter("""
+            "ManualBillingTermId" IS NOT NULL AND "Type" = 'SalesInvoice'
+            """);
+        document.HasOne<ManualBillingTerm>().WithMany().HasForeignKey(x => new { x.SubscriberId, Id = x.ManualBillingTermId })
+            .HasPrincipalKey(x => new { x.SubscriberId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         document.HasOne<Company>().WithMany().HasForeignKey(x => new { x.SubscriberId, x.CompanyId })
             .HasPrincipalKey(x => new { x.SubscriberId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         document.HasOne<Branch>().WithMany().HasForeignKey(x => new { x.SubscriberId, x.CompanyId, Id = x.BranchId })
@@ -34,11 +40,12 @@ internal static class DocumentModel
         document.ToTable(t =>
         {
             t.HasCheckConstraint("CK_Documents_Action", """
-                ("Type" = 'SalesOrder' AND "Credits" = 0 AND "SourceDocumentId" IS NULL AND "ExternalOrderKey" IS NULL AND "HistoricalInvoiceReferenceId" IS NULL) OR
-                ("Type" = 'SalesInvoice' AND "Credits" = 1 AND "HistoricalInvoiceReferenceId" IS NULL AND ("SourceDocumentId" IS NULL OR "ExternalOrderKey" IS NULL)) OR
-                ("Type" = 'CreditMemo' AND "Credits" = 1 AND "ExternalOrderKey" IS NULL AND
+                ("Credits" = CASE WHEN "Type" = 'SalesOrder' OR "ManualBillingTermId" IS NOT NULL THEN 0 ELSE 1 END) AND
+                (("Type" = 'SalesOrder' AND "ManualBillingTermId" IS NULL AND "SourceDocumentId" IS NULL AND "ExternalOrderKey" IS NULL AND "HistoricalInvoiceReferenceId" IS NULL) OR
+                ("Type" = 'SalesInvoice' AND "HistoricalInvoiceReferenceId" IS NULL AND ("SourceDocumentId" IS NULL OR "ExternalOrderKey" IS NULL)) OR
+                ("Type" = 'CreditMemo' AND "ExternalOrderKey" IS NULL AND
                   (("SourceDocumentId" IS NOT NULL AND "HistoricalInvoiceReferenceId" IS NULL) OR
-                   ("DevelopmentFixture" AND "SourceDocumentId" IS NULL AND "HistoricalInvoiceReferenceId" IS NOT NULL)))
+                   ("DevelopmentFixture" AND "SourceDocumentId" IS NULL AND "HistoricalInvoiceReferenceId" IS NOT NULL))))
                 """);
             t.HasCheckConstraint("CK_Documents_Amounts", """
                 "LineCount" BETWEEN 1 AND 100 AND "Precision" BETWEEN 0 AND 6 AND "ExchangeRate" > 0

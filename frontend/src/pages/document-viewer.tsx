@@ -92,7 +92,8 @@ export function DocumentViewer({ base, type, id, options }: { base: string; type
   const details: [string, React.ReactNode][] = [
     ['Customer', doc.customerCode + ' · ' + doc.customerName], ['Document date', doc.date], ['Due date', result.dueDate], ['Currency', doc.currency],
     ['Exchange rate', result.exchangeRate], ['Branch', result.parties.branchCode + ' · ' + result.parties.branchName],
-    ['Credit consumption', doc.credits ? '1 credit consumed' : '0 credits'], ['PDF rendering', statusName(result.rendering)],
+    ['Billing', doc.payAsYouGo ? 'Pay as you go' : doc.credits ? '1 credit consumed' : '0 credits'],
+    ['PDF rendering', statusName(result.rendering)],
     ['Electronic delivery', statusName(result.electronicDelivery)], ['Accounting synchronization', statusName(result.accounting)],
     ['BIR reporting', statusName(result.regulator)],
   ]

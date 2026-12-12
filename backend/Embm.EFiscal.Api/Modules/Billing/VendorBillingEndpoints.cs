@@ -21,6 +21,8 @@ internal static class VendorBillingEndpoints
         var vendor = app.MapGroup("/api/vendor/billing").RequireAuthorization("vendor").AddEndpointFilter(ApiSupport.Protect);
         vendor.MapGet("/wallets", Wallets).AddEndpointFilter(RequireManagement);
         vendor.MapPost("/wallets/{subscriber:guid}/adjustments", Adjust).AddEndpointFilter(RequireManagement);
+        vendor.MapGet("/wallets/{subscriber:guid}/manual-billing", ManualBilling.Read).AddEndpointFilter(RequireManagement);
+        vendor.MapPut("/wallets/{subscriber:guid}/manual-billing", ManualBilling.Update).AddEndpointFilter(RequireManagement);
         if (!app.Environment.IsDevelopment()) return;
         vendor.MapGet("/catalog", Catalog);
         vendor.MapGet("/monitor", Monitor);
@@ -146,7 +148,9 @@ internal static class VendorBillingEndpoints
                           orderby subscriber.Name, subscriber.Id
                           select new
                           {
-                              SubscriberId = subscriber.Id, subscriber.Name,
+                              SubscriberId = subscriber.Id, subscriber.Name, manual = subscriber.Billing == Tenants.ConnectionRequests.Manual,
+                              invoiceRate = db.ManualBillingTerms.Where(x => x.SubscriberId == subscriber.Id)
+                                  .OrderByDescending(x => x.Revision).Select(x => x.InvoiceRate).FirstOrDefault(),
                               available = db.CreditLots.Where(x => x.WalletId == wallet.Id && x.EffectiveAt <= now &&
                                   (x.ExpiresAt == null || x.ExpiresAt > now)).Sum(x => (long)(x.Remaining - x.Reserved)),
                               used = db.CreditLedgerEntries.Where(x => x.WalletId == wallet.Id && x.EventType == "Consumption").Sum(x => (long)x.Quantity)

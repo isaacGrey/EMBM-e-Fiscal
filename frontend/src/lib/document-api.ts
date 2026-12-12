@@ -6,13 +6,13 @@ export type Choice = { id: string; code: string; name: string }
 export type TemplateChoice = { id: string | null; name: string; version: number }
 export type DocumentOptions = {
   canWrite: boolean; canCommit: boolean; canExport: boolean; canResend: boolean; canBuyCredits: boolean; development: boolean
-  availableCredits: number | null; branches: Choice[]
+  availableCredits: number | null; billingChargePhp: number | null; branches: Choice[]
   templates: { id: string; name: string; kind: 'pdf' | 'email'; isDefault: boolean; currentVersion: number }[]
 }
 export type DocumentReceipt = {
   id: string; type: DocumentType; number: string; date: string; customerId: string; customerCode: string; customerName: string
   branchId: string; currency: string; total: string; amountDue: string; credits: number; committedAt: string
-  developmentFixture: boolean; sourceDocumentId?: string; externalOrderNumber?: string
+  developmentFixture: boolean; payAsYouGo: boolean; sourceDocumentId?: string; externalOrderNumber?: string
 }
 export type DocumentRegisterRow = { document: DocumentReceipt; sourceNumber?: string; rendering: string; electronicDelivery: string; accounting: string; regulator: string }
 export type DocumentRegisterData = { items: DocumentRegisterRow[]; total: number; page: number; pageSize: number }
@@ -31,7 +31,7 @@ export type DocumentPreview = {
   senderProvider: string | null; recipientReady: boolean
   totals: Record<string, string>; parties: { customer: DocumentParty; seller: DocumentParty }; lines: DocumentLine[]
   recipients: string[]; recipient: string | null; pdfTemplate?: TemplateChoice; emailTemplate?: TemplateChoice
-  availableCredits: number | null; credits: number; remainingCredits: number | null
+  availableCredits: number | null; credits: number; remainingCredits: number | null; billingChargePhp: number | null
 }
 export type DeliveryAttempt = {
   id: string; jobId: string; attempt: number; status: string; recipient: string; providerReference?: string; attachmentSha256?: string

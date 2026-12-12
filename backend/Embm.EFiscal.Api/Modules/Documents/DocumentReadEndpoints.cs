@@ -50,12 +50,48 @@ internal static partial class DocumentEndpoints
             items = rows.Select(x => new { document = DocumentDtos.Receipt(x), sourceNumber = x.SourceDocument?.Number ?? x.ExternalOrderNumber,
                 rendering = x.Processing.Rendering, electronicDelivery = x.Processing.ElectronicDelivery, accounting = x.Processing.Accounting,
                 regulator = x.Processing.Regulator }) });
-        List<string[]> output = [["Number", "Date", "Customer", "Currency", "Total", "Credits", "Source", "Electronic delivery", "Accounting", "Regulator"]];
+        List<string[]> output = [["Number", "Date", "Customer", "Currency", "Total", "Credits", "Source", "Electronic delivery", "Accounting", "Regulator",
+            "Customer code", "Due date", "Gross sales", "Commercial discount", "Statutory discount", "VATable sales", "VAT-exempt sales",
+            "Zero-rated sales", "Non-VAT sales", "VAT", "Income withholding", "VAT withholding", "Amount due", "PHP exchange rate"]];
         output.AddRange(rows.Select(x => new[] { x.Number, x.Date.ToString("yyyy-MM-dd"), x.CustomerName, x.Currency, Money(x.Total), x.Credits.ToString(),
-            x.SourceDocument?.Number ?? x.ExternalOrderNumber ?? "", x.Processing.ElectronicDelivery, x.Processing.Accounting, x.Processing.Regulator }));
+            x.SourceDocument?.Number ?? x.ExternalOrderNumber ?? "", x.Processing.ElectronicDelivery, x.Processing.Accounting, x.Processing.Regulator,
+            x.CustomerCode, x.DueDate.ToString("yyyy-MM-dd"), Money(x.GrossSales), Money(x.CommercialDiscount), Money(x.StatutoryDiscount),
+            Money(x.VatableSales), Money(x.ExemptSales), Money(x.ZeroRatedSales), Money(x.NonVatSales), Money(x.Vat), Money(x.IncomeWithholding),
+            Money(x.VatWithholding), Money(x.AmountDue), Money(x.ExchangeRate) }));
         var extension = format ?? "csv";
-        return Results.File(MasterSpreadsheet.Write(output, extension, type),
+        var numericColumns = Enumerable.Range(12, 12).Append(4).Append(5).ToHashSet();
+        return Results.File(MasterSpreadsheet.Write(output, extension, type, numericColumns),
             extension == "xlsx" ? MasterSpreadsheet.ExcelMediaType : "text/csv; charset=utf-8", type + "-register." + extension);
+    }
+
+    private static async Task<IResult> CustomerSources(Guid subscriber, Guid company, string type, Guid customer, DateOnly? on,
+        string? q, string? adjustment, HttpContext http, EfiscalDbContext db, DocumentRelationships documents, CancellationToken ct)
+    {
+        if (type is not ("SalesInvoice" or "CreditMemo") ||
+            await Access(subscriber, company, Permission(type, true), http, db, ct) is not { } access)
+            return TenantAccess.Missing();
+        var sourceType = type == "SalesInvoice" ? "SalesOrder" : "SalesInvoice";
+        if (!access.Grant.Grants.Contains(Permission(sourceType, false))) return TenantAccess.Missing();
+        if (customer == Guid.Empty || !ApiSupport.Optional(q, 120) || adjustment is not (null or "Return" or "PriceAdjustment"))
+            return ApiSupport.Invalid("source", "Choose a customer and supported source filters.");
+        var source = documents.Scope(subscriber, company).AsNoTracking()
+            .Where(x => x.Type == sourceType && x.CustomerId == customer && (!on.HasValue || x.Date <= on));
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var pattern = Pattern(q);
+            source = source.Where(x => EF.Functions.ILike(x.Number, pattern, @"\"));
+        }
+        var allocations = db.DocumentAllocations.Where(x => x.SubscriberId == subscriber && x.CompanyId == company);
+        if (type == "SalesInvoice")
+            source = source.Where(x => x.Lines.Any(line => line.Quantity * line.BaseFactor >
+                allocations.Where(a => a.SourceLineId == line.Id).Sum(a => a.Quantity)));
+        else
+            source = source.Where(x => x.Lines.Any(line => line.StatutoryDiscount == 0 && line.IncomeWithholding == 0 && line.VatWithholding == 0 &&
+                line.Total > allocations.Where(a => a.SourceLineId == line.Id).Sum(a => a.Amount) &&
+                (adjustment == "PriceAdjustment" || line.Quantity > allocations.Where(a => a.SourceLineId == line.Id).Sum(a => a.Quantity))));
+        var items = await source.OrderByDescending(x => x.Date).ThenByDescending(x => x.CommittedAt).ThenBy(x => x.Id)
+            .Select(x => new { x.Id, x.Number, x.Date }).Take(50).ToArrayAsync(ct);
+        return Results.Ok(items);
     }
 
     private static async Task<IResult> Detail(Guid subscriber, Guid company, string type, Guid id, HttpContext http, EfiscalDbContext db,

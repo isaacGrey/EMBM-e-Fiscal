@@ -24,6 +24,16 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
         return wallet.HasValue ? await credits.Available(wallet.Value, DateTimeOffset.UtcNow, ct) : 0;
     }
 
+    public async Task<ManualBillingTerm?> MeteredTerms(TenantGrant access, string type, CancellationToken ct)
+    {
+        if (SalesOrder(type) || access.Subscriber.Billing != ConnectionRequests.Manual) return null;
+        var term = await ManualBilling.Current(db, access.Subscriber.Id, ct);
+        return term?.InvoiceRate is not null ? term : null;
+    }
+
+    public static string Confirmation(PreparedDocument prepared, ManualBillingTerm? term) =>
+        term is null ? prepared.Confirmation : Digest(new { prepared.Confirmation, TermId = term.Id });
+
     public async Task<FiscalDocument?> Commit(Guid subscriber, Guid companyId, string type, CommitInput request, HttpContext http, CancellationToken ct)
     {
         var key = Key(request.Key);
@@ -49,9 +59,10 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
         if (!await credits.AllowsOperations(subscriber, now, ct))
             throw new CommitmentConflict("The subscription does not allow new document commitment.");
         var prepared = await assembly.Prepare(scope.Company, actor, type, input, LocalFixture(scope.Grant), ct);
+        var term = await MeteredTerms(scope.Grant, type, ct);
         if (!SalesOrder(type) || request.Confirmation is not null)
-            if (request.Confirmation != prepared.Confirmation)
-                throw new CommitmentConflict("The current calculation or company settings differ from the confirmation. Preview again before committing.");
+            if (request.Confirmation != Confirmation(prepared, term))
+                throw new CommitmentConflict("The current calculation, company settings or billing terms changed. Preview again before committing.");
 
         var doc = prepared.Document;
         if (!SalesOrder(type))
@@ -62,8 +73,15 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
             Need(delivery.Recipient is not null && TestAddress(delivery.Recipient), "recipient", "Use an authorized .test customer address for the development fixture.");
         }
         var series = prepared.Series ?? throw new CommitmentConflict("Publish an effective numbering series for this company or branch.");
-        var reservation = await credits.Reserve(subscriber, companyId, actor, doc.Id, type, Action(type),
-            "document-" + Digest(new { companyId, actor, key }), now, ct);
+        CreditReservation? reservation = null;
+        if (term is not null)
+        {
+            doc.ManualBillingTermId = term.Id;
+            doc.Credits = 0;
+        }
+        else
+            reservation = await credits.Reserve(subscriber, companyId, actor, doc.Id, type, Action(type),
+                "document-" + Digest(new { companyId, actor, key }), now, ct);
         var issuedNext = await settings.Series(subscriber, companyId).Where(x => x.Type == type && x.Prefix == series.Prefix
             && x.NextNumber > x.InitialNumber).MaxAsync(x => (long?)x.NextNumber, ct);
         var sequence = Math.Max(series.NextNumber, issuedNext ?? 0);

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Badge, Button, Card, Dialog, DialogContent, ErrorState, Field, Input, Select } from '@/components/ui'
+import { Badge, Button, Card, Dialog, DialogContent, ErrorState, Field, Input, Money, Select } from '@/components/ui'
 import { api, apiBlob, ApiError, errorMessage, manilaDate } from '@/lib/account-api'
 import { masterRoot, type MasterFields, type MasterMenu } from '@/lib/master-data'
 import {
   documentLabels, documentsRoot, procedureName, type DocumentOptions, type DocumentPreview, type DocumentReceipt,
-  type DocumentRegisterData, type DocumentType, type EmailPreview, type ExternalSource, type SourceDocument,
+  type DocumentType, type EmailPreview, type ExternalSource, type SourceDocument,
 } from '@/lib/document-api'
 import { Reference } from './master-fields'
 import { SearchDropdown } from '@/components/search-dropdown'
@@ -60,11 +60,15 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const operation = useRef('')
   const nextLine = useRef(2)
   const menu = useQuery({ queryKey: ['master-data', master, 'menu'], queryFn: () => api<MasterMenu>(master), retry: false })
-  const pick = useQuery({ queryKey: ['fiscal-documents', base, 'source-lookup', sourceType, sourceSearch],
-    queryFn: () => api<DocumentRegisterData>(base + '/' + sourceType + '/register?q=' + encodeURIComponent(sourceSearch)),
-    enabled: sourcing === 'internal', retry: false })
   const linked = useQuery({ queryKey: ['fiscal-documents', base, 'source', sourceType, sourceId],
     queryFn: () => api<SourceDocument>(base + '/' + sourceType + '/' + sourceId + '/source-lines'), enabled: sourcing === 'internal' && !!sourceId, retry: false })
+  const selectedCustomer = customerId || linked.data?.document.customerId || ''
+  const openSources = !order && sourcing !== 'external' && !!selectedCustomer
+  const sourceFilters = new URLSearchParams({ customer: selectedCustomer, q: sourceSearch,
+    ...(date ? { on: date } : {}), ...(credit ? { adjustment: header.adjustmentKind } : {}) })
+  const pick = useQuery({ queryKey: ['fiscal-documents', base, 'source-lookup', type, sourceFilters.toString()],
+    queryFn: () => api<{ id: string; number: string; date: string }[]>(path + '/customer-sources?' + sourceFilters),
+    enabled: openSources, retry: false })
   const sourceKey = incoming || 'sample-order'
   const external = useQuery({ queryKey: ['fiscal-documents', base, 'external-source', sourceKey],
     queryFn: () => api<ExternalSource>(base + (historical ? '/historical-credit/' : '/external-order/') + encodeURIComponent(sourceKey)), enabled: sourcing === 'external', retry: false })
@@ -109,8 +113,22 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     operation.current = ''
   }
   function changeSource(value: string) {
-    modify(); setSourcing(value); setSourceId(''); setCustomerId(''); setAuthorizedRecipients([]); setRecipient('')
+    modify(); setSourcing(value); setSourceId(''); setCustomerId(selectedCustomer); setSourceSearch(''); setAuthorizedRecipients([]); setRecipient('')
     setLines(value === 'direct' ? [blankLine(nextLine.current++)] : [])
+  }
+  function changeCustomer(value: string) {
+    if (value === selectedCustomer) return
+    modify(); setCustomerId(value); setSourceId(''); setSourceSearch(''); setRecipient(''); setAuthorizedRecipients([])
+    if (sourcing === 'internal') {
+      setLines(credit ? [] : [blankLine(nextLine.current++)])
+      if (!credit) setSourcing('direct')
+    }
+  }
+  function selectSource(value: string) {
+    if (value === sourceId) return
+    modify(); setCustomerId(selectedCustomer); setSourceId(value); setRecipient(''); setAuthorizedRecipients([])
+    setSourcing(value || credit ? 'internal' : 'direct')
+    setLines(value || credit ? [] : [blankLine(nextLine.current++)])
   }
   function changeHeader(key: keyof typeof header, value: string) {
     modify(); setHeader(previous => ({ ...previous, [key]: value }))
@@ -190,7 +208,9 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   }
 
   const canReview = lines.length > 0 && !!branchId && !!date && (sourcing === 'direct' ? !!customerId : !!linked.data || !!external.data)
-  const ready = !!review && options.canCommit && review.seriesConfigured && (order || review.senderConfigured && review.recipientReady && (review.availableCredits ?? 0) > 0)
+  const billingCharge = review ? review.billingChargePhp : options.billingChargePhp
+  const missingCredits = !!review && (review.availableCredits ?? 0) < review.credits
+  const ready = !!review && options.canCommit && review.seriesConfigured && (order || review.senderConfigured && review.recipientReady && !missingCredits)
   const label = procedureName(type)
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!review) void preview('totals') }
   const emailChoice =
@@ -218,8 +238,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             <section className="doc-stack doc-entry-context" aria-labelledby="doc-details-title">
               <h2 id="doc-details-title">{credit ? 'Invoice to credit' : 'Transaction details'}</h2>
               <div className="doc-grid">
-                {sourcing === 'direct' && <Reference searchable base={master} id="doc-customer" label="Customer" kind="customers" value={customerId} required
-                  onChange={value => { modify(); setCustomerId(value); setRecipient(''); setAuthorizedRecipients([]) }} />}
+                {sourcing !== 'external' && <Reference searchable base={master} id="doc-customer" label="Customer" kind="customers"
+                  value={selectedCustomer} required onChange={changeCustomer} />}
                 <Field id="doc-date" label="Document date"><Input id="doc-date" type="date" value={date}
                   onChange={e => { modify(); setDate(e.target.value) }} required /></Field>
                 <Field id="doc-branch" label="Document branch"><Select id="doc-branch" value={branchId} required onChange={e => { modify(); setBranchId(e.target.value) }}>
@@ -237,21 +257,21 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 {menu.data?.definitions.some(definition => definition.key === 'items' && definition.canWrite) &&
                   <Link className="text-link" to={masterRoot + '/items'} target="_blank" rel="noreferrer">Manage items</Link>}
               </div>}
-              {sourcing === 'internal' && <div className="doc-stack">
-                <div className="doc-grid">
+              {(openSources || sourcing === 'internal' && !!sourceId) && <div className="doc-stack">
+                {openSources && <div className="doc-grid">
                   <Field id="doc-source" label={credit ? 'Original Sales Invoice' : 'Committed Sales Order'}>
-                    <div className="record-select"><Select id="doc-source" value={sourceId} required onChange={e => {
-                      modify(); setSourceId(e.target.value); setLines([]); setRecipient(''); setAuthorizedRecipients([])
-                    }}>
-                      <option value="">Select source document</option>
-                      {linked.data && !pick.data?.items.some(item => item.document.id === sourceId) &&
-                        <option value={sourceId}>{linked.data.document.number} · {linked.data.document.customerName}</option>}
-                      {pick.data?.items.map(({ document }) => <option key={document.id} value={document.id}>{document.number} · {document.customerName}</option>)}
+                    <div className="record-select"><Select id="doc-source" value={sourceId} required={credit || sourcing === 'internal'}
+                      onChange={e => selectSource(e.target.value)}>
+                      <option value="">{pick.isFetching ? 'Loading customer documents…' : pick.data?.length === 0
+                        ? 'No matching documents for this customer' : credit ? 'Select the original invoice' : 'Select a Sales Order (optional)'}</option>
+                      {linked.data && !pick.data?.some(item => item.id === sourceId) &&
+                        <option value={sourceId}>{linked.data.document.number} · {linked.data.document.date}</option>}
+                      {pick.data?.map(document => <option key={document.id} value={document.id}>{document.number} · {document.date}</option>)}
                     </Select><SearchDropdown id="doc-source" label={documentLabels[sourceType]} loading={pick.isFetching} onSearch={setSourceSearch}
-                      options={pick.data?.items.map(({ document }) => ({ value: document.id, label: document.number + ' · ' + document.customerName })) ?? []}
-                      choose={value => { modify(); setSourceId(value); setLines([]); setRecipient(''); setAuthorizedRecipients([]) }} /></div>
+                      options={pick.data?.map(document => ({ value: document.id, label: document.number + ' · ' + document.date })) ?? []}
+                      choose={selectSource} /></div>
                   </Field>
-                </div>
+                </div>}
                 {(pick.isError || linked.isError) && <ErrorState>{errorMessage(pick.error ?? linked.error)}</ErrorState>}
                 {linked.data && <>
                   <p><Link className="text-link" to={documentsRoot + '/' + sourceType + '/' + sourceId} target="_blank" rel="noreferrer">
@@ -375,15 +395,17 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               {!order && !review.recipientReady && <p className="doc-warning">{review.recipient
                 ? 'The development mailbox requires an authorized .test recipient.'
                 : 'Add an email under Master Data → Customers or select an authorized address in Delivery options.'}</p>}
-              {!order && (review.availableCredits ?? 0) < 1 && <p className="doc-warning">{options.canBuyCredits
+              {!order && missingCredits && <p className="doc-warning">{options.canBuyCredits
                 ? 'Buy Save & Send Credits to continue.'
                 : 'Ask the Account Owner to add Save & Send Credits.'}</p>}
               {!order && options.canCommit && review.seriesConfigured &&
-                (!review.senderConfigured || !review.recipientReady || (review.availableCredits ?? 0) < 1) &&
+                (!review.senderConfigured || !review.recipientReady || missingCredits) &&
                 <Button type="button" variant="light" onClick={() => void preview('totals')}>Refresh review</Button>}
             </div>}
-            {!order && <p className="doc-note">{review?.availableCredits ?? options.availableCredits ?? 0} credits available · 1 per Save &amp; Send</p>}
-            {review && !order && (review.availableCredits ?? 0) < 1 && options.canBuyCredits &&
+            {!order && <p className="doc-note">{billingCharge === null
+              ? <>{review?.availableCredits ?? options.availableCredits ?? 0} credits available · 1 per Save &amp; Send</>
+              : <>Pay as you go · <Money amount={billingCharge} /> to post this {documentLabels[type]}</>}</p>}
+            {!order && missingCredits && options.canBuyCredits &&
               <a className="text-link" href="/portal/client/credits#buy-credits" target="_blank" rel="noreferrer">Buy Credits in a new tab</a>}
             <div className="doc-review-actions">
               {review ? <Button type="button" disabled={!ready} onClick={() => order ? void commit() : setConfirm(true)}>{label}</Button>
@@ -433,8 +455,12 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             ['Document type', documentLabels[type]], ['Customer', review.customerName], ['Date', review.date],
             ['Calculated total', review.currency + ' ' + review.totals.total], ['Authorized recipient', review.recipient ?? '—'],
             ['PDF template', review.pdfTemplate?.name ?? '—'], ['Email template', review.emailTemplate?.name ?? '—'],
-            ['Available credits', review.availableCredits], ['Credits to consume', review.credits], ['Remaining credits', review.remainingCredits],
           ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+          {review.billingChargePhp === null
+            ? <><div><dt>Available credits</dt><dd>{review.availableCredits}</dd></div>
+              <div><dt>Credits to consume</dt><dd>{review.credits}</dd></div>
+              <div><dt>Remaining credits</dt><dd>{review.remainingCredits}</dd></div></>
+            : <div><dt>Pay as you go charge</dt><dd><Money amount={review.billingChargePhp} /></dd></div>}
         </dl><div className="doc-actions">
           <Button type="button" variant="light" onClick={() => setConfirm(false)}>Cancel</Button>
           <Button type="button" onClick={() => void commit()}>Confirm Save &amp; Send</Button>

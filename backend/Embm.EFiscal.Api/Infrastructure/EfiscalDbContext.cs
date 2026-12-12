@@ -48,6 +48,7 @@ public sealed class EfiscalDbContext(DbContextOptions<EfiscalDbContext> options)
     public DbSet<BillingPaymentMethod> BillingPaymentMethods => Set<BillingPaymentMethod>();
     public DbSet<AutoTopUpPreference> AutoTopUpPreferences => Set<AutoTopUpPreference>();
     public DbSet<CreditWallet> CreditWallets => Set<CreditWallet>();
+    public DbSet<ManualBillingTerm> ManualBillingTerms => Set<ManualBillingTerm>();
     public DbSet<CreditLot> CreditLots => Set<CreditLot>();
     public DbSet<CreditReservation> CreditReservations => Set<CreditReservation>();
     public DbSet<CreditLedgerEntry> CreditLedgerEntries => Set<CreditLedgerEntry>();
@@ -125,6 +126,7 @@ public sealed class EfiscalDbContext(DbContextOptions<EfiscalDbContext> options)
         Modules.Reporting.RegulatorySchemas.Configure(b);
         CompanyConfigurationModel.Configure(b);
         BillingModel.Configure(b);
+        ManualBilling.Configure(b);
         ConnectionRequests.Configure(b);
         OfficialEmail.Configure(b);
         CompanyDatabases.Configure(b);

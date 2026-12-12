@@ -30,7 +30,7 @@ type Subscription = { available: false } | {
   nextPlanName: string; renewalAmount: number; hasPaymentMethod: boolean; renewalAvailable: boolean; currentIncluded: number
   companies: { id: string; name: string }[]; users: number; topUp: AutoTopUp | null; packages: CreditPackage[]
   wallet: { available: number; included: number; purchased: number; reserved: number; used: number; expired: number; lots: Lot[] }
-} | { available: true; manual: true; companies: { id: string; name: string }[]; wallet: { available: number; used: number } }
+} | { available: true; manual: true; invoiceRate: number | null; companies: { id: string; name: string }[]; wallet: { available: number; used: number } }
 type ActiveSubscription = Extract<Subscription, { available: true; manual?: false }>
 const labels: Record<string, string> = {
   InitialSubscription: 'Initial subscription', SubscriptionRenewal: 'Subscription renewal', CreditTopUp: 'Credit top-up',
@@ -193,12 +193,16 @@ export function BillingWorkspace({ subscriber, section }: { subscriber: string; 
     <p>This account has no paid subscription or Save &amp; Send wallet. Sign in with a provisioned subscriber to manage billing.</p></Card>
   const data = summary.data
   if (data.manual) return <>
+    {data.invoiceRate !== null && <Card className="workspace-card billing-card"><h2>Pay as you go</h2>
+      <p>Post unlimited Sales Invoices at <Money amount={data.invoiceRate} /> per invoice. Sales Orders and Credit Memos have no usage charge.</p>
+    </Card>}
     <Card className="workspace-card billing-card"><h2>Save &amp; Send wallet</h2>
       <dl className="workspace-definitions">
         <Fact name="Available credits">{formatCount(data.wallet.available)}</Fact>
         <Fact name="Used credits">{formatCount(data.wallet.used)}</Fact>
       </dl>
-      <p>The EMBM eFiscal team allocates your credits. Sales Order saving uses zero credits.</p>
+      <p>{data.invoiceRate === null ? 'The EMBM eFiscal team allocates your credits. Sales Order saving uses zero credits.'
+        : 'Your prepaid credits stay available if you return to prepaid billing.'}</p>
     </Card>
     <CreditHistory base={base} companies={data.companies} />
   </>

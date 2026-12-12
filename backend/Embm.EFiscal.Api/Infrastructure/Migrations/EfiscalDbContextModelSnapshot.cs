@@ -343,6 +343,39 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.ToTable("CreditWallets");
                 });
 
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.Billing.ManualBillingTerm", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("EffectiveAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal?>("InvoiceRate")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SubscriberId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SubscriberId", "Revision")
+                        .IsUnique();
+
+                    b.ToTable("ManualBillingTerms", t =>
+                        {
+                            t.HasCheckConstraint("CK_ManualBillingTerms", "\"Revision\" > 0 AND (\"InvoiceRate\" IS NULL OR \"InvoiceRate\" > 0)");
+                        });
+                });
+
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.Billing.PackageVersion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1924,7 +1957,7 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
 
                     b.ToTable("DocumentAllocations", t =>
                         {
-                            t.HasCheckConstraint("CK_DocumentAllocation_Source", "(\"SourceLineId\" IS NOT NULL AND \"ExternalOrderKey\" IS NULL AND \"ExternalLineKey\" IS NULL) OR\n(\"SourceLineId\" IS NULL AND \"ExternalOrderKey\" IS NOT NULL AND \"ExternalLineKey\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_DocumentAllocation_Source", "(\"SourceLineId\" IS NOT NULL AND \"ExternalOrderKey\" IS NULL AND \"ExternalLineKey\" IS NULL) OR\r\n(\"SourceLineId\" IS NULL AND \"ExternalOrderKey\" IS NOT NULL AND \"ExternalLineKey\" IS NOT NULL)");
                         });
                 });
 
@@ -2243,6 +2276,9 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.Property<int>("LineCount")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("ManualBillingTermId")
+                        .HasColumnType("uuid");
+
                     b.Property<decimal>("NonVatSales")
                         .HasPrecision(28, 8)
                         .HasColumnType("numeric(28,8)");
@@ -2302,6 +2338,11 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("SubscriberId", "CommittedAt")
+                        .HasFilter("\"ManualBillingTermId\" IS NOT NULL AND \"Type\" = 'SalesInvoice'");
+
+                    b.HasIndex("SubscriberId", "ManualBillingTermId");
+
                     b.HasIndex("SubscriberId", "CompanyId", "BranchId");
 
                     b.HasIndex("SubscriberId", "CompanyId", "CustomerId");
@@ -2319,9 +2360,9 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
 
                     b.ToTable("FiscalDocuments", t =>
                         {
-                            t.HasCheckConstraint("CK_Documents_Action", "(\"Type\" = 'SalesOrder' AND \"Credits\" = 0 AND \"SourceDocumentId\" IS NULL AND \"ExternalOrderKey\" IS NULL AND \"HistoricalInvoiceReferenceId\" IS NULL) OR\n(\"Type\" = 'SalesInvoice' AND \"Credits\" = 1 AND \"HistoricalInvoiceReferenceId\" IS NULL AND (\"SourceDocumentId\" IS NULL OR \"ExternalOrderKey\" IS NULL)) OR\n(\"Type\" = 'CreditMemo' AND \"Credits\" = 1 AND \"ExternalOrderKey\" IS NULL AND\n  ((\"SourceDocumentId\" IS NOT NULL AND \"HistoricalInvoiceReferenceId\" IS NULL) OR\n   (\"DevelopmentFixture\" AND \"SourceDocumentId\" IS NULL AND \"HistoricalInvoiceReferenceId\" IS NOT NULL)))");
+                            t.HasCheckConstraint("CK_Documents_Action", "(\"Credits\" = CASE WHEN \"Type\" = 'SalesOrder' OR \"ManualBillingTermId\" IS NOT NULL THEN 0 ELSE 1 END) AND\r\n((\"Type\" = 'SalesOrder' AND \"ManualBillingTermId\" IS NULL AND \"SourceDocumentId\" IS NULL AND \"ExternalOrderKey\" IS NULL AND \"HistoricalInvoiceReferenceId\" IS NULL) OR\r\n(\"Type\" = 'SalesInvoice' AND \"HistoricalInvoiceReferenceId\" IS NULL AND (\"SourceDocumentId\" IS NULL OR \"ExternalOrderKey\" IS NULL)) OR\r\n(\"Type\" = 'CreditMemo' AND \"ExternalOrderKey\" IS NULL AND\r\n  ((\"SourceDocumentId\" IS NOT NULL AND \"HistoricalInvoiceReferenceId\" IS NULL) OR\r\n   (\"DevelopmentFixture\" AND \"SourceDocumentId\" IS NULL AND \"HistoricalInvoiceReferenceId\" IS NOT NULL))))");
 
-                            t.HasCheckConstraint("CK_Documents_Amounts", "\"LineCount\" BETWEEN 1 AND 100 AND \"Precision\" BETWEEN 0 AND 6 AND \"ExchangeRate\" > 0\nAND \"Total\" >= 0 AND \"AmountDue\" = \"Total\" - \"IncomeWithholding\" - \"VatWithholding\"\nAND \"AmountDue\" >= 0");
+                            t.HasCheckConstraint("CK_Documents_Amounts", "\"LineCount\" BETWEEN 1 AND 100 AND \"Precision\" BETWEEN 0 AND 6 AND \"ExchangeRate\" > 0\r\nAND \"Total\" >= 0 AND \"AmountDue\" = \"Total\" - \"IncomeWithholding\" - \"VatWithholding\"\r\nAND \"AmountDue\" >= 0");
                         });
                 });
 
@@ -2431,7 +2472,7 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
 
                     b.ToTable("FiscalDocumentLines", t =>
                         {
-                            t.HasCheckConstraint("CK_DocumentLines_Amounts", "\"Position\" BETWEEN 1 AND 100 AND \"Quantity\" >= 0 AND \"BaseFactor\" > 0\nAND \"Total\" = \"VatableSales\" + \"ExemptSales\" + \"ZeroRatedSales\" + \"NonVatSales\" + \"Vat\" AND \"Total\" >= 0");
+                            t.HasCheckConstraint("CK_DocumentLines_Amounts", "\"Position\" BETWEEN 1 AND 100 AND \"Quantity\" >= 0 AND \"BaseFactor\" > 0\r\nAND \"Total\" = \"VatableSales\" + \"ExemptSales\" + \"ZeroRatedSales\" + \"NonVatSales\" + \"Vat\" AND \"Total\" >= 0");
                         });
                 });
 
@@ -3597,7 +3638,7 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CK_Accreditation_Category", "\"Number\" > 0 AND \"Category\" IN ('Application','Checklist','Requirement','MaterialChange','Infrastructure')");
 
-                            t.HasCheckConstraint("CK_Accreditation_Evidence", "(\"Filename\" IS NULL AND \"ContentType\" IS NULL AND \"Size\" IS NULL AND \"Sha256\" IS NULL) OR\n(\"Filename\" IS NOT NULL AND \"ContentType\" IS NOT NULL AND \"Size\" IS NOT NULL AND\n \"Size\" BETWEEN 1 AND 2097152 AND \"Sha256\" IS NOT NULL AND length(\"Sha256\") = 64)");
+                            t.HasCheckConstraint("CK_Accreditation_Evidence", "(\"Filename\" IS NULL AND \"ContentType\" IS NULL AND \"Size\" IS NULL AND \"Sha256\" IS NULL) OR\r\n(\"Filename\" IS NOT NULL AND \"ContentType\" IS NOT NULL AND \"Size\" IS NOT NULL AND\r\n \"Size\" BETWEEN 1 AND 2097152 AND \"Sha256\" IS NOT NULL AND length(\"Sha256\") = 64)");
                         });
                 });
 
@@ -3898,7 +3939,7 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
 
                     b.ToTable("RegulatorRestrictions", null, t =>
                         {
-                            t.HasCheckConstraint("CK_RegulatorRestriction_Scope", "(\"RdoCode\" IS NOT NULL AND \"SubscriberId\" IS NULL AND \"CompanyId\" IS NULL) OR\n(\"RdoCode\" IS NULL AND \"SubscriberId\" IS NOT NULL AND \"CompanyId\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_RegulatorRestriction_Scope", "(\"RdoCode\" IS NOT NULL AND \"SubscriberId\" IS NULL AND \"CompanyId\" IS NULL) OR\r\n(\"RdoCode\" IS NULL AND \"SubscriberId\" IS NOT NULL AND \"CompanyId\" IS NOT NULL)");
                         });
                 });
 
@@ -3933,7 +3974,7 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CK_RegulatoryAuthorization_Document", " \"DocumentType\" IN ('SalesInvoice', 'CreditMemo') ");
 
-                            t.HasCheckConstraint("CK_RegulatoryAuthorization_Kind", "\"Kind\" IN ('PermitToIssue', 'EisCertification', 'PermitToTransmit', 'CasRegistration', 'PermitToUse',\n  'AcknowledgmentCertificate', 'Other')");
+                            t.HasCheckConstraint("CK_RegulatoryAuthorization_Kind", "\"Kind\" IN ('PermitToIssue', 'EisCertification', 'PermitToTransmit', 'CasRegistration', 'PermitToUse',\r\n  'AcknowledgmentCertificate', 'Other')");
                         });
                 });
 
@@ -6689,6 +6730,15 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.Billing.ManualBillingTerm", b =>
+                {
+                    b.HasOne("Embm.EFiscal.Api.Modules.Tenants.Subscriber", null)
+                        .WithMany()
+                        .HasForeignKey("SubscriberId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.Billing.Payment", b =>
                 {
                     b.HasOne("Embm.EFiscal.Api.Modules.Billing.CheckoutOrder", null)
@@ -7115,6 +7165,12 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .HasPrincipalKey("SubscriberId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Embm.EFiscal.Api.Modules.Billing.ManualBillingTerm", null)
+                        .WithMany()
+                        .HasForeignKey("SubscriberId", "ManualBillingTermId")
+                        .HasPrincipalKey("SubscriberId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Embm.EFiscal.Api.Modules.Tenants.Branch", null)
                         .WithMany()
