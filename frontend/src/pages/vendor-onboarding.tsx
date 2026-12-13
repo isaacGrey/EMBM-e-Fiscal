@@ -136,7 +136,7 @@ function ManualCompanySetup({ request, canManageCredits }: { request: string; ca
       : <CompanyWizard path={'/vendor/onboarding/' + id} rdos={rdos} suggestedCompany={{
         registeredName: name, email, phone, address: profile?.address ?? '', businessClassification: profile?.businessClassification ?? '',
         tradeName: profile?.tradeName ?? '',
-      }} suggestedTaxpayer={profile ? { tin: profile.tin, vatStatus: profile.vatStatus, rdoCode: profile.rdoCode,
+      }} suggestedLogo={profile?.logo} suggestedTaxpayer={profile ? { tin: profile.tin, vatStatus: profile.vatStatus, rdoCode: profile.rdoCode,
         registrationDetails: profile.registrationDetails } : undefined}
         complete={() => {
           void setup.refetch()

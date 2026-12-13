@@ -2,6 +2,7 @@ using System.Net.Mail;
 using System.Text.Json;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Billing;
+using Embm.EFiscal.Api.Modules.CompanyConfiguration;
 using Microsoft.EntityFrameworkCore;
 
 namespace Embm.EFiscal.Api.Modules.Tenants;
@@ -32,7 +33,7 @@ internal static class ConnectionRequests
     private sealed record Intake(string? CompanyName, string? ContactName, string? Email, string? Phone,
         string? Connection, string? Notes, bool ContactConsent, SubmittedCompanyProfile? Profile);
     private sealed record SubmittedCompanyProfile(string? Address, string? Tin, string? VatStatus, string? RdoCode,
-        string? RegistrationDetails, string? BusinessClassification, string? TradeName);
+        string? RegistrationDetails, string? BusinessClassification, string? TradeName, string? Logo);
     private sealed record Approval(int UserLimit);
 
     internal static void Configure(ModelBuilder model)
@@ -92,6 +93,8 @@ internal static class ConnectionRequests
         if (!ApiSupport.Text(profile.RegistrationDetails, 500) || !ApiSupport.Text(profile.BusinessClassification, 60) ||
             !ApiSupport.Optional(profile.TradeName, 150))
             return ApiSupport.Invalid("registrationDetails", "Enter the business classification and BIR registration details.");
+        if (!TemplateRules.ValidLogo(profile.Logo))
+            return ApiSupport.Invalid("logo", TemplateRules.LogoSizeMessage);
         var now = DateTimeOffset.UtcNow;
         var request = new ConnectionRequest
         {

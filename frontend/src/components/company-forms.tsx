@@ -1,8 +1,8 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button, Card, ErrorState, Field, Input, Select } from './ui'
 import { api, errorMessage, manilaDate, type BranchInput, type CompanyInput, type RdoReference, type TaxpayerInput } from '@/lib/account-api'
-import { invoiceLogoSize, logoUploadLimit, readCompanyLogo } from '@/lib/company-logo'
+import { CompanyLogoField, type CompanyLogo } from './company-logo-field'
 import { InvoicePermitFields, permitValues } from './invoice-permit-fields'
 
 const emptyCompany: CompanyInput = { code: '', registeredName: '', tradeName: '', businessClassification: '', address: '', email: '', phone: '' }
@@ -88,20 +88,19 @@ const initialSeries = [
 
 export type CreatedCompany = { id: string; code: string; registeredName: string; databaseProvisioned?: boolean }
 
-export function CompanyWizard({ path, rdos, complete, suggestedCompany, suggestedTaxpayer }: {
+export function CompanyWizard({ path, rdos, complete, suggestedCompany, suggestedTaxpayer, suggestedLogo }: {
   path: string; rdos: RdoReference[]; complete: (company: CreatedCompany) => void
   suggestedCompany?: Partial<Omit<CompanyInput, 'code'>>
   suggestedTaxpayer?: Partial<Pick<TaxpayerInput, 'tin' | 'vatStatus' | 'rdoCode' | 'registrationDetails'>>
+  suggestedLogo?: string | null
 }) {
   const [index, setIndex] = useState(0)
   const [operationId] = useState(() => crypto.randomUUID())
   const [company, setCompany] = useState({ ...emptyCompany, ...suggestedCompany })
   const [taxpayer, setTaxpayer] = useState({ ...emptyTaxpayer, effectiveFrom: manilaDate(), ...suggestedTaxpayer })
   const [branch, setBranch] = useState({ ...emptyBranch, address: suggestedCompany?.address ?? '' })
-  const [logo, setLogo] = useState<Awaited<ReturnType<typeof readCompanyLogo>> | null>(null)
-  const logoInput = useRef<HTMLInputElement>(null)
-  const [logoError, setLogoError] = useState('')
-  const [loadingLogo, setLoadingLogo] = useState(false)
+  const [logo, setLogo] = useState<CompanyLogo | null>(() => suggestedLogo ? { dataUrl: suggestedLogo } : null)
+  const [logoBlocked, setLogoBlocked] = useState(false)
   const [series, setSeries] = useState(initialSeries)
   const [startDate, setStartDate] = useState(manilaDate())
   const [recordPermit, setRecordPermit] = useState(false)
@@ -118,22 +117,12 @@ export function CompanyWizard({ path, rdos, complete, suggestedCompany, suggeste
     ['Effective date', taxpayer.effectiveFrom],
     ['Branch', branch.code + ' · ' + branch.name],
     ['Branch address', branch.address],
-    ['Company logo', logo ? `${logo.width} × ${logo.height} px` : 'No logo selected'],
+    ['Company logo', logo?.width && logo.height ? `${logo.width} × ${logo.height} px` : logo ? 'Logo selected' : 'No logo selected'],
   ]
-
-  async function loadLogo(file?: File) {
-    setLogo(null)
-    setLogoError('')
-    if (!file) return
-    setLoadingLogo(true)
-    try { setLogo(await readCompanyLogo(file)) }
-    catch (failure) { setLogoError(errorMessage(failure)) }
-    finally { setLoadingLogo(false) }
-  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (loadingLogo || logoError) return
+    if (logoBlocked) return
     if (index < steps.length - 1) {
       setError('')
       if (index === 3 && recordPermit) {
@@ -167,17 +156,7 @@ export function CompanyWizard({ path, rdos, complete, suggestedCompany, suggeste
     <h2>{steps[index]}</h2>
     <form className="workspace-form" onSubmit={event => void submit(event)}>
       {index === 0 && <><CompanyFields value={company} change={setCompany} />
-        <Field id="setup-company-logo" label="Company logo (PNG)" error={logoError || undefined}>
-          <Input id="setup-company-logo" type="file" accept="image/png" ref={logoInput} disabled={loadingLogo}
-            aria-describedby="setup-logo-limits" aria-invalid={!!logoError} onChange={event => void loadLogo(event.target.files?.[0])} />
-        </Field>
-        <small id="setup-logo-limits">{logoUploadLimit} {invoiceLogoSize}</small>
-        {logo && <div className="onboarding-logo"><img alt="Company logo preview" src={logo.dataUrl} />
-          <span>{logo.width} × {logo.height} px</span>
-          <Button type="button" variant="light" onClick={() => {
-            setLogo(null)
-            if (logoInput.current) logoInput.current.value = ''
-          }}>Remove logo</Button></div>}
+        <CompanyLogoField id="setup-company-logo" logo={logo} onChange={setLogo} onBlocked={setLogoBlocked} />
       </>}
       {index === 1 && <TaxpayerFields value={taxpayer} change={setTaxpayer} rdos={rdos} />}
       {index === 2 && <BranchFields value={branch} change={setBranch} rdos={rdos} />}
@@ -215,7 +194,7 @@ export function CompanyWizard({ path, rdos, complete, suggestedCompany, suggeste
       {error && <ErrorState>{error}</ErrorState>}
       <div className="access-actions">
         {index > 0 && <Button type="button" variant="light" disabled={busy} onClick={() => { setError(''); setIndex(index - 1) }}><ChevronLeft size={16} /> Back</Button>}
-        <Button type="submit" disabled={busy || loadingLogo || !!logoError || (index === 1 && !rdos.length)}>
+        <Button type="submit" disabled={busy || logoBlocked || (index === 1 && !rdos.length)}>
           {index === 4 ? busy ? 'Completing setup…' : 'Complete Company Setup' : 'Continue'} <ChevronRight size={16} />
         </Button>
       </div>

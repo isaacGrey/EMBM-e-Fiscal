@@ -60,6 +60,7 @@ export type WorkspaceData = { subscribers: Subscriber[]; active: ActiveContext |
 export type CompanyInput = { code: string; registeredName: string; tradeName: string; businessClassification: string; address: string; email: string; phone: string }
 export type SubmittedCompanyProfile = {
   address: string; tin: string; vatStatus: string; rdoCode: string; registrationDetails: string; businessClassification: string; tradeName: string
+  logo?: string | null
 }
 export type TaxpayerInput = { tin: string; vatStatus: string; rdoCode: string; effectiveFrom: string; registrationDetails: string; permitReference: string }
 export type BranchInput = { type: string; code: string; name: string; address: string; taxRegistration: string; rdoCode: string; contact: string }

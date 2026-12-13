@@ -11,6 +11,8 @@ test('client request reaches vendor onboarding and the owner can allocate credit
   const company = 'Synthetic Intake ' + id
   const email = 'intake-' + id + '@example.test'
   const address = 'Synthetic registered office\nFictional City, Philippines'
+  const logo = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQTV8DAAHtATlNfC2AAAAAAElFTkSuQmCC'
+  const logoUrl = 'data:image/png;base64,' + logo
   const failures: string[] = []
   page.on('pageerror', error => failures.push(error.message))
   page.on('response', response => {
@@ -29,6 +31,13 @@ test('client request reaches vendor onboarding and the owner can allocate credit
   await page.getByLabel('VAT registration status').selectOption('VAT')
   await page.getByLabel('Business classification').fill('Corporation')
   await page.getByLabel('BIR registration details').fill('Synthetic BIR registration reference')
+  const upload = page.getByLabel('Company logo (PNG, optional)')
+  await upload.setInputFiles({ name: 'invalid-logo.png', mimeType: 'image/png', buffer: Buffer.from('invalid') })
+  await expect(upload).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByRole('button', { name: 'Submit connection request' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Remove logo' }).click()
+  await upload.setInputFiles({ name: 'synthetic-logo.png', mimeType: 'image/png', buffer: Buffer.from(logo, 'base64') })
+  await expect(page.getByRole('img', { name: 'Company logo preview' })).toHaveAttribute('src', logoUrl)
   await page.getByLabel('Connection type').selectOption('AccountingSuite / 1C')
   await page.getByRole('checkbox', { name: /I agree/ }).check()
   await page.getByRole('button', { name: 'Submit connection request' }).click()
@@ -44,6 +53,7 @@ test('client request reaches vendor onboarding and the owner can allocate credit
   await expect(inquiry.getByRole('link', { name: 'Reply by email' })).toHaveAttribute('href', new RegExp('^mailto:' + email))
   await inquiry.getByText('Submitted company profile', { exact: true }).click()
   await expect(inquiry.getByText('000-000-000', { exact: true })).toBeVisible()
+  await expect(inquiry.getByRole('img', { name: 'Submitted company logo' })).toHaveAttribute('src', logoUrl)
   await inquiry.getByRole('button', { name: 'Mark contacted' }).click()
   await inquiry.getByRole('button', { name: 'Approve company setup' }).click()
   await inquiry.getByRole('link', { name: 'Create company file' }).click()
@@ -53,6 +63,7 @@ test('client request reaches vendor onboarding and the owner can allocate credit
   await page.getByLabel('Company File Code').fill('M-' + id.toUpperCase())
   await expect(page.getByLabel('Business Classification')).toHaveValue('Corporation')
   await expect(page.getByLabel('Registered Address')).toHaveValue(address)
+  await expect(page.getByRole('img', { name: 'Company logo preview' })).toHaveAttribute('src', logoUrl)
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByLabel('Registered TIN')).toHaveValue('000-000-000')
   await expect(page.getByLabel('VAT Registration Status')).toHaveValue('VAT')

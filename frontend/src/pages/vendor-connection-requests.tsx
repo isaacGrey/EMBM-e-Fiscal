@@ -86,11 +86,15 @@ function RequestCard({ item, refresh }: { item: Request; refresh: () => Promise<
     {item.hasProfile && <details onToggle={event => setShowProfile(event.currentTarget.open)}>
       <summary>Submitted company profile</summary>
       {showProfile && (profile.isPending ? <LoadingState /> : profile.isError ? <ErrorState>{errorMessage(profile.error)}</ErrorState> :
-        <dl className="workspace-definitions">{[
+        <><dl className="workspace-definitions">{[
           ['Registered address', profile.data.address], ['TIN', profile.data.tin], ['Registered RDO', profile.data.rdoCode],
           ['VAT registration', profile.data.vatStatus], ['BIR registration details', profile.data.registrationDetails],
           ['Business classification', profile.data.businessClassification], ['Trade name', profile.data.tradeName],
-        ].filter(([, value]) => value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>)}
+        ].filter(([, value]) => value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+          {profile.data.logo && <div className="onboarding-logo">
+            <img src={profile.data.logo} alt="Submitted company logo" width={48} height={48} style={{ objectFit: 'contain' }} />
+          </div>}
+        </>)}
     </details>}
     {error && <ErrorState>{error}</ErrorState>}
     <div className="access-actions">

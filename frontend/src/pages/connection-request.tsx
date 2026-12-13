@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { PageIntro } from '@/components/public-content'
+import { CompanyLogoField, type CompanyLogo } from '@/components/company-logo-field'
 import { Button, Card, ErrorState, Field, Input, Select } from '@/components/ui'
 import { api, errorMessage } from '@/lib/account-api'
 
@@ -8,10 +9,12 @@ export function ConnectionRequest() {
   const [pending, setPending] = useState(false)
   const [reference, setReference] = useState('')
   const [error, setError] = useState('')
+  const [logo, setLogo] = useState<CompanyLogo | null>(null)
+  const [logoBlocked, setLogoBlocked] = useState(false)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending) return
+    if (pending || logoBlocked) return
     const data = new FormData(event.currentTarget)
     setPending(true)
     setError('')
@@ -20,7 +23,7 @@ export function ConnectionRequest() {
       const { address, tin, vatStatus, rdoCode, registrationDetails, businessClassification, tradeName, ...contact } = fields
       const result = await api<{ reference: string }>('/connection-requests', 'POST', {
         ...contact, contactConsent: data.has('contactConsent'),
-        profile: { address, tin, vatStatus, rdoCode, registrationDetails, businessClassification, tradeName },
+        profile: { address, tin, vatStatus, rdoCode, registrationDetails, businessClassification, tradeName, logo: logo?.dataUrl ?? null },
       })
       setReference(result.reference)
     } catch (failure) {
@@ -71,6 +74,7 @@ export function ConnectionRequest() {
                 <textarea className="control" id="request-reg" name="registrationDetails" rows={2} maxLength={500}
                   placeholder="Registration reference and applicable branch details" required />
               </Field>
+              <CompanyLogoField id="request-logo" label="Company logo (PNG, optional)" logo={logo} onChange={setLogo} onBlocked={setLogoBlocked} />
               <Field id="request-connection" label="Connection type">
                 <Select id="request-connection" name="connection" required defaultValue="">
                   <option value="">Choose how you’ll use eFiscal</option>
@@ -85,7 +89,7 @@ export function ConnectionRequest() {
               <label className="check-row"><input type="checkbox" name="contactConsent" required />
                 I agree that EMBM Services OPC may use these details to contact me and set up my company file.</label>
               {error && <ErrorState>{error}</ErrorState>}
-              <div><Button type="submit">{pending ? 'Submitting…' : 'Submit connection request'}</Button></div>
+              <div><Button type="submit" disabled={logoBlocked}>{pending ? 'Submitting…' : 'Submit connection request'}</Button></div>
             </fieldset>
           </form>
         </>}
