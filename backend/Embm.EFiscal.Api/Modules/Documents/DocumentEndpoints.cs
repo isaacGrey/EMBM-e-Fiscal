@@ -2,6 +2,7 @@ using System.Data;
 using System.Text.Json;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Billing;
+using Embm.EFiscal.Api.Modules.CompanyConfiguration;
 using Embm.EFiscal.Api.Modules.MasterData;
 using Embm.EFiscal.Api.Modules.Reporting;
 using Embm.EFiscal.Api.Modules.Tenants;
@@ -27,6 +28,7 @@ internal static partial class DocumentEndpoints
         group.MapGet("/historical-credit/{reference:guid}", HistoricalSource).WithMetadata(new CompanyActivity.TransientOperation());
         group.MapGet("/commit-result/{key}", RecoverCommit);
         group.MapGet("/{type}/options", Options);
+        group.MapGet("/{type}/email-message", EmailMessage).WithMetadata(new CompanyActivity.TransientOperation());
         group.MapGet("/{type}/register", Register);
         group.MapGet("/{type}/customer-sources", CustomerSources).WithMetadata(new CompanyActivity.TransientOperation());
         group.MapGet("/{type}/{id:guid}", Detail);
@@ -80,6 +82,20 @@ internal static partial class DocumentEndpoints
                 await assembly.Prepare(scope.Company, http.UserId(), type, input, service.LocalFixture(scope.Grant), ct),
                 SalesOrder(type) || billing is not null ? null : await service.Balance(subscriber, ct), billing));
         }, ct);
+    }
+
+    private static async Task<IResult> EmailMessage(Guid subscriber, Guid company, string type, Guid? template, HttpContext http,
+        EfiscalDbContext db, DocumentSettings settings, CancellationToken ct)
+    {
+        if (type is not ("SalesInvoice" or "CreditMemo") ||
+            await Access(subscriber, company, Permission(type, true), http, db, ct) is null)
+            return TenantAccess.Missing();
+        try
+        {
+            var choice = await settings.Email(subscriber, company, type, template, ct);
+            return Results.Ok(new { choice.Content.Body, variables = TemplateRules.Fields });
+        }
+        catch (MasterValidation error) { return Invalid(error); }
     }
 
     internal static async Task<IResult> ReadPreview(Guid subscriber, Guid company, string type, DocumentInput input, HttpContext http, EfiscalDbContext db,

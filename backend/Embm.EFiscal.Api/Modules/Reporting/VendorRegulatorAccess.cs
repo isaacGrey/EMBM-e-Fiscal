@@ -145,6 +145,8 @@ internal static class VendorRegulatorAccess
         if (input.BranchId.HasValue && !await db.Branches.AnyAsync(x => x.SubscriberId == subscriber &&
             x.CompanyId == company && x.Id == input.BranchId, ct))
             return ApiSupport.Invalid("branchId", "Choose a branch in the selected company.");
+        if (input.BranchId.HasValue && input.Categories.Any(RegulatorAccess.CompanyCategories.Contains))
+            return ApiSupport.Invalid("categories", "Choose company-level scope for master data, users, connections or templates.");
         await using var transaction = await db.LockSubscriberAsync(subscriber, ct);
         var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(input.StartsAt, "Asia/Manila").DateTime);
         var rdo = await RegulatorAccess.RegisteredRdos(db, subscriber, company, date)

@@ -16,8 +16,13 @@ internal static partial class TemplateRules
     [
         "CompanyName", "CustomerName", "CustomerEmail", "DocumentType", "DocumentNumber", "DocumentDate", "DocumentTotal",
         "AmountDue", "DueDate", "OriginalInvoiceNumber", "SalesOrderReference", "CompanyContactInformation",
-        "CreditMemoNumber", "CreditMemoDate", "CreditAmount", "AdjustmentReason"
+        "CreditMemoNumber", "CreditMemoDate", "CreditAmount", "AdjustmentReason",
+        "CompanyAddress", "CompanyTIN", "CustomerAddress", "BranchName", "Currency", "GrossSales", "DiscountTotal",
+        "CommercialDiscount", "StatutoryDiscount", "VATAmount", "VATableSales", "VATExemptSales", "ZeroRatedSales",
+        "IncomeWithholding", "VATWithholding", "WithholdingTotal", "PurchaseOrderReference", "ExternalReference", "LineItemSummary"
     ];
+    public static readonly string[] PdfFields = Fields.Except(["CustomerEmail", "LineItemSummary", "CreditMemoNumber",
+        "CreditMemoDate", "CreditAmount", "AdjustmentReason", "OriginalInvoiceNumber"]).ToArray();
     public static readonly string[] Columns = ["description", "quantity", "unitPrice", "discount", "tax", "amount"];
 
     public static bool ValidType(string kind, string type) => kind is "email" or "pdf" && type is "invoice" or "credit-memo";
@@ -60,14 +65,17 @@ internal static partial class TemplateRules
         value.MarginMm is >= 12 and <= 32 && value.PageSize is "A4" or "Letter" && value.FontSize is >= 8 and <= 12 &&
         value.SummaryPosition is "left" or "right" && (value.ColumnWeights is null || value.ColumnWeights.Length == 6 &&
             value.ColumnWeights.All(x => x is >= 9 and <= 55) && value.ColumnWeights.Sum() == 100) && ValidLogo(value.Logo) &&
-        Plain(value.PaymentInstructions, 500) && Plain(value.Terms, 800) && Plain(value.Footer, 500);
+        Plain(value.PaymentInstructions, 500) && Plain(value.Terms, 800) && Plain(value.Footer, 500) &&
+        SafeText(value.DocumentNote, 240, PdfFields) && SafeText(value.DocumentFooter, 500, PdfFields);
 
     public static (EmailTemplate Email, PdfLayout Layout) Defaults(string type)
     {
         var title = type == "invoice" ? "Sales Invoice" : "Credit Memo";
+        var message = type == "invoice"
+            ? "Dear {{CustomerName}},\n\nPlease find attached Sales Invoice {{DocumentNumber}}, dated {{DocumentDate}}. The total is {{DocumentTotal}}. The amount due is {{AmountDue}}, payable by {{DueDate}}.\n\nIf you have questions about this invoice, please contact us. Thank you for your business.\n\nSincerely,\n{{CompanyName}}"
+            : "Dear {{CustomerName}},\n\nPlease find attached Credit Memo {{CreditMemoNumber}}, dated {{CreditMemoDate}}, for invoice {{OriginalInvoiceNumber}}. The credit amount is {{CreditAmount}}.\n\nIf you have questions about this adjustment, please contact us.\n\nSincerely,\n{{CompanyName}}";
         return (
-            new EmailTemplate(title + " {{DocumentNumber}}", "Hello {{CustomerName}},\n\nPlease find your {{DocumentType}} {{DocumentNumber}} from {{CompanyName}}.",
-                "{{CompanyName}}", "{{CompanyContactInformation}}", null, false),
+            new EmailTemplate(title + " {{DocumentNumber}}", message, "{{CompanyName}}", "{{CompanyContactInformation}}", null, false),
             new PdfLayout(title, null, "stacked", "stacked", Columns, "sans", "#244769", 18, null, null, null, null, false, true,
                 StandardFiscalLayout: true)
         );
@@ -82,7 +90,14 @@ internal static partial class TemplateRules
             ["DocumentType"] = invoice ? "Sales Invoice" : "Credit Memo", ["DocumentNumber"] = invoice ? "SI-SAMPLE-001" : "CM-SAMPLE-001",
             ["DocumentDate"] = "15 January 2026", ["DocumentTotal"] = "₱1,008.00", ["AmountDue"] = invoice ? "₱1,008.00" : "₱0.00",
             ["DueDate"] = invoice ? "30 January 2026" : "Not applicable", ["OriginalInvoiceNumber"] = invoice ? "Not applicable" : "SI-SAMPLE-001",
-            ["SalesOrderReference"] = invoice ? "SO-SAMPLE-001" : "Not applicable", ["CompanyContactInformation"] = "office@example.test"
+            ["SalesOrderReference"] = invoice ? "SO-SAMPLE-001" : "Not applicable", ["CompanyContactInformation"] = "office@example.test",
+            ["CompanyAddress"] = "Sample registered business address", ["CompanyTIN"] = "000000000",
+            ["CustomerAddress"] = "Sample customer address", ["BranchName"] = "Main branch", ["Currency"] = "PHP",
+            ["GrossSales"] = "PHP 1,000.00", ["DiscountTotal"] = "PHP 100.00", ["CommercialDiscount"] = "PHP 100.00",
+            ["StatutoryDiscount"] = "PHP 0.00", ["VATAmount"] = "PHP 108.00", ["VATableSales"] = "PHP 900.00",
+            ["VATExemptSales"] = "PHP 0.00", ["ZeroRatedSales"] = "PHP 0.00", ["IncomeWithholding"] = "PHP 0.00",
+            ["VATWithholding"] = "PHP 0.00", ["WithholdingTotal"] = "PHP 0.00", ["PurchaseOrderReference"] = "PO-SAMPLE-001",
+            ["ExternalReference"] = "REF-SAMPLE-001", ["LineItemSummary"] = "SAMPLE · 1 EA · PHP 1,008.00"
         };
         sample["CreditMemoNumber"] = invoice ? "Not applicable" : sample["DocumentNumber"];
         sample["CreditMemoDate"] = invoice ? "Not applicable" : sample["DocumentDate"];
@@ -95,10 +110,12 @@ internal static partial class TemplateRules
 
     internal static RenderedEmail Render(EmailTemplate template, IReadOnlyDictionary<string, string> values)
     {
-        string Resolve(string? text) => Variable().Replace(text ?? "", match => values.GetValueOrDefault(match.Groups[1].Value, ""));
-        var subject = string.Concat(Resolve(template.Subject).Select(c => char.IsControl(c) ? ' ' : c));
-        return new(subject, Resolve(template.Body), Resolve(template.Brand), Resolve(template.Signature), Resolve(template.Footer));
+        var subject = string.Concat(Resolve(template.Subject, values).Select(c => char.IsControl(c) ? ' ' : c));
+        return new(subject, Resolve(template.Body, values), Resolve(template.Brand, values), Resolve(template.Signature, values), Resolve(template.Footer, values));
     }
+
+    internal static string Resolve(string? text, IReadOnlyDictionary<string, string> values) =>
+        Variable().Replace(text ?? "", match => values.GetValueOrDefault(match.Groups[1].Value, ""));
 
     internal static bool Mailbox(string? email) => email is not null && ApiSupport.Email(email) && !email.Any(char.IsWhiteSpace) &&
         !email.Any(char.IsControl) && !email.Contains(',') && !email.Contains(';') && !email.Contains('<') && !email.Contains('>');
@@ -114,10 +131,10 @@ internal static partial class TemplateRules
     private static bool Plain(string? text, int limit) => text is null || (text.Length <= limit && !text.Contains('<') && !text.Contains('>') &&
         text.All(c => !char.IsControl(c) || c is '\r' or '\n' or '\t'));
 
-    private static bool SafeText(string? text, int limit)
+    private static bool SafeText(string? text, int limit, string[]? allowed = null)
     {
         if (!Plain(text, limit) || text is null) return text is null;
-        if (Variable().Matches(text).Any(match => !Fields.Contains(match.Groups[1].Value, StringComparer.Ordinal))) return false;
+        if (Variable().Matches(text).Any(match => !(allowed ?? Fields).Contains(match.Groups[1].Value, StringComparer.Ordinal))) return false;
         var remainder = Variable().Replace(text, "");
         return !remainder.Contains("{{") && !remainder.Contains("}}");
     }

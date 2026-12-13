@@ -42,3 +42,7 @@ Use a vendor workspace sidebar on desktop and a scrollable navigation strip on n
 Group platform VAT, withholding, discount, and shared invoice settings in Fiscal Defaults. Show the published revision, label the pending choices, and provide a fictional PDF preview before publishing.
 
 In Client Credits, show each client's billing mode and allow billing administrators to set the PHP rate per posted Sales Invoice. Show invoice count and usage total by Philippine calendar month or year. Use the same review panel and confirmation dialog to show the charge before posting. In the client Company Audit Trail, support date, activity, user and transaction searches, link events to the original records and open request details on demand.
+
+Use counts and document-type or currency-specific totals in the company dashboard. Recent document rows link to posted records. Charts have a scrollable data table, and the report builder keeps the filters, layout, and result actions in separate cards. Vendor dashboard charts summarize onboarding and connector status across the platform.
+
+Keep the invoice's fixed fields in their shared layout. The vendor can insert approved variables in the note above the line table or the additional footer. Offer both dragging and click-to-insert. In Sales Invoice and Credit Memo delivery options, start a personalized email with the selected template body and show the rendered message through Preview email.

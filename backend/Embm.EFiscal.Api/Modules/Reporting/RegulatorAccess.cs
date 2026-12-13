@@ -66,7 +66,9 @@ internal sealed class RegulatorGrantEvidence
 internal static partial class RegulatorAccess
 {
     internal const string Setting = "Identity:EnableLocalRegulatorLogin";
-    internal static readonly string[] Categories = ["company", "documents", "tax-summary", "structured", "reconciliation", "reporting", "audit"];
+    internal static readonly string[] CompanyCategories = ["master-data", "users", "connections", "templates"];
+    internal static readonly string[] Categories = ["company", "documents", "tax-summary", "structured", "reconciliation", "reporting", "audit",
+        "sales-orders", "delivery", "numbering", "authorizations", ..CompanyCategories];
     private const int PageSize = 50;
     internal sealed record Batch(Array Items, bool HasMore);
 
@@ -156,7 +158,7 @@ internal static partial class RegulatorAccess
 
     private static async Task<IResult> Read(string category, Guid grantId, Guid subscriberId, Guid companyId, Guid? branchId,
         DateOnly from, DateOnly through, string? rdo, int? page, bool? export, string? activity, string? q, string? format, Guid? documentId,
-        string? documentType,
+        string? documentType, string? masterKind,
         HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
         if (!Categories.Contains(category)) return Results.NotFound();
@@ -165,10 +167,12 @@ internal static partial class RegulatorAccess
             return ApiSupport.Invalid("scope", "Use an inclusive range of up to one year and valid page and RDO filters.");
         if (activity is not (null or "session" or "access" or "action") || !ApiSupport.Optional(q, 100))
             return ApiSupport.Invalid("activity", "Choose an activity filter and use at most 100 search characters.");
-        if (format is not (null or "json" or "xlsx") || documentId.HasValue && (category != "documents" || export == true))
+        if (format is not (null or "json" or "xlsx") || documentId.HasValue && (category is not ("documents" or "sales-orders") || export == true))
             return ApiSupport.Invalid("format", "Choose a supported export format or open a single document.");
-        if (documentType is not (null or "SalesInvoice" or "CreditMemo"))
+        if (documentType is not null && (category != "documents" || documentType is not ("SalesInvoice" or "CreditMemo")))
             return ApiSupport.Invalid("documentType", "Choose Sales Invoice or Credit Memo.");
+        if (masterKind is not null && (category != "master-data" || !MasterSchema.Definitions.Any(definition => definition.Key == masterKind)))
+            return ApiSupport.Invalid("masterKind", "Choose an authorized master record type.");
 
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var now = DateTimeOffset.UtcNow;
@@ -186,10 +190,16 @@ internal static partial class RegulatorAccess
             return Results.NotFound();
 
         var branch = grant.BranchId ?? branchId;
+        if (CompanyCategories.Contains(category) && (branch.HasValue ||
+            !await RegisteredRdos(db, subscriberId, companyId, TenantEndpoints.ManilaDate())
+                .AnyAsync(x => x.BranchId == null && x.Code == district, ct)))
+            return Results.NotFound();
+
+        var orders = category == "sales-orders";
         var docs = db.FiscalDocuments.AsNoTracking().Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId &&
             x.DevelopmentFixture && db.Subscribers.Any(s => s.Id == x.SubscriberId && s.DevelopmentFixture) &&
             db.TaxpayerProfiles.Any(t => t.SubscriberId == x.SubscriberId && t.CompanyId == x.CompanyId) &&
-            (x.Type == "SalesInvoice" || x.Type == "CreditMemo") && x.Date >= from && x.Date <= through);
+            (orders ? x.Type == "SalesOrder" : x.Type == "SalesInvoice" || x.Type == "CreditMemo") && x.Date >= from && x.Date <= through);
         if (branch.HasValue) docs = docs.Where(x => x.BranchId == branch);
         if (documentType is not null) docs = docs.Where(x => x.Type == documentType);
         var assignments = db.RdoAssignments.Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId);
@@ -214,10 +224,12 @@ internal static partial class RegulatorAccess
         }
         var result = category switch
         {
-            "documents" when detail is not null => new Batch(new[] { detail }, false),
+            "documents" or "sales-orders" when detail is not null => new Batch(new[] { detail }, false),
             "company" => await CompanyPage(db, subscriberId, companyId, branch, district, through, currentPage, ct),
             "audit" => await AuditPage(db, subscriberId, companyId, branch, district, from, through,
                 activity, q?.Trim(), currentPage, ct),
+            "master-data" or "users" or "connections" or "templates" or "delivery" or "numbering" or "authorizations" =>
+                await ModulePage(db, category, subscriberId, companyId, branch, district, through, docs, masterKind, currentPage, ct),
             _ => await ReadPage(db, category, docs, currentPage, ct),
         };
         db.Add(new RegulatorReadAudit { GrantId = grant.Id, UserId = user, SubscriberId = subscriberId, CompanyId = companyId,
@@ -268,7 +280,7 @@ internal static partial class RegulatorAccess
     {
         return category switch
         {
-            "documents" => Page(docs.OrderByDescending(x => x.Date).ThenBy(x => x.Id)
+            "documents" or "sales-orders" => Page(docs.OrderByDescending(x => x.Date).ThenBy(x => x.Id)
                 .Select(x => new { x.Id, x.Type, x.Number, x.Date, x.BranchId, x.Currency, x.Vat, x.Total }), page, ct),
             "tax-summary" => Page(docs.GroupBy(x => new { x.Currency, x.Type }).OrderBy(x => x.Key.Currency).ThenBy(x => x.Key.Type)
                 .Select(x => new { x.Key.Currency, x.Key.Type, count = x.Count(), vatableSales = x.Sum(d => d.VatableSales),

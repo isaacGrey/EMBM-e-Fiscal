@@ -15,11 +15,27 @@ const categories = {
   reconciliation: 'Reconciliation',
   reporting: 'Reporting history',
   audit: 'Company audit log',
+  'sales-orders': 'Sales Orders · commercial records',
+  delivery: 'Document delivery and synchronization',
+  numbering: 'Numbering series',
+  authorizations: 'Regulatory authorizations',
+  'master-data': 'Master data',
+  users: 'Company users and roles',
+  connections: 'Accounting and store connections',
+  templates: 'Document and email templates',
 }
+const masters = [
+  ['customers', 'Customers'], ['customer-groups', 'Customer groups'], ['items', 'Items and services'], ['item-categories', 'Item categories'],
+  ['units', 'Units'], ['item-units', 'Item conversions'], ['accounts', 'Chart of accounts'], ['tax-groups', 'Tax and withholding groups'],
+  ['discount-groups', 'Discount groups'], ['price-lists', 'Price lists'], ['price-entries', 'Price entries'],
+  ['payment-terms', 'Payment terms'], ['currencies', 'Currencies'], ['exchange-rates', 'Exchange rates'],
+  ['dimensions', 'Accounting dimensions'], ['custom-fields', 'Custom fields'],
+]
+const currentCategories = ['master-data', 'users', 'connections', 'templates']
 type Category = keyof typeof categories
 type Grant = { id: string; companyName: string; branchName?: string; subscriberId: string; companyId: string;
   branchId?: string; rdoCode: string; categories: Category[]; canExport: boolean; expiresAt: string }
-type RecordPage = { items: Record<string, string | number | null>[]; hasMore: boolean }
+type RecordPage = { items: Record<string, string | number | boolean | null>[]; hasMore: boolean }
 type Search = { path: string; category: Category; page: number; canExport: boolean }
 type Preview = { number: string; type: string; date: string; customerName: string; currency: string;
   totals: Record<string, string>; lines: { position: number; description: string; quantity: string; unitPrice: string; discount: string; vat: string; total: string }[] }
@@ -67,7 +83,7 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
     const form = new FormData(event.currentTarget)
     const category = form.get('category') as Category
     const params = new URLSearchParams({ grantId: grant.id, subscriberId: grant.subscriberId, companyId: grant.companyId })
-    for (const field of ['from', 'through', 'rdo', 'activity', 'q', 'documentType']) {
+    for (const field of ['from', 'through', 'rdo', 'activity', 'q', 'documentType', 'masterKind']) {
       const value = String(form.get(field) ?? '').trim()
       if (value) params.set(field, value)
     }
@@ -139,8 +155,13 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
           </Field>}
           <div className="connect-grid">
             <Field id="regulator-rdo" label="Authorized RDO"><Input id="regulator-rdo" name="rdo" value={grant.rdoCode} readOnly /></Field>
-            <Field id="regulator-from" label="From business date"><Input id="regulator-from" name="from" type="date" defaultValue={manilaDate()} required /></Field>
-            <Field id="regulator-through" label="Through business date"><Input id="regulator-through" name="through" type="date" defaultValue={manilaDate()} required /></Field>
+            {category && currentCategories.includes(category) ? <>
+              <input type="hidden" name="from" value={manilaDate()} /><input type="hidden" name="through" value={manilaDate()} />
+              <p>Company-wide records as of today.</p>
+            </> : <>
+              <Field id="regulator-from" label="From business date"><Input id="regulator-from" name="from" type="date" defaultValue={manilaDate()} required /></Field>
+              <Field id="regulator-through" label="Through business date"><Input id="regulator-through" name="through" type="date" defaultValue={manilaDate()} required /></Field>
+            </>}
           </div>
           <Field id="regulator-category" label="Record category">
             <Select id="regulator-category" name="category" value={category}
@@ -148,6 +169,11 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
               {grant.categories.map(category => <option key={category} value={category}>{categories[category]}</option>)}
             </Select>
           </Field>
+          {category === 'master-data' && <Field id="regulator-master-kind" label="Master record type">
+            <Select id="regulator-master-kind" name="masterKind"><option value="">All master records</option>
+              {masters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </Select>
+          </Field>}
           {category === 'audit' && <div className="connect-grid">
             <Field id="regulator-audit-activity" label="Activity type"><Select id="regulator-audit-activity" name="activity">
               <option value="">All activity</option><option value="session">Sign-in and sign-out</option>
@@ -162,11 +188,11 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
         <h2 id="regulator-results">{categories[search.category]}</h2>
         {results.isFetching ? <LoadingState label="Searching scoped records" /> : results.isError ? <ErrorState>{errorMessage(results.error)}</ErrorState>
           : results.data && <RegulatorTable key={search.path + search.page} data={results.data} audit={search.category === 'audit'}
-            openDocument={search.category === 'documents' ? (id, date) => {
+            openDocument={['documents', 'sales-orders'].includes(search.category) ? (id, date) => {
               const params = new URLSearchParams(search.path.split('?')[1])
               params.set('documentId', id)
               if (date) { params.set('from', date); params.set('through', date) }
-              setPreview('/bir/records/documents?' + params)
+              setPreview('/bir/records/' + search.category + '?' + params)
             } : undefined} />}
         {results.isSuccess && !results.isFetching && <div className="connect-actions">
           <Button variant="light" disabled={search.page === 1} onClick={() => setSearch({ ...search, page: search.page - 1 })}>Previous</Button>
@@ -197,7 +223,7 @@ function RegulatorTable({ data, audit, openDocument }: {
       const endpoint = typeof row.endpoint === 'string' ? row.endpoint
         .replace(/^\/api\/workspace\/[^/]+\/companies\/[^/]+\/?/, '')
         .replace(/\{([^}:]+)(?::[^}]+)?\}/g, '[$1]') || 'Company profile' : null
-      return <tr key={row.id}>
+      return <tr key={String(row.id)}>
         <td>{manilaTimestamp.format(new Date(String(row.at)))}</td><td>{row.actor}</td>
         <td>{auditLabels[String(row.action)] ?? String(row.action).replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('.', ' · ')}</td>
         <td>{row.branch ?? 'Company-wide'}</td><td>{row.documentNumber ?? endpoint ?? '—'}</td>
@@ -205,7 +231,7 @@ function RegulatorTable({ data, audit, openDocument }: {
       </tr>
     })}</tbody>
   </ScrollTable>
-  const columns = Object.keys(data.items[0])
+  const columns = Object.keys(data.items[0]).filter(column => column !== 'id' && column !== 'branchId')
   return <ScrollTable name="Regulator records">
     <thead><tr>{columns.map(column => <th key={column} scope="col">{column === 'vat' ? 'VAT' :
       (column[0].toUpperCase() + column.slice(1)).replace(/([a-z])([A-Z])/g, '$1 $2')}</th>)}</tr></thead>
@@ -214,7 +240,8 @@ function RegulatorTable({ data, audit, openDocument }: {
         <button type="button" className="text-link" onClick={() => openDocument(row.id as string, String(row.date ?? ''))}>{row[column]}</button>
         : column === 'content' && typeof row[column] === 'string' ?
         <details className="reporting-evidence"><summary>View structured invoice</summary><pre>{row[column]}</pre></details>
-        : column === 'at' && typeof row[column] === 'string' ? manilaTimestamp.format(new Date(row[column])) : row[column] ?? '—'}
+        : column === 'at' && typeof row[column] === 'string' ? manilaTimestamp.format(new Date(row[column]))
+        : typeof row[column] === 'boolean' ? row[column] ? 'Yes' : 'No' : row[column] ?? '—'}
     </td>)}</tr>)}</tbody>
   </ScrollTable>
 }

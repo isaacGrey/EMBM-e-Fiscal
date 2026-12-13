@@ -55,9 +55,22 @@ internal sealed class DevelopmentDocumentMailbox(IWebHostEnvironment environment
     {
         var parties = Read<DocumentParties>(doc.Snapshot.Parties);
         var header = Read<DocumentHeader>(doc.Snapshot.Header);
+        return TemplateRules.Render(template, DocumentTemplateValues.Build(doc, parties, header, preview, recipient));
+    }
+}
+
+internal static class DocumentTemplateValues
+{
+    public static Dictionary<string, string> Build(FiscalDocument doc, DocumentParties parties, DocumentHeader header,
+        bool preview, string? recipient = null)
+    {
         var number = preview ? "PREVIEW" : doc.Number;
         var credit = doc.Type == "CreditMemo";
-        return TemplateRules.Render(template, new Dictionary<string, string>(StringComparer.Ordinal)
+        string Amount(decimal value) => PrintMoney(doc, value);
+        var items = string.Join("\n", doc.Lines.OrderBy(x => x.Position).Take(20)
+            .Select(x => $"{x.ItemCode} · {Money(x.Quantity)} {x.UnitCode} · {Amount(x.Total)}"));
+        if (doc.Lines.Count > 20) items += $"\n{doc.Lines.Count - 20} more lines in the attachment.";
+        return new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["CompanyName"] = parties.Seller.Name, ["CustomerName"] = parties.Customer.Name, ["CustomerEmail"] = recipient ?? "",
             ["DocumentType"] = Name(doc.Type), ["DocumentNumber"] = number, ["DocumentDate"] = doc.Date.ToString("yyyy-MM-dd"),
@@ -66,8 +79,17 @@ internal sealed class DevelopmentDocumentMailbox(IWebHostEnvironment environment
             ["SalesOrderReference"] = credit ? "" : header.SourceNumber ?? "",
             ["CompanyContactInformation"] = string.Join(" · ", new[] { parties.Seller.Email, parties.Seller.Contact }.Where(x => !string.IsNullOrWhiteSpace(x))),
             ["CreditMemoNumber"] = credit ? number : "", ["CreditMemoDate"] = credit ? doc.Date.ToString("yyyy-MM-dd") : "",
-            ["CreditAmount"] = credit ? PrintMoney(doc, doc.Total) : "", ["AdjustmentReason"] = credit ? header.AdjustmentReason ?? "" : ""
-        });
+            ["CreditAmount"] = credit ? Amount(doc.Total) : "", ["AdjustmentReason"] = credit ? header.AdjustmentReason ?? "" : "",
+            ["CompanyAddress"] = parties.Seller.RegisteredAddress ?? "", ["CompanyTIN"] = parties.Seller.Tin ?? "",
+            ["CustomerAddress"] = parties.Customer.RegisteredAddress ?? parties.Customer.BillingAddress ?? "",
+            ["BranchName"] = parties.BranchName, ["Currency"] = doc.Currency, ["GrossSales"] = Amount(doc.GrossSales),
+            ["DiscountTotal"] = Amount(doc.CommercialDiscount + doc.StatutoryDiscount), ["CommercialDiscount"] = Amount(doc.CommercialDiscount),
+            ["StatutoryDiscount"] = Amount(doc.StatutoryDiscount), ["VATAmount"] = Amount(doc.Vat), ["VATableSales"] = Amount(doc.VatableSales),
+            ["VATExemptSales"] = Amount(doc.ExemptSales), ["ZeroRatedSales"] = Amount(doc.ZeroRatedSales),
+            ["IncomeWithholding"] = Amount(doc.IncomeWithholding), ["VATWithholding"] = Amount(doc.VatWithholding),
+            ["WithholdingTotal"] = Amount(doc.IncomeWithholding + doc.VatWithholding), ["PurchaseOrderReference"] = header.PurchaseOrderReference ?? "",
+            ["ExternalReference"] = header.ExternalReference ?? "", ["LineItemSummary"] = items
+        };
     }
 }
 

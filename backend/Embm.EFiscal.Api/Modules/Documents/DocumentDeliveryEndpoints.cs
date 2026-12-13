@@ -56,13 +56,14 @@ internal static partial class DocumentEndpoints
     private static async Task<IResult> PreviewLayout(Guid subscriber, Guid company, string type, HttpContext http,
         EfiscalDbContext db, DocumentPdf renderer, CancellationToken ct)
     {
-        if (type is not ("SalesInvoice" or "CreditMemo") || await Access(subscriber, company, Permissions.CompanyManage, http, db, ct) is null)
+        if (type is not ("SalesInvoice" or "CreditMemo") ||
+            await Access(subscriber, company, Permissions.CompanyManage, http, db, ct) is not { } access)
             return TenantAccess.Missing();
-        var layout = TemplateRules.Defaults(TemplateType(type)).Layout;
+        var layout = TemplateRules.Defaults(TemplateType(type)).Layout with { Logo = access.Company.Logo };
         if (type == "SalesInvoice")
         {
             var published = await FiscalDefaults.Current(db, ct);
-            layout = FiscalDefaults.Style(published).Layout(published.InvoicePaper);
+            layout = FiscalDefaults.Style(published).Layout(published.InvoicePaper, access.Company.Logo);
         }
         return SampleLayout(renderer, layout, type);
     }
@@ -74,7 +75,7 @@ internal static partial class DocumentEndpoints
         var style = input.Style ?? new();
         return FiscalDefaults.ValidPaper(input.Paper) && style.Valid(input.Paper!)
             ? SampleLayout(renderer, style.Layout(input.Paper!), "SalesInvoice")
-            : ApiSupport.Invalid("style", "Check the paper size, font, color, margins, and plain-text footer.");
+            : ApiSupport.Invalid("style", "Check the invoice appearance and use supported fields in invoice notes.");
     }
 
     private static IResult SampleLayout(DocumentPdf renderer, PdfLayout layout, string type)

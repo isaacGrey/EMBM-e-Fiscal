@@ -10,10 +10,38 @@ internal static class VendorMonitoring
         var group = app.MapGroup("/api/vendor/monitoring").RequireAuthorization("vendor")
             .AddEndpointFilter(ApiSupport.Protect).WithTags("Platform monitoring");
         group.MapGet("/overview", Overview);
+        group.MapGet("/activity", Activity);
         group.MapGet("/subscribers", Subscribers);
         group.MapGet("/companies", Companies);
         group.MapGet("/security", Security);
     }
+
+    private static async Task<IResult> Activity(int? days, EfiscalDbContext db, IWebHostEnvironment environment, CancellationToken ct)
+    {
+        var length = days ?? 30;
+        if (length is not (7 or 30 or 90)) return ApiSupport.Invalid("days", "Choose 7, 30 or 90 days.");
+        var offset = TimeSpan.FromHours(8);
+        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(offset).DateTime);
+        var first = today.AddDays(1 - length);
+        var start = new DateTimeOffset(first.ToDateTime(TimeOnly.MinValue), offset).ToUniversalTime();
+        var end = start.AddDays(length);
+        var fixture = environment.IsDevelopment();
+        var subscribers = db.Subscribers.AsNoTracking().Where(x => x.DevelopmentFixture == fixture);
+        var accounts = await Counts(subscribers.Select(x => x.CreatedAt), start, end, ct);
+        var companies = await Counts(db.Companies.Where(x => subscribers.Any(s => s.Id == x.SubscriberId)).Select(x => x.CreatedAt), start, end, ct);
+        var requests = await Counts(db.Set<Modules.Tenants.ConnectionRequest>().Where(x => x.DevelopmentFixture == fixture)
+            .Select(x => x.CreatedAt), start, end, ct);
+        return Results.Ok(Enumerable.Range(0, length).Select(first.AddDays).Select(date => new
+        {
+            date, accounts = accounts.GetValueOrDefault(date), companies = companies.GetValueOrDefault(date),
+            requests = requests.GetValueOrDefault(date)
+        }));
+    }
+
+    private static Task<Dictionary<DateOnly, long>> Counts(IQueryable<DateTimeOffset> timestamps,
+        DateTimeOffset start, DateTimeOffset end, CancellationToken ct) =>
+        timestamps.Where(x => x >= start && x < end).GroupBy(at => DateOnly.FromDateTime(at.UtcDateTime.AddHours(8)))
+            .Select(g => new { date = g.Key, count = g.LongCount() }).ToDictionaryAsync(x => x.date, x => x.count, ct);
 
     private static async Task<IResult> Overview(EfiscalDbContext db, CancellationToken ct)
     {

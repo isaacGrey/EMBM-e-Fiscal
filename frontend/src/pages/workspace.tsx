@@ -22,6 +22,7 @@ import { ReconciliationWorkspace } from './reconciliation'
 import { ReconciliationCoverage } from './reconciliation-coverage'
 import { ReportingContinuity, TaxpayerPortability, TaxpayerPreservation } from './taxpayer-governance'
 import { ReportingWorkspace } from './reporting'
+import { CompanyDashboard, ReportBuilder } from './company-reports'
 import { ProviderBilling } from './provider-billing'
 import { RegulatoryAuthorizationWorkspace } from './regulatory-authorization'
 import { BranchSettings, CompanySettings, RdoHistory, SecuritySettings, SettingsForm, TaxpayerSettings, TeamSettings, UserSettings } from './workspace-settings'
@@ -55,6 +56,7 @@ const links = [
   { path: 'integrations/reconciliation-settings', label: 'Reconciliation Settings', icon: Settings, integration: true, grant: 'Reconciliation.ManageCoverage', fixture: true, more: true },
   { path: 'reconciliation', label: 'Reconciliation', icon: ShieldCheck, grant: 'Reconciliation.View', fixture: true },
   { path: 'reports', label: 'Transaction Reports', icon: FileText, grant: 'Invoice.View' },
+  { path: 'reports/builder', label: 'Report Builder', icon: FileText, grant: 'Reports.View' },
   { path: 'reports/audit', label: 'Company Audit Trail', icon: FileText, grant: 'Reports.View' },
   { path: 'portability', label: 'Data Portability', icon: Database, compliance: true, grant: 'Documents.Export', more: true },
   { path: 'continuity', label: 'Reporting Continuity', icon: ShieldCheck, compliance: true, grant: 'Reports.View', more: true },
@@ -74,7 +76,7 @@ const workspaceKey = (id: string) => ['workspace', id]
 
 const navigationGroups = [
   { id: 'sales', label: 'Sales', icon: FileText, paths: ['workstations', 'documents/SalesInvoice', 'documents/CreditMemo', 'documents/SalesOrder'] },
-  { id: 'reports', label: 'Reports', icon: FileText, paths: ['reports', 'reports/audit'] },
+  { id: 'reports', label: 'Reports', icon: FileText, paths: ['reports', 'reports/builder', 'reports/audit'] },
   { id: 'connections', label: 'Integrations', icon: Settings, paths: [] as string[] },
   { id: 'compliance', label: 'BIR Compliance', icon: ShieldCheck, paths: [] as string[] },
   { id: 'billing', label: 'Credits & Billing', icon: Wallet, paths: [] as string[] },
@@ -280,6 +282,9 @@ function SubscriberWorkspace({ subscriber, user, active, section, startSetup }: 
       ? <ReportingWorkspace key={companyPath} base={companyPath + '/reporting'} /> : <ErrorState>Reporting access is unavailable for your role.</ErrorState>
     else if (section === 'reports/audit') content = grants.includes('Reports.View')
       ? <CompanyAudit key={companyPath} base={companyPath} grants={grants} /> : <ErrorState>Reporting access is unavailable for your role.</ErrorState>
+    else if (section === 'reports/builder') content = grants.includes('Reports.View') && grants.includes('Invoice.View')
+      ? <ReportBuilder key={companyPath} base={companyPath} branch={active.branchId ?? undefined} grants={grants} />
+      : <ErrorState>Report Builder is unavailable for your role.</ErrorState>
     else if (section === 'reports') content = <Card className="workspace-card workspace-stack">
       <h2>Sales registers</h2>
       <p>Filter committed transactions, open the original record, or export the register to Excel.</p>
@@ -287,6 +292,7 @@ function SubscriberWorkspace({ subscriber, user, active, section, startSetup }: 
         {grants.includes('SalesOrder.View') && <Link className="text-link" to={root + '/documents/SalesOrder'}>Sales Order report</Link>}
         {grants.includes('Invoice.View') && <Link className="text-link" to={root + '/documents/SalesInvoice'}>Sales Invoice report</Link>}
         {grants.includes('CreditMemo.View') && <Link className="text-link" to={root + '/documents/CreditMemo'}>Credit Memo report</Link>}
+        {grants.includes('Reports.View') && <Link className="text-link" to={root + '/reports/builder'}>Build a custom report</Link>}
         {grants.includes('Reports.View') && <Link className="text-link" to={root + '/reports/audit'}>Company audit trail</Link>}
       </div>
     </Card>
@@ -318,7 +324,10 @@ function SubscriberWorkspace({ subscriber, user, active, section, startSetup }: 
     else if (section === 'rdo') content = <RdoHistory details={details.data} />
     else if (section === 'branches') content = <BranchSettings key={companyPath} {...config} branches={branches.data} rdos={rdos.data ?? []} editable={grants.includes('Branch.Manage')} />
     else if (section === 'company' || section === 'taxpayer') content = <ErrorState>Editing these settings requires Company.Manage permission.</ErrorState>
-    else content = <Overview details={details.data} subscriber={subscriber} branches={branches.data} active={active} canSetup={canEdit} />
+    else content = <div className="workspace-stack">
+      <CompanyDashboard key={companyPath} base={companyPath} branch={active.branchId ?? undefined} />
+      <Overview details={details.data} subscriber={subscriber} branches={branches.data} active={active} canSetup={canEdit} />
+    </div>
   }
   return content
 }

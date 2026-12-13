@@ -60,7 +60,7 @@ internal sealed class DocumentSettings(EfiscalDbContext db)
     {
         if (DocumentRules.SalesOrder(type))
         {
-            Need(input.PdfTemplateId is null && input.EmailTemplateId is null && input.Recipient is null,
+            Need(input.PdfTemplateId is null && input.EmailTemplateId is null && input.Recipient is null && input.EmailBody is null,
                 "recipient", "Sales Order Save does not select electronic delivery settings.");
             return new(null, null);
         }
@@ -69,8 +69,20 @@ internal sealed class DocumentSettings(EfiscalDbContext db)
         Need(input.PdfTemplateId is null, "pdfTemplateId", "Use the shared eFiscal PDF layout.");
         var platform = label == "invoice" ? await FiscalDefaults.Current(db, ct) : null;
         var layout = platform is null ? defaults.Layout with { Logo = logo } : FiscalDefaults.Style(platform).Layout(platform.InvoicePaper, logo);
-        return new(new(null, platform?.InvoiceVersion ?? 2, "eFiscal standard PDF", layout),
-            await Pick(subscriber, company, label, "email", input.EmailTemplateId, defaults.Email, ct));
+        var email = await Email(subscriber, company, type, input.EmailTemplateId, ct);
+        if (input.EmailBody is not null)
+        {
+            var content = email.Content with { Body = input.EmailBody };
+            Need(TemplateRules.ValidEmail(content), "emailBody", "Enter a plain-text message using supported email fields.");
+            email = email with { Content = content };
+        }
+        return new(new(null, platform?.InvoiceVersion ?? 2, "eFiscal standard PDF", layout), email);
+    }
+
+    public Task<TemplateStamp<EmailTemplate>> Email(Guid subscriber, Guid company, string type, Guid? template, CancellationToken ct)
+    {
+        var label = DocumentRules.TemplateType(type);
+        return Pick(subscriber, company, label, "email", template, TemplateRules.Defaults(label).Email, ct);
     }
 
     private async Task<TemplateStamp<T>> Pick<T>(Guid subscriber, Guid company, string type, string kind, Guid? id, T defaults, CancellationToken ct)

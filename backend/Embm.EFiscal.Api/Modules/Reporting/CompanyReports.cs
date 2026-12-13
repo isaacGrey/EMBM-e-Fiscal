@@ -1,0 +1,173 @@
+using System.Globalization;
+using Embm.EFiscal.Api.Infrastructure;
+using Embm.EFiscal.Api.Modules.Documents;
+using Embm.EFiscal.Api.Modules.MasterData;
+using Embm.EFiscal.Api.Modules.Tenants;
+using Microsoft.EntityFrameworkCore;
+
+namespace Embm.EFiscal.Api.Modules.Reporting;
+
+internal static class CompanyReports
+{
+    private static readonly (string Key, string Label, bool Numeric)[] Columns =
+    [
+        ("date", "Document date", false), ("type", "Document type", false), ("number", "Number", false),
+        ("customer", "Customer", false), ("branch", "Branch", false), ("currency", "Currency", false),
+        ("gross", "Gross sales", true), ("discount", "Discounts", true), ("vat", "VAT", true),
+        ("withholding", "Withholding", true), ("total", "Total", true), ("amountDue", "Amount due", true)
+    ];
+
+    internal static void MapCompanyReports(this WebApplication app)
+    {
+        var group = app.MapGroup("/api/workspace/{subscriber:guid}/companies/{company:guid}/reports")
+            .RequireAuthorization("customer").AddEndpointFilter(ApiSupport.Protect).WithTags("Company reports");
+        group.MapGet("/dashboard", Dashboard);
+        group.MapGet("/builder", Build);
+    }
+
+    internal static bool ValidPeriod(DateOnly from, DateOnly through) =>
+        from.Year >= 2000 && through >= from && through.DayNumber - from.DayNumber <= 366;
+
+    private static async Task<DocumentAccess?> Scope(Guid subscriber, Guid company, Guid? branch, HttpContext http,
+        EfiscalDbContext db, CancellationToken ct)
+    {
+        var scope = await DocumentEndpoints.Access(subscriber, company, Permissions.CompanyView, http, db, ct, existingRecords: true);
+        if (scope is null || branch.HasValue && !await db.Branches.AnyAsync(x => x.SubscriberId == subscriber &&
+                x.CompanyId == company && x.Id == branch, ct)) return null;
+        return scope;
+    }
+
+    private static string[] VisibleTypes(DocumentAccess scope) => DocumentRules.Types
+        .Where(type => scope.Grant.Grants.Contains(DocumentRules.Permission(type, false))).ToArray();
+
+    private static IQueryable<FiscalDocument> Documents(EfiscalDbContext db, Guid subscriber, Guid company,
+        Guid? branch, DateOnly from, DateOnly through, string[] types) =>
+        db.FiscalDocuments.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company &&
+            (!branch.HasValue || x.BranchId == branch) && types.Contains(x.Type) && x.Date >= from && x.Date <= through);
+
+    private static async Task<IResult> Dashboard(Guid subscriber, Guid company, Guid? branch, DateOnly from, DateOnly through,
+        HttpContext http, EfiscalDbContext db, CancellationToken ct)
+    {
+        if (await Scope(subscriber, company, branch, http, db, ct) is not { } scope) return TenantAccess.Missing();
+        if (!ValidPeriod(from, through)) return ApiSupport.Invalid("period", "Select a date range of up to one year.");
+        var types = VisibleTypes(scope);
+        var docs = Documents(db, subscriber, company, branch, from, through, types);
+        var totals = await docs.GroupBy(x => new { x.Type, x.Currency }).OrderBy(x => x.Key.Type).ThenBy(x => x.Key.Currency)
+            .Select(g => new { g.Key.Type, g.Key.Currency, count = g.LongCount(), total = g.Sum(x => x.Total),
+                vat = g.Sum(x => x.Vat), discount = g.Sum(x => x.CommercialDiscount + x.StatutoryDiscount),
+                withholding = g.Sum(x => x.IncomeWithholding + x.VatWithholding), amountDue = g.Sum(x => x.AmountDue) }).ToArrayAsync(ct);
+        var trend = await docs.GroupBy(x => new { x.Date, x.Type }).OrderBy(x => x.Key.Date)
+            .Select(g => new { g.Key.Date, g.Key.Type, count = g.LongCount() }).ToArrayAsync(ct);
+        var recent = await docs.OrderByDescending(x => x.CommittedAt).ThenBy(x => x.Id).Take(8)
+            .Select(x => new { x.Id, x.Type, x.Number, x.CustomerName, x.Currency, x.Total, x.Date }).ToArrayAsync(ct);
+        var activity = scope.Grant.Grants.Contains("Reports.View")
+            ? (await RegulatorAccess.AuditPage(db, subscriber, company, branch, null, from, through, null, null, 1, ct)).Items.Cast<object>().Take(8).ToArray()
+            : null;
+        return Results.Ok(new { types, totals, trend, recent, activity });
+    }
+
+    private static async Task<IResult> Build(Guid subscriber, Guid company, Guid? branch, DateOnly from, DateOnly through,
+        string? type, Guid? customer, string? layout, string? groupBy, string? columns, int? page, bool? export,
+        HttpContext http, EfiscalDbContext db, CancellationToken ct)
+    {
+        if (await Scope(subscriber, company, branch, http, db, ct) is not { } scope ||
+            !scope.Grant.Grants.Contains("Reports.View") || export == true && !scope.Grant.Grants.Contains(DocumentEndpoints.ExportPermission))
+            return TenantAccess.Missing();
+        var types = VisibleTypes(scope);
+        if (types.Length == 0 || type is not null && !types.Contains(type)) return TenantAccess.Missing();
+        if (!ValidPeriod(from, through) || page is < 1 or > 10000 || layout is not (null or "detail" or "summary") ||
+            groupBy is not (null or "type" or "date" or "month" or "customer" or "branch") || !ApiSupport.Optional(columns, 150))
+            return ApiSupport.Invalid("report", "Choose a supported report layout, filters and date range of up to one year.");
+        var keys = columns?.Split(',') ?? Columns.Select(x => x.Key).ToArray();
+        if (keys.Distinct().Count() != keys.Length || !keys.All(key => Columns.Any(x => x.Key == key)))
+            return ApiSupport.Invalid("columns", "Choose supported report columns.");
+        var chosen = keys.Select(key => Columns.Single(x => x.Key == key)).ToArray();
+        var docs = Documents(db, subscriber, company, branch, from, through, type is null ? types : [type]);
+        if (customer.HasValue) docs = docs.Where(x => x.CustomerId == customer);
+        var index = page ?? 1;
+        var offset = export == true ? 0 : (index - 1) * 25;
+        var size = export == true ? 1000 : 25;
+        var rows = layout == "summary"
+            ? await Summary(docs, db.Branches.Where(x => x.SubscriberId == subscriber && x.CompanyId == company),
+                groupBy ?? "type", offset, size + 1, ct)
+            : await Details(docs, db, chosen, offset, size + 1, ct);
+        if (export != true)
+            return Results.Ok(new { page = index, hasMore = rows.Rows.Length > size,
+                columns = rows.Columns.Select(x => new { x.Key, x.Label }), items = rows.Rows.Take(size) });
+        if (rows.Rows.Length > size) return ApiSupport.Invalid("export", "Filter your report to 1,000 rows or fewer.");
+        var numeric = rows.Columns.Select((x, i) => (x, i)).Where(x => x.x.Numeric).Select(x => x.i).ToHashSet();
+        return Results.File(MasterSpreadsheet.Write([rows.Columns.Select(x => x.Label).ToArray(), ..rows.Rows.Select(x => x.Values)],
+            "xlsx", "Custom report", numeric), MasterSpreadsheet.ExcelMediaType, "efiscal-custom-report.xlsx");
+    }
+
+    private sealed record Row(string[] Values, Guid? Id = null, string? Type = null);
+    private sealed record Report((string Key, string Label, bool Numeric)[] Columns, Row[] Rows);
+
+    private static async Task<Report> Details(IQueryable<FiscalDocument> docs, EfiscalDbContext db,
+        (string Key, string Label, bool Numeric)[] columns, int skip, int take, CancellationToken ct)
+    {
+        var items = await docs.OrderByDescending(x => x.Date).ThenByDescending(x => x.CommittedAt).ThenBy(x => x.Id)
+            .Skip(skip).Take(take).Select(x => new
+            {
+                document = x,
+                branch = db.Branches.Where(b => b.SubscriberId == x.SubscriberId && b.CompanyId == x.CompanyId && b.Id == x.BranchId)
+                    .Select(b => b.Name).FirstOrDefault()
+            }).ToArrayAsync(ct);
+        return new Report(columns, items.Select(item =>
+        {
+            var x = item.document;
+            return new Row(columns.Select(col => col.Key switch
+            {
+                "date" => Iso(x.Date), "type" => TypeLabel(x.Type), "number" => x.Number, "customer" => x.CustomerName,
+                "branch" => item.branch ?? "", "currency" => x.Currency, "gross" => Money(x.GrossSales),
+                "discount" => Money(x.CommercialDiscount + x.StatutoryDiscount), "vat" => Money(x.Vat),
+                "withholding" => Money(x.VatWithholding + x.IncomeWithholding), "total" => Money(x.Total), "amountDue" => Money(x.AmountDue),
+                _ => throw new InvalidOperationException()
+            }).ToArray(), x.Id, x.Type);
+        }).ToArray());
+    }
+
+    private static async Task<Report> Summary(IQueryable<FiscalDocument> docs, IQueryable<Branch> branches,
+        string group, int skip, int take, CancellationToken ct)
+    {
+        var rows = await docs.GroupBy(x => new
+            {
+                x.Currency, x.Type,
+                keyId = group == "customer" ? x.CustomerId : group == "branch" ? x.BranchId : (Guid?)null,
+                date = group == "date" ? x.Date : (DateOnly?)null,
+                month = group == "month" ? x.Date.Year * 100 + x.Date.Month : 0
+            })
+            .OrderBy(x => x.Key.Type).ThenBy(x => x.Key.date).ThenBy(x => x.Key.month).ThenBy(x => x.Key.keyId)
+            .ThenBy(x => x.Key.Currency).Skip(skip).Take(take)
+            .Select(x => new { x.Key, count = x.LongCount(), gross = x.Sum(d => d.GrossSales),
+                discount = x.Sum(d => d.CommercialDiscount + d.StatutoryDiscount), vat = x.Sum(d => d.Vat),
+                withholding = x.Sum(d => d.IncomeWithholding + d.VatWithholding), total = x.Sum(d => d.Total),
+                due = x.Sum(d => d.AmountDue),
+                customer = group == "customer" ? x.OrderByDescending(d => d.CommittedAt).ThenBy(d => d.Id)
+                    .Select(d => d.CustomerCode + " · " + d.CustomerName).FirstOrDefault() : null }).ToArrayAsync(ct);
+        var branchNames = new Dictionary<Guid, string>();
+        if (group == "branch")
+        {
+            var ids = rows.Select(x => x.Key.keyId!.Value).Distinct().ToArray();
+            branchNames = await branches.Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+        }
+        var groupLabel = group switch { "date" => "Date", "month" => "Month", "customer" => "Customer", "branch" => "Branch", _ => "" };
+        (string Key, string Label, bool Numeric)[] columns = [..(group == "type" ? [] : new[] { ("group", groupLabel, false) }),
+            ("type", "Document type", false), ("currency", "Currency", false), ("count", "Documents", true), ..Columns[6..]];
+        return new Report(columns, rows.Select(x =>
+        {
+            var label = group switch
+            {
+                "date" => Iso(x.Key.date!.Value), "month" => $"{x.Key.month / 100:D4}-{x.Key.month % 100:D2}",
+                "customer" => x.customer ?? "", "branch" => branchNames.GetValueOrDefault(x.Key.keyId!.Value, ""), _ => ""
+            };
+            return new Row([..(group == "type" ? [] : new[] { label }), TypeLabel(x.Key.Type), x.Key.Currency,
+                x.count.ToString(CultureInfo.InvariantCulture), Money(x.gross), Money(x.discount), Money(x.vat),
+                Money(x.withholding), Money(x.total), Money(x.due)]);
+        }).ToArray());
+    }
+
+    private static string TypeLabel(string type) => type switch { "SalesInvoice" => "Sales Invoice", "CreditMemo" => "Credit Memo", _ => "Sales Order" };
+    private static string Iso(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private static string Money(decimal amount) => DocumentRules.Money(amount);
+}

@@ -26,8 +26,8 @@ public sealed partial class IdentityTenantTests
         var document = await CommitDocument(owner, first, "SalesInvoice", invoice, await DocPreview(owner, first, "SalesInvoice", invoice));
         var siblingInvoice = invoice with { BranchId = siblingBranch };
         await CommitDocument(owner, first, "SalesInvoice", siblingInvoice, await DocPreview(owner, first, "SalesInvoice", siblingInvoice));
-        var order = Input(first, "SalesOrder");
-        await CommitDocument(owner, first, "SalesOrder", order, await DocPreview(owner, first, "SalesOrder", order));
+        var order = Input(first, "SalesOrder") with { Date = invoice.Date };
+        var committedOrder = await CommitDocument(owner, first, "SalesOrder", order, await DocPreview(owner, first, "SalesOrder", order));
         var ownerEmail = (await Json(owner, "/api/auth/me")).GetProperty("email").GetString()!;
         await Expect(Mutate(owner, "/api/auth/logout"), HttpStatusCode.NoContent);
         await Login(owner, ownerEmail, _password);
@@ -48,10 +48,12 @@ public sealed partial class IdentityTenantTests
         var user = (await RequestJson(admin, access + "/identities", profile)).GetProperty("userId").GetGuid();
 
         object Grant(Guid? branch, string? rdoCode = null) => new { userId = user, branchId = branch, rdoCode,
-            categories = new[] { "company", "documents", "tax-summary", "structured", "audit" },
+            categories = new[] { "company", "documents", "tax-summary", "structured", "audit", "sales-orders", "master-data", "users", "connections",
+                "templates", "delivery", "numbering", "authorizations" },
             canExport = true, reference = "Fictional authorization", startsAt = DateTimeOffset.UtcNow.AddMinutes(-2),
             expiresAt = DateTimeOffset.UtcNow.AddDays(1) };
         await Expect(Mutate(admin, access + "/grants", Grant(otherBranch)), HttpStatusCode.BadRequest);
+        await Expect(Mutate(admin, access + "/grants", Grant(first.Branch)), HttpStatusCode.BadRequest);
         await Expect(Mutate(admin, access + "/grants", Grant(null, "009")), HttpStatusCode.BadRequest);
         await Expect(Mutate(admin, access + "/grants", Grant(siblingBranch, "001")), HttpStatusCode.BadRequest);
         await Expect(Mutate(admin, $"{root}/{second}/bir-access/grants", Grant(null)), HttpStatusCode.BadRequest);
@@ -120,6 +122,19 @@ public sealed partial class IdentityTenantTests
         Assert.Equal("BIRFIRST Synthetic Company", Assert.Single(companyRows.EnumerateArray()).GetProperty("company").GetString());
         var structure = (await Json(reader, Path(first.Company).Replace("/records/documents", "/records/structured"))).GetProperty("items");
         Assert.Equal(document.GetProperty("id").GetGuid(), Assert.Single(structure.EnumerateArray()).GetProperty("documentId").GetGuid());
+        string Module(string category) => Path(first.Company).Replace("/records/documents", "/records/" + category);
+        var orderRow = Assert.Single((await Json(reader, Module("sales-orders"))).GetProperty("items").EnumerateArray());
+        Assert.Equal(committedOrder.GetProperty("id").GetGuid(), orderRow.GetProperty("id").GetGuid());
+        var masters = Assert.Single((await Json(reader, Module("master-data") + "&masterKind=items")).GetProperty("items").EnumerateArray());
+        Assert.Equal("SERVICE", masters.GetProperty("code").GetString());
+        Assert.False(masters.TryGetProperty("data", out _));
+        var account = Assert.Single((await Json(reader, Module("users"))).GetProperty("items").EnumerateArray());
+        Assert.Equal("owner", account.GetProperty("role").GetString());
+        Assert.False(account.TryGetProperty("email", out _));
+        foreach (var category in new[] { "connections", "templates", "delivery", "numbering", "authorizations" })
+            Assert.True((await Json(reader, Module(category))).TryGetProperty("items", out _));
+        await Expect(reader.GetAsync(Module("master-data") + "&branchId=" + first.Branch), HttpStatusCode.NotFound);
+        await Expect(districtReader.GetAsync(Module("users")), HttpStatusCode.NotFound);
         await Expect(reader.GetAsync(Path(second)), HttpStatusCode.NotFound);
         await Expect(reader.GetAsync(Path(first.Company, otherBranch)), HttpStatusCode.NotFound);
         Assert.Empty((await Json(reader, Path(first.Company, siblingBranch))).GetProperty("items").EnumerateArray());

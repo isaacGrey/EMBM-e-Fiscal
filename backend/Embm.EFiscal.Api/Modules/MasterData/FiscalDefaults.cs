@@ -24,11 +24,12 @@ internal record FiscalDefaultsInput(int ExpectedRevision, string[]? ChoiceIds, s
     InvoiceTemplateStyle? InvoiceStyle = null, FiscalChoice[]? CustomChoices = null);
 
 internal record InvoiceTemplateStyle(string Font = "sans", int FontSize = 10, string AccentColor = "#244769",
-    int MarginMm = 18, string? Footer = null)
+    int MarginMm = 18, string? Footer = null, string? DocumentNote = null, string? DocumentFooter = null)
 {
     internal PdfLayout Layout(string paper, string? logo = null) => TemplateRules.Defaults("invoice").Layout with
     {
-        PageSize = paper, Logo = logo, Font = Font, FontSize = FontSize, AccentColor = AccentColor, MarginMm = MarginMm, Footer = Footer
+        PageSize = paper, Logo = logo, Font = Font, FontSize = FontSize, AccentColor = AccentColor, MarginMm = MarginMm, Footer = Footer,
+        DocumentNote = DocumentNote, DocumentFooter = DocumentFooter
     };
 
     internal bool Valid(string paper) =>
@@ -88,7 +89,7 @@ internal static class FiscalDefaults
 
     private static IResult View(FiscalDefaultsVersion row) =>
         Results.Ok(new { row.Revision, row.ChoiceIds, row.InvoicePaper, row.InvoiceVersion, row.PublishedAt, invoiceStyle = Style(row),
-            choices = Choices.Concat(Custom(row)), customChoices = Custom(row) });
+            choices = Choices.Concat(Custom(row)), customChoices = Custom(row), invoiceFields = TemplateRules.PdfFields });
 
     private static async Task<IResult> Publish(FiscalDefaultsInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
@@ -97,7 +98,7 @@ internal static class FiscalDefaults
         if (input.ExpectedRevision != current.Revision) return Conflict();
         var previousStyle = Style(current);
         var style = input.InvoiceStyle ?? previousStyle;
-        if (!style.Valid(input.InvoicePaper!)) return ApiSupport.Invalid("invoiceStyle", "Check the font, color, margins, and plain-text footer.");
+        if (!style.Valid(input.InvoicePaper!)) return ApiSupport.Invalid("invoiceStyle", "Check the appearance and use supported fields in invoice notes.");
         var custom = input.CustomChoices ?? Custom(current);
         if (custom.Length > 60 || custom.Any(x => !ValidChoice(x)) || custom.Select(x => x.Id).Distinct().Count() != custom.Length)
             return ApiSupport.Invalid("customChoices", "Provide unique classification codes, labels, valid rates, and applicable treatment.");

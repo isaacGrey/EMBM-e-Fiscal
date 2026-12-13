@@ -3,6 +3,7 @@ import { Button, Card, Field, Input, Select } from './ui'
 import { apiBlob, errorMessage } from '@/lib/account-api'
 import { ErrorState } from './ui'
 import type { DocumentType, EmailSample, EmailTemplate } from '@/lib/company-configuration'
+import { variableLabel } from './template-variable-editor'
 
 const emailTextFields = [
   ['brand', 'Branding text', 120], ['signature', 'Email signature', 500], ['footer', 'Email footer', 500],
@@ -22,7 +23,7 @@ export function EmailTemplateFields({ value, update, variables }: { value: Email
       <p>Insert a supported variable into the plain-text template.</p>
       <div className="form-grid">
         <Field id="email-variable" label="Dynamic field"><Select id="email-variable" value={field} onChange={event => setField(event.target.value)}>
-          <option value="">Select a field</option>{variables.map(variable => <option value={variable} key={variable}>{variable}</option>)}</Select></Field>
+          <option value="">Select a field</option>{variables.map(variable => <option value={variable} key={variable}>{variableLabel(variable)}</option>)}</Select></Field>
         <Field id="email-variable-target" label="Insert into"><Select id="email-variable-target" value={destination}
           onChange={event => setDestination(event.target.value as 'subject' | 'body')}><option value="body">Email body</option><option value="subject">Subject</option></Select></Field>
       </div>

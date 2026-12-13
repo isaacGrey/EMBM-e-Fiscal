@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PdfSample } from '@/components/company-template-fields'
+import { TemplateVariableEditor } from '@/components/template-variable-editor'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
 import type { FiscalChoice } from '@/lib/master-data'
@@ -19,7 +20,9 @@ const groups = [
 type Defaults = {
   revision: number; publishedAt: string | null; choiceIds: string[]; choices: FiscalChoice[]
   invoicePaper: 'A4' | 'Letter'; invoiceVersion: number
-  invoiceStyle: { font: string; fontSize: number; accentColor: string; marginMm: number; footer: string | null }
+  invoiceStyle: { font: string; fontSize: number; accentColor: string; marginMm: number; footer: string | null
+    documentNote?: string | null; documentFooter?: string | null }
+  invoiceFields: string[]
   customChoices: FiscalChoice[]
 }
 
@@ -119,6 +122,15 @@ function DefaultsEditor({ published }: { published: Defaults }) {
         </Select></Field>
         <Field id="invoice-style-footer" label="Print footer"><Input id="invoice-style-footer" maxLength={500} value={draft.invoiceStyle.footer ?? ''}
           onChange={event => style('footer', event.target.value || null)} /></Field>
+      </fieldset>
+      <fieldset className="workspace-form" disabled={busy}><legend>Invoice notes and document fields</legend>
+        <p>The invoice keeps the seller, buyer, item table, and tax and amount breakdown in fixed positions.</p>
+        <TemplateVariableEditor variables={published.invoiceFields} fields={[
+          { id: 'vendor-invoice-note', label: 'Note above items', value: draft.invoiceStyle.documentNote ?? '', rows: 2, limit: 240,
+            change: value => style('documentNote', value || null) },
+          { id: 'vendor-invoice-dynamic-footer', label: 'Additional invoice footer', value: draft.invoiceStyle.documentFooter ?? '', rows: 3, limit: 500,
+            change: value => style('documentFooter', value || null) },
+        ]} />
       </fieldset>
       <PdfSample key={draft.invoicePaper + JSON.stringify(draft.invoiceStyle)} title="Sales Invoice" path={path + '/invoice-preview'}
         payload={{ paper: draft.invoicePaper, style: draft.invoiceStyle }} />

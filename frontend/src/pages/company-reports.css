@@ -1,0 +1,13 @@
+.report-panel { display: grid; align-content: start; gap: .85rem; min-width: 0; }
+.report-chart { width: 100%; min-width: 0; }
+.report-metrics, .report-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 1rem; }
+.report-metrics { margin: 0; }
+.report-metrics div { background: #f5f7fa; border: 1px solid #e2e8f0; border-radius: 8px; padding: .8rem 1rem; }
+.report-metrics dd { margin: .2rem 0 0; font-size: 1.45rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.report-feed { padding: 0; margin: 0; list-style: none; }
+.report-feed li { padding: .65rem 0; border-bottom: 1px solid #e2e8f0; display: flex; gap: .75rem; justify-content: space-between; align-items: start; }
+.report-feed li:last-child { border-bottom: none; }
+.report-feed small { display: block; margin-top: .15rem; color: #52647b; }
+.report-feed span { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.report-columns { margin: 0; border: 1px solid #e2e8f0; border-radius: 8px; padding: .8rem 1rem; display: flex; flex-wrap: wrap; gap: .65rem 1rem; }
+.report-columns label { display: inline-flex; align-items: center; gap: .3rem; font-size: .875rem; }

@@ -10,6 +10,7 @@ import {
 } from '@/lib/document-api'
 import { Reference } from './master-fields'
 import { SearchDropdown } from '@/components/search-dropdown'
+import { TemplateVariableEditor } from '@/components/template-variable-editor'
 import { blankLine, DiscountSelections, DocumentCustomFields, DocumentLineFields, type LineDraft } from './document-line-fields'
 import { CalculationDetails, DocumentTotals, LineTable } from './document-viewer'
 
@@ -47,6 +48,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const [lines, setLines] = useState<LineDraft[]>(credit || source || incoming ? [] : [blankLine(1)])
   const [discounts, setDiscounts] = useState<string[]>([])
   const [emailTemplate, setEmailTemplate] = useState('')
+  const [personalizing, setPersonalizing] = useState(false)
+  const [emailBody, setEmailBody] = useState<string | null>(null)
   const [recipient, setRecipient] = useState('')
   const [review, setReview] = useState<DocumentPreview>()
   const [authorizedRecipients, setAuthorizedRecipients] = useState<string[]>([])
@@ -60,6 +63,9 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const operation = useRef('')
   const nextLine = useRef(2)
   const menu = useQuery({ queryKey: ['master-data', master, 'menu'], queryFn: () => api<MasterMenu>(master), retry: false })
+  const message = useQuery({ queryKey: ['document-email-message', path, emailTemplate], enabled: !order && personalizing,
+    queryFn: () => api<{ body: string; variables: string[] }>(path + '/email-message' + (emailTemplate ? '?template=' + emailTemplate : '')),
+    retry: false })
   const linked = useQuery({ queryKey: ['fiscal-documents', base, 'source', sourceType, sourceId],
     queryFn: () => api<SourceDocument>(base + '/' + sourceType + '/' + sourceId + '/source-lines'), enabled: sourcing === 'internal' && !!sourceId, retry: false })
   const selectedCustomer = customerId || linked.data?.document.customerId || ''
@@ -114,11 +120,13 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   }
   function changeSource(value: string) {
     modify(); setSourcing(value); setSourceId(''); setCustomerId(selectedCustomer); setSourceSearch(''); setAuthorizedRecipients([]); setRecipient('')
+    if (value === 'external' || sourcing === 'external') { setEmailBody(null); setPersonalizing(false) }
     setLines(value === 'direct' ? [blankLine(nextLine.current++)] : [])
   }
   function changeCustomer(value: string) {
     if (value === selectedCustomer) return
     modify(); setCustomerId(value); setSourceId(''); setSourceSearch(''); setRecipient(''); setAuthorizedRecipients([])
+    setEmailBody(null); setPersonalizing(false)
     if (sourcing === 'internal') {
       setLines(credit ? [] : [blankLine(nextLine.current++)])
       if (!credit) setSourcing('direct')
@@ -153,6 +161,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       historicalInvoiceReferenceId: sourcing === 'external' && credit ? external.data?.key : null,
       documentDiscountIds: !credit ? discounts : null, recipient: order ? null : optional(recipient),
       emailTemplateId: order ? null : optional(emailTemplate),
+      emailBody: order ? null : emailBody,
       remarks: optional(header.remarks), adjustmentReason: credit ? optional(header.adjustmentReason) : null,
       adjustmentKind: credit ? header.adjustmentKind : null, requestedDeliveryDate: order ? optional(header.requestedDeliveryDate) : null,
       shippingAddress: order ? optional(header.shippingAddress) : null, salesperson: optional(header.salesperson),
@@ -367,6 +376,18 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   onChange={e => { modify(); setRecipient(e.target.value) }}><option value="">Use customer default</option>
                   {authorizedRecipients.map(address => <option key={address} value={address}>{address}</option>)}</Select></Field>
               </div>
+              <div className="doc-actions">
+                <Button type="button" variant="light" onClick={() => {
+                  if (personalizing) { if (emailBody !== null) modify(); setEmailBody(null) }
+                  setPersonalizing(!personalizing)
+                }}>{personalizing ? 'Use template message' : 'Personalize email message'}</Button>
+              </div>
+              {personalizing && (message.isPending ? <p role="status">Loading template message…</p> :
+                message.isError ? <ErrorState>{errorMessage(message.error)}</ErrorState> :
+                  <TemplateVariableEditor variables={message.data.variables} fields={[{
+                    id: 'doc-email-body', label: 'Email message for this transaction', rows: 6, limit: 6000,
+                    value: emailBody ?? message.data.body, change: value => { modify(); setEmailBody(value) },
+                  }]} />)}
             </details>}
           </section>
           <aside className="doc-review" aria-labelledby="doc-review-title">
@@ -446,7 +467,10 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     </Card>}
     {email && <Card className="workspace-card doc-panel">
       <h3>Email preview</h3><p>Recipient {email.recipient ?? 'Select an authorized address'}</p><strong>{email.subject}</strong>
-      <p className="doc-preview-mails">{[email.brand, email.body, email.signature, email.footer].filter(Boolean).join('\n\n')}</p>
+      {email.brand && <p><strong>{email.brand}</strong></p>}
+      <p className="doc-preview-mails">{email.body}</p>
+      {email.signature && <p className="doc-preview-mails">{email.signature}</p>}
+      {email.footer && <p className="doc-preview-mails">{email.footer}</p>}
     </Card>}
     {review && !order && <Dialog open={confirm} onOpenChange={setConfirm}>
       <DialogContent title={'Review ' + label} description="This document will be permanently committed and cannot be edited or deleted.">

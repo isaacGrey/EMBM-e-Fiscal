@@ -49,11 +49,14 @@ public sealed partial class IdentityTenantTests
         var before = await Commit();
         try
         {
-            var style = new InvoiceTemplateStyle("serif", 11, "#215880", 15, "Synthetic footer");
+            var style = new InvoiceTemplateStyle("serif", 11, "#215880", 15, "Synthetic footer",
+                "Invoice date {{DocumentDate}}", "Questions? Contact {{CompanyName}}.");
             var classification = new FiscalChoice("custom-promo", "Discount", "Test company promotion",
                 Rate: 3.5m, Classification: "Commercial", Treatment: "Line");
             await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = new[] { "invented" }, invoicePaper = paper },
                 HttpMethod.Put), HttpStatusCode.BadRequest);
+            await Expect(Mutate(vendor, path + "/invoice-preview", new { paper, style = style with { DocumentNote = "{{CustomerEmail}}" } }),
+                HttpStatusCode.BadRequest);
             await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = changedChoices.Append(classification.Id), invoicePaper = paper,
                 invoiceStyle = style, customChoices = new[] { classification } },
                 HttpMethod.Put), HttpStatusCode.OK);
@@ -64,6 +67,8 @@ public sealed partial class IdentityTenantTests
             var defaultContent = (await Json(owner, config)).GetProperty("defaultContent");
             Assert.Equal(paper, defaultContent.GetProperty("pageSize").GetString());
             Assert.Equal(style.Footer, defaultContent.GetProperty("footer").GetString());
+            Assert.Equal(style.DocumentNote, defaultContent.GetProperty("documentNote").GetString());
+            Assert.True(defaultContent.GetProperty("standardFiscalLayout").GetBoolean());
             await Expect(Mutate(owner, config, new { }), HttpStatusCode.Forbidden);
             var after = await Commit();
             Assert.Equal(before.Version + 1, after.Version);
@@ -89,7 +94,12 @@ public sealed partial class IdentityTenantTests
         var f = await PaidCompany(owner, "INVOICE");
         var terms = await Add(owner, MasterPath(f.Subscriber, f.Company), "payment-terms", "NET15", new { days = "15", method = "CalendarDays" });
         var invoice = Input(f, "SalesInvoice", "2");
-        var doc = invoice with { PaymentTermId = terms, Lines = [invoice.Lines![0] with { UnitPrice = "100.000001" }] };
+        var message = await Json(owner, f.Path + "/SalesInvoice/email-message");
+        Assert.Contains("Dear {{CustomerName}}", message.GetProperty("body").GetString());
+        Assert.Contains(message.GetProperty("variables").EnumerateArray(), field => field.GetString() == "VATAmount");
+        var doc = invoice with { PaymentTermId = terms, Lines = [invoice.Lines![0] with { UnitPrice = "100.000001" }],
+            EmailBody = "Invoice {{DocumentNumber}} totals {{DocumentTotal}}. VAT {{VATAmount}}." };
+        await Expect(Mutate(owner, f.Path + "/SalesInvoice/email-preview", doc with { EmailBody = "{{PrivateKey}}" }), HttpStatusCode.BadRequest);
         var balanceBefore = await Balance(owner, f.Subscriber);
         var preview = await DocPreview(owner, f, "SalesInvoice", doc);
         Assert.Equal(JsonValueKind.Null, preview.GetProperty("documentNumber").ValueKind);
@@ -106,6 +116,7 @@ public sealed partial class IdentityTenantTests
         }
         var email = await RequestJson(owner, f.Path + "/SalesInvoice/email-preview", doc);
         Assert.Contains("PREVIEW", email.GetProperty("subject").GetString());
+        Assert.Equal("Invoice PREVIEW totals ₱224.00. VAT ₱24.00.", email.GetProperty("body").GetString());
         Assert.Equal(balanceBefore, await Balance(owner, f.Subscriber));
         Assert.Empty((await Json(owner, f.Path + "/SalesInvoice/register")).GetProperty("items").EnumerateArray());
         var key = Guid.NewGuid().ToString("N");
@@ -143,6 +154,7 @@ public sealed partial class IdentityTenantTests
         using (var parsed = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(_mail, "issued-documents", provider + ".json"))))
         {
             Assert.Equal("buyer@example.test", parsed.RootElement.GetProperty("recipient").GetString());
+            Assert.Equal("Invoice SI-000001 totals ₱224.00. VAT ₱24.00.", parsed.RootElement.GetProperty("message").GetProperty("body").GetString());
             Assert.Equal(bytes, parsed.RootElement.GetProperty("attachment").GetBytesFromBase64());
         }
         await Expect(Mutate(owner, recordPath, new { }, HttpMethod.Put), HttpStatusCode.NotFound);

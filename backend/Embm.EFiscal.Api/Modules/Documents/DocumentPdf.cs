@@ -215,6 +215,12 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             AnnexRow(x, width, [.30, .70], ["Business Address", parties.Customer.RegisteredAddress ?? parties.Customer.BillingAddress ?? ""],
                 minHeight: Leading * 2);
             if (header.SourceNumber is not null) Block("Sales Order " + header.SourceNumber, x, width);
+            var values = DocumentTemplateValues.Build(document, parties, header, preview);
+            if (!string.IsNullOrWhiteSpace(layout.DocumentNote))
+            {
+                y += 5;
+                Block(TemplateRules.Resolve(layout.DocumentNote, values), x, width);
+            }
             y += 7;
             DrawAnnexItems(x, width);
             y += 10;
@@ -230,6 +236,11 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             {
                 y += Leading;
                 Block(layout.Footer, margin, Width);
+            }
+            if (!string.IsNullOrWhiteSpace(layout.DocumentFooter))
+            {
+                y += 5;
+                Block(TemplateRules.Resolve(layout.DocumentFooter, values), x, width);
             }
         }
 

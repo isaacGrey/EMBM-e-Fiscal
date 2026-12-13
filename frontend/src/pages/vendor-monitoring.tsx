@@ -5,9 +5,12 @@ import { ArrowUpRight, Inbox, Plug, ShieldCheck, Users, Wallet } from 'lucide-re
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
 import { ScrollTable } from './connect'
+import { ActivityChart, chartDate } from '@/components/activity-chart'
+import './company-reports.css'
 
 type Metric = 'subscribers' | 'companies' | 'subscriptions' | 'paymentAttempts' | 'availableCredits' | 'creditsUsed'
 type Summary = Record<Metric, number> & { connectionHealth: { status: string; count: number }[] }
+type VendorActivity = { date: string; accounts: number; companies: number; requests: number }
 type Directory = 'subscribers' | 'companies' | 'security'
 type Row = { id: string; name: string; status: string; planId?: string; subscriberId?: string; code?: string;
   subscriberName?: string; action?: string; at?: string; developmentFixture?: boolean }
@@ -22,6 +25,9 @@ export function VendorOverview({ section, canOnboard, canConnect, canAssignBir }
   section: 'overview' | 'credits' | 'system'; canOnboard?: boolean; canConnect?: boolean; canAssignBir?: boolean
 }) {
   const summary = useQuery({ queryKey: ['vendor-monitoring', 'overview'], queryFn: () => api<Summary>('/vendor/monitoring/overview'), retry: false })
+  const [days, setDays] = useState('30')
+  const trend = useQuery({ queryKey: ['vendor-monitoring', 'activity', days], enabled: section === 'overview',
+    queryFn: () => api<VendorActivity[]>('/vendor/monitoring/activity?days=' + days), retry: false })
   if (summary.isPending) return <LoadingState />
   if (summary.isError) return <ErrorState>{errorMessage(summary.error)}</ErrorState>
   const displayed = section === 'credits' ? metrics.slice(-2) : metrics
@@ -50,6 +56,20 @@ export function VendorOverview({ section, canOnboard, canConnect, canAssignBir }
       </Card>
       {health}
     </div>}
+    {section === 'overview' && <>
+      <Card className="workspace-card"><Field id="vendor-dashboard-days" label="Onboarding period">
+        <Select id="vendor-dashboard-days" value={days} onChange={event => setDays(event.target.value)}>
+          <option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option>
+        </Select>
+      </Field></Card>
+      {trend.isPending ? <LoadingState /> : trend.isError ? <ErrorState>{errorMessage(trend.error)}</ErrorState> :
+        <ActivityChart title="Onboarding activity by Manila date" data={trend.data.map(({ date, ...point }) => ({ label: chartDate(date), ...point }))}
+          series={[{ key: 'requests', label: 'Connection requests', color: '#2458a5' },
+            { key: 'accounts', label: 'Client accounts created', color: '#166b61' },
+            { key: 'companies', label: 'Company files created', color: '#8e5917' }]} />}
+      <ActivityChart title="Connections by status" data={summary.data.connectionHealth.map(item => ({ label: item.status, count: item.count }))}
+        series={[{ key: 'count', label: 'Connections', color: '#2458a5' }]} />
+    </>}
     {section === 'system' && <><p>Platform API and database are responding.</p>{health}</>}
   </section>
 }
@@ -113,6 +133,7 @@ export function VendorBirAccess() {
 function CompanyBirAccess({ base }: { base: string }) {
   const client = useQueryClient()
   const [page, setPage] = useState(1)
+  const [branchScope, setBranchScope] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -157,6 +178,7 @@ function CompanyBirAccess({ base }: { base: string }) {
         await api(base + '/grants', 'POST', grant)
       }
       form.reset()
+      setBranchScope('')
     }, 'Company assignment recorded.')
   }
   if (query.isPending) return <LoadingState />
@@ -188,7 +210,8 @@ function CompanyBirAccess({ base }: { base: string }) {
           {user.fullName} · {user.email} · {user.scope === 'rdo' ? 'RDO ' + user.rdoCode : user.scope === 'company' ? 'This company' : 'Assigned grants'}
         </option>)}
       </Select></Field>
-      <Field id="bir-grant-branch" label="Registered branch"><Select name="branchId" id="bir-grant-branch">
+      <Field id="bir-grant-branch" label="Registered branch"><Select name="branchId" id="bir-grant-branch" value={branchScope}
+        onChange={event => setBranchScope(event.target.value)}>
         <option value="">Company RDO{companyRdo ? ' · ' + companyRdo : ' unavailable'}</option>
         {branches.map(branch => <option key={branch.id} value={branch.id}>
           {branch.code} · {branch.name}{branch.rdoCode ? ' · RDO ' + branch.rdoCode : ' · RDO unavailable'}
@@ -202,7 +225,9 @@ function CompanyBirAccess({ base }: { base: string }) {
       <p>The assignment uses the company or branch RDO registered on the effective date.</p>
       <Field id="bir-grant-expiration" label="Expires at"><Input id="bir-grant-expiration" name="expiresAt" type="datetime-local" required /></Field>
       <fieldset className="company-checks"><legend>Read-only record categories</legend>{categories.map(category =>
-        <label key={category}><input type="checkbox" name="categories" value={category} /> {category === 'audit' ? 'Audit log' : category.replaceAll('-', ' ')}</label>)}
+        <label key={category}><input type="checkbox" name="categories" value={category}
+          disabled={!!branchScope && ['master-data', 'users', 'connections', 'templates'].includes(category)} />
+          {' '}{category === 'audit' ? 'Audit log' : category.replaceAll('-', ' ')}</label>)}
         <label><input type="checkbox" name="canExport" /> Allow scoped JSON export</label>
       </fieldset>
       <div><Button type="submit">Assign access</Button></div>

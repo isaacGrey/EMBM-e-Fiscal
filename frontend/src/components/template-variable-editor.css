@@ -1,0 +1,4 @@
+.template-field-editor { display: grid; gap: .75rem; min-width: 0; }
+.template-variable-list { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
+.template-variable-list button { min-height: 34px; cursor: grab; }
+.template-variable-list button:active { cursor: grabbing; }
