@@ -108,8 +108,14 @@ internal static partial class DocumentEndpoints
         var file = await db.IssuedDocumentFiles.Where(x => x.SubscriberId == subscriber && x.CompanyId == company && x.DocumentId == id)
             .Select(x => new { x.Sha256, x.RenderedAt }).SingleOrDefaultAsync(ct);
         var delivery = await Attempts(db, subscriber, company, id).Take(100).ToArrayAsync(ct);
-        var audit = await db.SecurityAudits.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.TargetId == id)
-            .OrderByDescending(x => x.At).Select(x => new { x.ActorId, x.Action, x.At }).Take(100).ToArrayAsync(ct);
+        var audit = await (from entry in db.SecurityAudits.AsNoTracking()
+            where entry.SubscriberId == subscriber && entry.TargetId == id && (entry.CompanyId == null || entry.CompanyId == company)
+            join user in db.Users.AsNoTracking() on entry.ActorId equals (Guid?)user.Id into actors
+            from user in actors.DefaultIfEmpty()
+            orderby entry.At descending, entry.Id descending
+            select new { actorId = user != null && user.Kind == Modules.Identity.IdentityKind.Customer ? entry.ActorId : null,
+                actor = user == null ? "System" : user.Kind == Modules.Identity.IdentityKind.Customer ? user.FullName : "Platform administrator",
+                entry.Action, entry.At }).Take(100).ToArrayAsync(ct);
         var template = Read<DocumentTemplates>(doc.Snapshot.Templates);
         return Results.Ok(new { document = DocumentDtos.Receipt(doc), totals = DocumentDtos.Totals(doc), doc.DueDate, doc.Precision,
             exchangeRate = Money(doc.ExchangeRate), doc.Snapshot.Parties, header = HeaderWithoutSignature(doc.Snapshot.Header), doc.Snapshot.Numbering,

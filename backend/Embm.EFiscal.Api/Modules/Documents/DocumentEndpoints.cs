@@ -35,6 +35,7 @@ internal static partial class DocumentEndpoints
         group.MapGet("/{type}/{id:guid}/source-lines", SourceLines);
         group.MapPost("/{type}/preview", Preview).WithMetadata(new CompanyActivity.TransientOperation());
         group.MapPost("/{type}/commit", Commit);
+        group.MapLineImport();
         CanonicalInvoices.MapCanonicalInvoices(group);
         MapDelivery(group, app.Environment.IsDevelopment());
     }

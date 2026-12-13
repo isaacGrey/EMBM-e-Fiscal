@@ -87,7 +87,10 @@ function Records({ base, menu, definition }: { base: string; menu: MasterMenu; d
         {list.data && <p>{list.data.total} {list.data.total === 1 ? 'record' : 'records'}</p>}</div>
         <div className="master-actions">
           {definition.canWrite && <Button type="button" onClick={() => open('create')}><Plus size={16} /> New {singular(definition.label)}</Button>}
-          {definition.canImport && <Button type="button" variant="light" onClick={() => open('import')}>Import</Button>}
+          {definition.canImport && <>
+            <Button type="button" variant="light" onClick={() => open('import')}>Import</Button>
+            <a className="text-link" href={'/api' + path + '/file?format=xlsx&template=true'} download>Download Excel template</a>
+          </>}
           {bulk && definition.canExport && <>
             <a className="text-link" href={'/api' + path + '/file?format=csv'} download>Export CSV</a>
             <a className="text-link" href={'/api' + path + '/file?format=xlsx'} download>Export Excel</a>

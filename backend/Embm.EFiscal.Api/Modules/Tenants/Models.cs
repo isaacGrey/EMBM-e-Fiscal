@@ -23,6 +23,8 @@ public sealed class SubscriberMembership
     public Guid UserId { get; set; }
     public string RoleId { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; }
+    public string? JobTitle { get; set; }
+    public string? OfficePhone { get; set; }
 }
 public sealed class RoleDefinition
 {
@@ -113,6 +115,8 @@ public sealed class Invitation
     public string NormalizedEmail { get; set; } = "";
     public string RoleId { get; set; } = "";
     public string Digest { get; set; } = "";
+    public string? ActivationDigest { get; set; }
+    public int ActivationFailures { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? AcceptedAt { get; set; }
 }

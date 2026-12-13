@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Reporting;
+using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
@@ -37,11 +38,13 @@ internal static class IdentitySecurity
         return identity;
     }
 
-    public static async Task<UserSession> IssueSessionAsync(EfiscalDbContext db, HttpContext http, UserIdentity identity, bool remember, CancellationToken ct)
+    public static async Task<UserSession> IssueSessionAsync(EfiscalDbContext db, UserIdentity identity, bool remember,
+        CompanyActivity.ManualWorkspace? workspace, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
         var session = new UserSession { UserId = identity.UserId, SecurityStamp = identity.SecurityStamp, CreatedAt = now,
-            ExpiresAt = now.Add(remember ? TimeSpan.FromDays(7) : TimeSpan.FromHours(8)) };
+            ExpiresAt = now.Add(remember ? TimeSpan.FromDays(7) : TimeSpan.FromHours(8)),
+            ActiveSubscriberId = workspace?.SubscriberId, ActiveCompanyId = workspace?.CompanyId };
         db.Sessions.Add(session);
         db.Audit("SessionStarted", identity.UserId);
         await db.SaveChangesAsync(ct);

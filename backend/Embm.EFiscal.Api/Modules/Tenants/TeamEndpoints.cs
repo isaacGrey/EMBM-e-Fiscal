@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.Identity;
@@ -9,10 +10,12 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Embm.EFiscal.Api.Modules.Tenants;
 
 public sealed record InviteRequest(string Email, string RoleId, Guid[] CompanyIds);
-public sealed record CompanyAdministratorInvite(string Email, string RoleId = Permissions.Administrator);
+public sealed record CompanyAdministratorInvite(string Email, string RoleId = Permissions.Administrator, bool Reissue = false);
 public sealed record RoleRequest(string RoleId, Guid[] CompanyIds);
 public sealed record CompanyAccessStatus(bool? Suspended);
-public sealed record InvitationRegistration(string Token, string FullName, string Mobile, string Password, string Confirmation, bool TermsAccepted, bool PrivacyAccepted);
+public sealed record InvitationRegistration(string Token, string FullName, string Mobile, string Password, string Confirmation, bool TermsAccepted,
+    bool PrivacyAccepted, string? ActivationCode = null, string? Username = null, string? JobTitle = null, string? OfficePhone = null);
+public sealed record InvitationAcceptance(string Token, string? ActivationCode = null);
 
 public static class TeamEndpoints
 {
@@ -31,10 +34,10 @@ public static class TeamEndpoints
         companyTeam.MapPut("/members/{userId:guid}/status", SetCompanyAccessStatus);
         var links = app.MapGroup("/api/invitations").WithTags("Team");
         links.AddEndpointFilter(ApiSupport.Protect);
-        links.MapPost("/accept", (TokenRequest input, HttpContext http, EfiscalDbContext db, IPasswordHasher<User> hasher, CancellationToken ct) =>
-            Accept(input.Token, null, http, db, hasher, ct)).RequireAuthorization("customer").RequireRateLimiting("identity");
+        links.MapPost("/accept", (InvitationAcceptance input, HttpContext http, EfiscalDbContext db, IPasswordHasher<User> hasher, CancellationToken ct) =>
+            Accept(input.Token, input.ActivationCode, null, http, db, hasher, ct)).RequireAuthorization("customer").RequireRateLimiting("identity");
         links.MapPost("/register", (InvitationRegistration input, HttpContext http, EfiscalDbContext db, IPasswordHasher<User> hasher, CancellationToken ct) =>
-            Accept(input.Token, input, http, db, hasher, ct)).AllowAnonymous().RequireRateLimiting("identity");
+            Accept(input.Token, input.ActivationCode, input, http, db, hasher, ct)).AllowAnonymous().RequireRateLimiting("identity");
     }
 
     private static async Task<IResult> Team(Guid subscriberId, HttpContext http, EfiscalDbContext db, CancellationToken ct)
@@ -179,10 +182,13 @@ public static class TeamEndpoints
                 return ApiSupport.Invalid("roleId", "Choose a company administrator or client operator.");
             if (!await CanInviteManualOwner(subscriber, input.Email, db, ct)) return TenantAccess.Missing();
         }
+        else if (subscriber.Billing == ConnectionRequests.Manual &&
+            !await db.SubscriberMemberships.AnyAsync(x => x.SubscriberId == subscriberId && x.RoleId == Permissions.Owner, ct))
+            return ApiSupport.Problem(409, "Complete account owner activation before inviting additional users.");
         if (!await new CreditEngine(db).AllowsOperations(subscriberId, DateTimeOffset.UtcNow, ct))
             return ApiSupport.Problem(409, "The subscription does not allow new invitations");
         return await IssueInvitation(subscriber, actor, input.Email, input.RoleId, [companyId], db, delivery, transaction, ct,
-            vendor: true);
+            vendor: true, reissue: input.Reissue && input.RoleId == Permissions.Owner);
     }
 
     private static Task<bool> OnboardingCompany(EfiscalDbContext db, Guid subscriber, Guid company, bool development, CancellationToken ct) =>
@@ -192,7 +198,7 @@ public static class TeamEndpoints
     private static async Task<bool> CanInviteManualOwner(Subscriber subscriber, string email, EfiscalDbContext db, CancellationToken ct)
     {
         if (subscriber.Billing != ConnectionRequests.Manual) return false;
-        var contact = await db.Set<ConnectionRequest>().Where(x => x.SubscriberId == subscriber.Id)
+        var contact = await db.Set<ConnectionRequest>().Where(x => x.SubscriberId == subscriber.Id && x.EmailConfirmedAt != null)
             .Select(x => x.Email).SingleOrDefaultAsync(ct);
         return string.Equals(contact, email.Trim(), StringComparison.OrdinalIgnoreCase) &&
             !await db.SubscriberMemberships.AnyAsync(x => x.SubscriberId == subscriber.Id && x.RoleId == Permissions.Owner, ct);
@@ -252,13 +258,21 @@ public static class TeamEndpoints
             db.Users.Any(user => user.Id == actor && user.Kind == IdentityKind.Vendor && user.Status == IdentityStatus.Verified), ct);
 
     private static async Task<IResult> IssueInvitation(Subscriber subscriber, Guid actor, string email, string role, Guid[] companyIds,
-        EfiscalDbContext db, IIdentityEmail delivery, IDbContextTransaction transaction, CancellationToken ct, bool vendor = false)
+        EfiscalDbContext db, IIdentityEmail delivery, IDbContextTransaction transaction, CancellationToken ct, bool vendor = false, bool reissue = false)
     {
         var subscriberId = subscriber.Id;
         var normalized = ApiSupport.NormalizeEmail(email);
         var now = DateTimeOffset.UtcNow;
-        if (await db.Invitations.AnyAsync(x => x.SubscriberId == subscriberId && x.NormalizedEmail == normalized && x.AcceptedAt == null && x.ExpiresAt > now, ct))
-            return ApiSupport.Problem(409, "An active invitation already exists");
+        var pending = await db.Invitations.SingleOrDefaultAsync(x => x.SubscriberId == subscriberId && x.NormalizedEmail == normalized && x.AcceptedAt == null && x.ExpiresAt > now, ct);
+        if (pending is not null)
+        {
+            if (!reissue || pending.RoleId != Permissions.Owner) return ApiSupport.Problem(409, "An active invitation already exists");
+            if (pending.ActivationDigest is not null && pending.ExpiresAt > now.AddDays(2).AddMinutes(-1))
+                return ApiSupport.Problem(409, "Wait one minute before replacing an active invitation.");
+            pending.ExpiresAt = now;
+            pending.ActivationDigest = null;
+            db.Audit("InvitationReplaced", actor, subscriberId, pending.Id);
+        }
         var exists = await (from m in db.SubscriberMemberships
                     join i in db.UserIdentities on m.UserId equals i.UserId
                     where m.SubscriberId == subscriberId && i.NormalizedEmail == normalized
@@ -266,22 +280,25 @@ public static class TeamEndpoints
         if (exists) return ApiSupport.Problem(409, "This address already belongs to a subscriber member");
         var occupied = await db.SubscriberMemberships.CountAsync(x => x.SubscriberId == subscriberId, ct);
         var reserved = await db.Invitations.CountAsync(x => x.SubscriberId == subscriberId && x.AcceptedAt == null && x.ExpiresAt > now, ct);
-        if (occupied + reserved >= subscriber.UserLimit)
+        if (occupied + reserved - (pending is null ? 0 : 1) >= subscriber.UserLimit)
             return ApiSupport.Problem(409, "Subscriber user allowance reached");
         var token = IdentitySecurity.Token();
+        var activation = role == Permissions.Owner ? Convert.ToHexString(RandomNumberGenerator.GetBytes(8)) : null;
         var invitation = new Invitation { SubscriberId = subscriberId, InvitedById = vendor ? null : actor,
             VendorInvitedById = vendor ? actor : null, Email = email.Trim(),
-            NormalizedEmail = normalized, RoleId = role, Digest = IdentitySecurity.Digest(token), ExpiresAt = now.AddDays(2) };
+            NormalizedEmail = normalized, RoleId = role, Digest = IdentitySecurity.Digest(token), ExpiresAt = now.AddDays(2),
+            ActivationDigest = activation is null ? null : IdentitySecurity.Digest(activation) };
         db.Invitations.Add(invitation);
         db.InvitationCompanies.AddRange(companyIds.Select(company => new InvitationCompany { SubscriberId = subscriberId, InvitationId = invitation.Id, CompanyId = company }));
         db.Audit("InvitationCreated", actor, subscriberId, invitation.Id);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        await delivery.SendAsync(invitation.Email, "Your eFiscal invitation", "/invitation", token, ct);
+        await delivery.SendAsync(invitation.Email, "Your eFiscal invitation", activation is null ? "/invitation" : "/invitation?setup=owner", token, ct,
+            activation is null ? null : $"Open the private link to activate your eFiscal account. Your company activation code is: {activation}. The link and code expire in 48 hours.");
         return Results.Accepted(value: new { invitation.Id, invitation.ExpiresAt });
     }
 
-    private static async Task<IResult> Accept(string token, InvitationRegistration? registration, HttpContext http,
+    private static async Task<IResult> Accept(string token, string? activationCode, InvitationRegistration? registration, HttpContext http,
         EfiscalDbContext db, IPasswordHasher<User> hasher, CancellationToken ct)
     {
         if (!IdentitySecurity.ValidToken(token)) return InvalidLink();
@@ -318,6 +335,7 @@ public static class TeamEndpoints
             (invite.RoleId is Permissions.Administrator or Permissions.ClientOperator ||
                 (invite.RoleId == Permissions.Owner && await CanInviteManualOwner(subscriber, invite.Email, db, ct))) &&
             development == subscriber.DevelopmentFixture && await CanOnboardCompany(db, vendor, ct);
+        if (subscriber.Billing == ConnectionRequests.Manual && !vendorInvitation) return InvalidLink();
         if (!vendorInvitation && (actorRole is null || !Permissions.CanAssign(actorRole, invite.RoleId) ||
             !await db.RolePermissions.AnyAsync(x => x.RoleId == actorRole && x.PermissionId == Permissions.UsersInvite, ct))) return InvalidLink();
         if (companies.Length == 0 || (!vendorInvitation && actorRole != Permissions.Owner &&
@@ -326,6 +344,28 @@ public static class TeamEndpoints
             return InvalidLink();
         if (await db.SubscriberMemberships.CountAsync(x => x.SubscriberId == subscriberId, ct) >= subscriber.UserLimit)
             return ApiSupport.Problem(409, "Subscriber user allowance reached");
+
+        var ownerActivation = invite.RoleId == Permissions.Owner;
+        if (ownerActivation)
+        {
+            var code = activationCode?.Trim().ToUpperInvariant();
+            if (invite.ActivationDigest is null || invite.ActivationFailures >= 5) return InvalidLink();
+            if (code is not { Length: 16 } || !code.All(char.IsAsciiHexDigit) ||
+                !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(invite.ActivationDigest), Convert.FromHexString(IdentitySecurity.Digest(code))))
+            {
+                invite.ActivationFailures++;
+                await db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+                return ApiSupport.Invalid("activationCode", "Enter the company activation code from your email.");
+            }
+            if (registration is not null)
+            {
+                if (!ApiSupport.Email(registration.Username) || ApiSupport.NormalizeEmail(registration.Username!) != invite.NormalizedEmail)
+                    return ApiSupport.Invalid("username", "Enter the email address that received the invitation.");
+                if (!ApiSupport.Optional(registration.JobTitle, 100) || !ApiSupport.Optional(registration.OfficePhone, 30))
+                    return ApiSupport.Invalid("contact", "Use a job title up to 100 characters and an office phone up to 30 characters.");
+            }
+        }
 
         Guid userId;
         if (registration is null)
@@ -345,7 +385,9 @@ public static class TeamEndpoints
         }
         if (await db.SubscriberMemberships.AnyAsync(x => x.SubscriberId == subscriberId && x.UserId == userId, ct)) return InvalidLink();
         invite.AcceptedAt = now;
-        db.SubscriberMemberships.Add(new SubscriberMembership { SubscriberId = subscriberId, UserId = userId, RoleId = invite.RoleId, CreatedAt = now });
+        invite.ActivationDigest = null;
+        db.SubscriberMemberships.Add(new SubscriberMembership { SubscriberId = subscriberId, UserId = userId, RoleId = invite.RoleId, CreatedAt = now,
+            JobTitle = ownerActivation ? registration?.JobTitle?.Trim() : null, OfficePhone = ownerActivation ? registration?.OfficePhone?.Trim() : null });
         db.CompanyMemberships.AddRange(companies.Select(company => new CompanyMembership { SubscriberId = subscriberId, CompanyId = company, UserId = userId }));
         db.Audit("InvitationAccepted", userId, subscriberId, invite.Id);
         try { await db.SaveChangesAsync(ct); }

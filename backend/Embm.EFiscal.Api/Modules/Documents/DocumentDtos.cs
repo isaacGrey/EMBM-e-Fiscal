@@ -17,7 +17,7 @@ internal static class DocumentDtos
         grossSales = Money(doc.GrossSales), commercialDiscount = Money(doc.CommercialDiscount), statutoryDiscount = Money(doc.StatutoryDiscount),
         vatableSales = Money(doc.VatableSales), vatExemptSales = Money(doc.ExemptSales), zeroRatedSales = Money(doc.ZeroRatedSales),
         nonVatSales = Money(doc.NonVatSales), vat = Money(doc.Vat), incomeWithholding = Money(doc.IncomeWithholding),
-        vatWithholding = Money(doc.VatWithholding), total = Money(doc.Total), amountDue = Money(doc.AmountDue), rounding = Money(doc.Rounding)
+        vatWithholding = Money(doc.VatWithholding), netSales = Money(doc.Total - doc.Vat), total = Money(doc.Total), amountDue = Money(doc.AmountDue), rounding = Money(doc.Rounding)
     };
 
     public static object Line(FiscalDocumentLine line) => new
@@ -27,7 +27,7 @@ internal static class DocumentDtos
         gross = Money(line.Gross), vat = Money(line.Vat), commercialDiscount = Money(line.CommercialDiscount),
         statutoryDiscount = Money(line.StatutoryDiscount), vatableSales = Money(line.VatableSales), vatExemptSales = Money(line.ExemptSales),
         zeroRatedSales = Money(line.ZeroRatedSales), nonVatSales = Money(line.NonVatSales), incomeWithholding = Money(line.IncomeWithholding),
-        vatWithholding = Money(line.VatWithholding), total = Money(line.Total), line.Terms
+        vatWithholding = Money(line.VatWithholding), netSales = Money(line.Total - line.Vat), total = Money(line.Total), line.Terms
     };
 
     public static object Preview(PreparedDocument prepared, long? balance, ManualBillingTerm? billing)

@@ -4879,6 +4879,19 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .HasMaxLength(254)
                         .HasColumnType("character varying(254)");
 
+                    b.Property<DateTimeOffset?>("EmailConfirmationExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("EmailConfirmationFailures")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EmailConfirmationHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset?>("EmailConfirmedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("NextNotificationAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -4921,6 +4934,13 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
 
                     b.Property<DateTimeOffset?>("AcceptedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ActivationDigest")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("ActivationFailures")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Digest")
                         .IsRequired()
@@ -6659,6 +6679,14 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("JobTitle")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("OfficePhone")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
 
                     b.Property<string>("RoleId")
                         .IsRequired()

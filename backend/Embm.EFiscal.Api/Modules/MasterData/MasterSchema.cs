@@ -37,7 +37,7 @@ internal static class MasterSchema
             R("group", "Customer group", "customer-groups"), R("currency", "Default currency", "currencies"),
             ..Defaults(), F("custom", "Custom fields", "custom-values"), F("external", "External accounting references", "external")
         ]),
-        new("customer-groups", "Customer Groups", "Customers.View", "Customers.Manage", false,
+        new("customer-groups", "Customer Groups", "Customers.View", "Customers.Manage", true,
             [F("description", "Description", "multiline", max: 600), ..Defaults()]),
         new("items", "Items and Services", "Items.View", "Items.Manage", true,
         [
@@ -48,11 +48,11 @@ internal static class MasterSchema
             R("account", "Accounting account reference", "dimensions"), F("barcode", "Barcode", max: 64),
             F("custom", "Custom fields", "custom-values"), F("external", "External item references", "external")
         ]),
-        new("item-categories", "Item Categories", "Items.View", "Items.Manage", false, [F("description", "Description")]),
-        new("units", "Units of Measure", "Items.View", "Items.Manage", false, [F("symbol", "Symbol", max: 24)]),
-        new("item-units", "Item Unit Conversions", "Items.View", "Items.Manage", false,
+        new("item-categories", "Item Categories", "Items.View", "Items.Manage", true, [F("description", "Description")]),
+        new("units", "Units of Measure", "Items.View", "Items.Manage", true, [F("symbol", "Symbol", max: 24)]),
+        new("item-units", "Item Unit Conversions", "Items.View", "Items.Manage", true,
             [R("item", "Item", "items", true), R("unit", "Alternate unit", "units", true), F("factor", "Base units per alternate unit", "decimal", true)]),
-        new("tax-groups", "Tax Groups", "TaxGroups.View", "TaxGroups.Manage", false,
+        new("tax-groups", "Tax Groups", "TaxGroups.View", "TaxGroups.Manage", true,
         [
             F("description", "Description", "multiline", max: 600),
             E("classification", "Classification", true, "VATable", "VATExempt", "ZeroRated", "NonVAT", "Other"),
@@ -62,7 +62,7 @@ internal static class MasterSchema
             F("mapping", "Accounting tax mapping reference"), F("authority", "Regulatory template", "authority"),
             F("source", "Company regulatory reference", "multiline", max: 600), F("companyAuthorized", "Authorize this verified rule for the company", "boolean"), ..Dates()
         ], true),
-        new("discount-groups", "Discount Groups", "DiscountGroups.View", "DiscountGroups.Manage", false,
+        new("discount-groups", "Discount Groups", "DiscountGroups.View", "DiscountGroups.Manage", true,
         [
             E("category", "Discount category", true, "Commercial", "SeniorCitizen", "PWD", "SoloParent", "AthleteCoach", "OtherStatutory"),
             E("method", "Calculation method", true, "Percentage", "Fixed"), F("amount", "Rate % or fixed amount", "decimal", true),
@@ -83,7 +83,7 @@ internal static class MasterSchema
             F("price", "Selling price", "decimal", true), F("minimumQuantity", "Minimum quantity", "decimal"),
             R("customerGroup", "Customer group", "customer-groups"), R("customer", "Customer", "customers"), ..Dates()
         ], true),
-        new("payment-terms", "Payment Terms", View, Configure, false,
+        new("payment-terms", "Payment Terms", View, Configure, true,
             [F("description", "Description"), F("days", "Number of days", "integer", true), E("method", "Due date method", true, "Immediate", "CalendarDays", "MonthEnd")]),
         new("currencies", "Currencies", View, Configure, false,
             [F("symbol", "Currency symbol", max: 12), F("precision", "Decimal places", "integer", true)]),
@@ -108,11 +108,12 @@ internal static class MasterSchema
 
     public static readonly string[] RecordTypes = ["customers", "items", "sales-invoice-header", "sales-invoice-line",
         "credit-memo-header", "credit-memo-line", "sales-order"];
-    public static string ImportPermission(string kind) => kind switch
+    public static string ImportPermission(MasterDefinition definition) => definition.Key switch
     {
         "customers" => "Customers.Import",
         "accounts" => "Accounts.Import",
-        _ => "Items.Import"
+        "items" => "Items.Import",
+        _ => definition.Write
     };
 
     public static string? Str(this JsonElement data, string key) =>

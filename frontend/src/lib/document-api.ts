@@ -2,6 +2,7 @@ export const documentTypes = ['SalesInvoice', 'CreditMemo', 'SalesOrder'] as con
 export type DocumentType = typeof documentTypes[number]
 export const documentLabels: Record<DocumentType, string> = { SalesInvoice: 'Sales Invoice', CreditMemo: 'Credit Memo', SalesOrder: 'Sales Order' }
 export const documentsRoot = '/portal/client/documents'
+export const documentPath = (type: DocumentType, id: string, readOnly = false) => documentsRoot + '/' + type + '/' + id + (readOnly ? '?view=report' : '')
 export type Choice = { id: string; code: string; name: string }
 export type TemplateChoice = { id: string | null; name: string; version: number }
 export type CwtChoice = { id: string; label: string; rate: number | null; company?: boolean }
@@ -24,6 +25,7 @@ export type DocumentLine = {
   unitPrice: string; gross: string; commercialDiscount: string; statutoryDiscount: string; vatableSales: string
   vatExemptSales: string; zeroRatedSales: string; nonVatSales: string; vat: string; total: string
   incomeWithholding: string; vatWithholding: string
+  netSales?: string
   terms: { originalTerms?: DocumentLine['terms']; classification?: string; inclusive?: boolean
     rule?: { code: string; version: number; terms?: { rounding?: string } } } | null
 }
@@ -46,7 +48,7 @@ export type DocumentDetail = {
   parties: { seller: DocumentParty; customer: DocumentParty; branchCode: string; branchName: string }; header: Record<string, unknown>
   numbering: Record<string, unknown>; templates: { pdf?: TemplateChoice; email?: TemplateChoice }; lines: DocumentLine[]
   rendering: string; electronicDelivery: string; accounting: string; regulator: string; file?: { sha256: string; renderedAt: string }
-  related: DocumentReceipt[]; delivery: DeliveryAttempt[]; audit: { actorId?: string; action: string; at: string }[]
+  related: DocumentReceipt[]; delivery: DeliveryAttempt[]; audit: { actor: string; actorId?: string; action: string; at: string }[]
 }
 export type SourceLine = {
   id: string; itemId: string; itemCode: string; description: string; unitId: string; unitCode: string; remainingQuantity: string
@@ -63,4 +65,19 @@ export type ExternalSource = {
 export type EmailPreview = { subject: string; body: string; brand: string; signature: string; footer: string; recipient: string | null; preview: boolean }
 export const procedureName = (type: DocumentType) => type === 'SalesOrder' ? 'Save' : 'Save & Send'
 export const statusName = (value: string) => value === 'AcceptedByProvider' ? 'Accepted by development adapter' : value.replace(/([a-z])([A-Z])/g, '$1 $2')
+
+export function decimalEntry(value: string) {
+  if (!/^\d+(?:\.\d{0,2})?$/.test(value)) return value
+  const [whole, fraction = ''] = value.split('.')
+  return whole + '.' + fraction.padEnd(2, '0')
+}
+
+export function transactionNumber(value?: string) {
+  if (value === undefined) return '—'
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value)
+  if (!match) return value
+  const [, sign, whole, fraction = ''] = match
+  const cents = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0').slice(0, 2)) + (fraction[2] >= '5' ? 1n : 0n)
+  return (cents ? sign : '') + (cents / 100n).toLocaleString('en-PH') + '.' + (cents % 100n).toString().padStart(2, '0')
+}
 

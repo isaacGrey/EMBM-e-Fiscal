@@ -37,7 +37,8 @@ export function MasterImportPanel({ path, close, saved }: { path: string; close:
   }
   return <section className="master-panel" aria-labelledby="master-import-heading">
     <h2 id="master-import-heading">Import records</h2>
-    <p>Use the template headers. For linked records, enter a code from this company. Enter dates as YYYY-MM-DD and keep identifiers formatted as text.</p>
+    <p>Keep the template headers and enter one new record per row. For linked records such as an item's base unit, enter a code already set up in this company. Enter dates as YYYY-MM-DD and paste values into the first sheet.</p>
+    {path.endsWith('/tax-groups') && <p>Enter VAT, creditable withholding, and withholding VAT rates as numbers such as 12. A blank calculation base uses NetSales. For GrossTotal withholding, enter GrossTotal in the matching base column.</p>}
     <div className="master-actions">
       <a className="text-link" href={'/api' + path + '/file?format=csv&template=true'} download>CSV template</a>
       <a className="text-link" href={'/api' + path + '/file?format=xlsx&template=true'} download>Excel template</a>

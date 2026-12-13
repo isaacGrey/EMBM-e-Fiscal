@@ -7,6 +7,7 @@ import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-
 import { Brand } from '@/components/brand'
 import { Badge, Button, Card, ErrorState, LoadingState } from '@/components/ui'
 import { api, errorMessage, sessionQuery, type Session } from '@/lib/account-api'
+import { WorkspaceAppearance } from '@/components/workspace-appearance'
 import { catalogQuery } from '@/lib/subscriptions'
 import { AccountShell } from './identity'
 import { VendorAccess } from './vendor-access'
@@ -181,6 +182,7 @@ function VendorConsole({ user }: { user: Session }) {
       <Brand />
       <div className="vendor-console-account"><span>{user.fullName}</span>
         {user.vendor?.development && <Badge>Development</Badge>}
+        <WorkspaceAppearance key={user.id} userId={user.id} />
         <Button type="button" variant="light" disabled={signingOut} onClick={() => void signOut()}><LogOut size={16} /> Sign Out</Button>
       </div>
     </header>

@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { WorkspaceAppearance } from '@/components/workspace-appearance'
 import { Building2, ChevronDown, Database, FileText, LogOut, Plus, Settings, ShieldCheck, Store, Users, Wallet } from 'lucide-react'
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Brand } from '@/components/brand'
@@ -289,9 +290,9 @@ function SubscriberWorkspace({ subscriber, user, active, section, startSetup }: 
       <h2>Sales registers</h2>
       <p>Filter committed transactions, open the original record, or export the register to Excel.</p>
       <div className="access-actions">
-        {grants.includes('SalesOrder.View') && <Link className="text-link" to={root + '/documents/SalesOrder'}>Sales Order report</Link>}
-        {grants.includes('Invoice.View') && <Link className="text-link" to={root + '/documents/SalesInvoice'}>Sales Invoice report</Link>}
-        {grants.includes('CreditMemo.View') && <Link className="text-link" to={root + '/documents/CreditMemo'}>Credit Memo report</Link>}
+        {grants.includes('SalesOrder.View') && <Link className="text-link" to={root + '/documents/SalesOrder?view=report'}>Sales Order report</Link>}
+        {grants.includes('Invoice.View') && <Link className="text-link" to={root + '/documents/SalesInvoice?view=report'}>Sales Invoice report</Link>}
+        {grants.includes('CreditMemo.View') && <Link className="text-link" to={root + '/documents/CreditMemo?view=report'}>Credit Memo report</Link>}
         {grants.includes('Reports.View') && <Link className="text-link" to={root + '/reports/builder'}>Build a custom report</Link>}
         {grants.includes('Reports.View') && <Link className="text-link" to={root + '/reports/audit'}>Company audit trail</Link>}
       </div>
@@ -335,7 +336,8 @@ function SubscriberWorkspace({ subscriber, user, active, section, startSetup }: 
 function WorkspaceShell({ user }: { user: Session }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, search, key: visitKey } = useLocation()
+  const reportRegister = new URLSearchParams(search).get('view') === 'report'
   const section = pathname.slice(root.length + 1)
   const creating = /^documents\/(SalesInvoice|CreditMemo|SalesOrder)\/new$/.test(section)
   const checkoutId = section.match(/^checkout\/([\da-f-]{36})$/i)?.[1]
@@ -361,6 +363,28 @@ function WorkspaceShell({ user }: { user: Session }) {
   const sender = useQuery({ queryKey: ['company-sender', senderBase], queryFn: () => api<SenderData>(senderBase + '/sender'),
     enabled: adminLanding, retry: false })
   const [switching, setSwitching] = useState(false)
+  const lastVisit = useRef('')
+  const recordVisits = useRef(Promise.resolve())
+  const branchId = active?.branchId ?? null
+  const companyId = active?.companyId
+  useEffect(() => {
+    if (!companyId || !companies.data) return
+    const visit = `${companyPath}/${branchId ?? ''}/${visitKey}`
+    if (lastVisit.current === visit) return
+    const [area, name, detail] = section.split('/')
+    const documentId = area === 'documents' && detail && /^[\da-f-]{36}$/i.test(detail) ? detail : undefined
+    const reportSection = reportRegister && area === 'documents' && name && !detail ? `reports/${name}` : null
+    const target = reportSection ?? (documentId ? `documents/${name}` : links.some(link => link.path === section) ||
+      area === 'master-data' || area === 'documents' ? section :
+        [...links].reverse().find(link => link.path && matchesSection(link.path, section))?.path ?? section)
+    if (target && !links.some(link => link.path === target) &&
+      !['documents', 'master-data', 'reports', 'reporting', 'integrations'].includes(area)) return
+    lastVisit.current = visit
+    recordVisits.current = recordVisits.current.then(async () => {
+      await api(companyPath + '/activity/navigation', 'POST', { section: target || 'overview', documentId, branchId })
+      void queryClient.invalidateQueries({ queryKey: ['company-audit'] })
+    }).catch(() => undefined)
+  }, [branchId, companies.data, companyId, companyPath, queryClient, reportRegister, section, visitKey])
 
   async function setContext(companyId: string, branchId?: string) {
     if (!mayChangeDocumentContext()) return false
@@ -381,7 +405,7 @@ function WorkspaceShell({ user }: { user: Session }) {
   }
   async function logout() {
     if (!mayChangeDocumentContext()) return
-    try { await api('/auth/logout', 'POST'); await signedOut() }
+    try { await recordVisits.current; await api('/auth/logout', 'POST'); await signedOut() }
     catch (failure) { setError(errorMessage(failure)) }
   }
 
@@ -394,6 +418,7 @@ function WorkspaceShell({ user }: { user: Session }) {
       {!showNavigation && subscriber && <span className="workspace-context-name">{company?.registeredName ?? 'Select a company in navigation'}</span>}
       {subscriber?.developmentFixture && <Badge tone="warning">Development subscriber</Badge>}</div>
       <div className="workspace-header-actions">
+        <WorkspaceAppearance key={user.id} userId={user.id} />
         {subscriber?.status === 'Active' && active && companies.data?.permissions.some(grant => ['Invoice.SaveAndSend', 'CreditMemo.SaveAndSend', 'SalesOrder.Save'].includes(grant)) && !creating && section !== 'workstations' && <Button asChild><Link to={root + '/workstations'}><Plus aria-hidden="true" size={16} /> New transaction</Link></Button>}
         <Button variant="light" type="button" onClick={() => void logout()}><LogOut aria-hidden="true" size={16} /> Sign Out</Button>
       </div></header>

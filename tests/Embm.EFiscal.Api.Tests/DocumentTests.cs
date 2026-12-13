@@ -19,6 +19,50 @@ public sealed partial class IdentityTenantTests
     private sealed record DocumentFixture(Guid Subscriber, Guid Company, Guid Branch, Guid Customer, Guid Item, Guid Unit, string Path);
 
     [PostgresFact]
+    public async Task ExcelLineImportFillsOnlyAuthorizedDirectEntryAndLeavesPostingToTheForm()
+    {
+        using var owner = await BillingBuyer();
+        var fixture = await PaidCompany(owner, "LINE-EXCEL");
+        var master = MasterPath(fixture.Subscriber, fixture.Company);
+        var discount = await Add(owner, master, "discount-groups", "FIVE", new
+        {
+            category = "Commercial", method = "Percentage", amount = "5", scope = "Line", priority = "10",
+            combination = "Exclusive", taxTreatment = "ReduceBase", effectiveFrom = "2026-01-01"
+        });
+        var account = await Add(owner, master, "accounts", "4000", new { accountType = "Revenue" });
+        var balance = await Balance(owner, fixture.Subscriber);
+        var invoice = fixture.Path + "/SalesInvoice";
+        var order = fixture.Path + "/SalesOrder";
+        var header = Assert.Single(MasterSpreadsheet.Read(await owner.GetByteArrayAsync(invoice + "/line-template"), "xlsx"));
+        string[] row = ["SERVICE", "2.00", "EA", "100.000001", "VAT", "FIVE", "4000", "Workbook line"];
+        var file = MasterSpreadsheet.Write([header, row], "xlsx");
+        using var otherOwner = await BillingBuyer();
+        var other = await PaidCompany(otherOwner, "LINE-EXCEL-OTHER");
+        using var denied = await UploadResponse(otherOwner, invoice + "/line-import", "lines.xlsx", file);
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        var unrelated = await Upload(otherOwner, other.Path + "/SalesInvoice/line-import", "lines.xlsx", file);
+        Assert.Empty(unrelated.GetProperty("lines").EnumerateArray());
+        Assert.Equal("discountCodes", unrelated.GetProperty("errors")[0].GetProperty("field").GetString());
+        await Expect(owner.GetAsync(fixture.Path + "/CreditMemo/line-template"), HttpStatusCode.NotFound);
+        using var memoDenied = await UploadResponse(owner, fixture.Path + "/CreditMemo/line-import", "lines.xlsx", file);
+        Assert.Equal(HttpStatusCode.NotFound, memoDenied.StatusCode);
+
+        foreach (var path in new[] { order, invoice })
+        {
+            var loaded = await Upload(owner, path + "/line-import", "lines.xlsx", file);
+            Assert.Empty(loaded.GetProperty("errors").EnumerateArray());
+            var line = Assert.Single(loaded.GetProperty("lines").EnumerateArray());
+            Assert.Equal(fixture.Item, line.GetProperty("itemId").GetGuid());
+            Assert.Equal(fixture.Unit, line.GetProperty("unitId").GetGuid());
+            Assert.Equal(discount, line.GetProperty("discountGroupIds")[0].GetGuid());
+            Assert.Equal(account, line.GetProperty("accountId").GetGuid());
+            Assert.Equal("100.000001", line.GetProperty("unitPrice").GetString());
+            Assert.Empty((await Json(owner, path + "/register")).GetProperty("items").EnumerateArray());
+        }
+        Assert.Equal(balance, await Balance(owner, fixture.Subscriber));
+    }
+
+    [PostgresFact]
     public async Task EachCompanyHasIndependentOrderInvoiceAndCreditMemoNumbering()
     {
         using var firstOwner = await BillingBuyer();

@@ -23,6 +23,8 @@ internal static class TenantAccess
             select new { Subscriber = account, Role = member.RoleId }).AsNoTracking().SingleOrDefaultAsync(ct);
         if (membership is null) return null;
         var grants = await db.RolePermissions.Where(x => x.RoleId == membership.Role).Select(x => x.PermissionId).ToArrayAsync(ct);
+        if (membership.Subscriber.Billing == ConnectionRequests.Manual)
+            grants = grants.Where(x => x is not (Permissions.UsersInvite or Permissions.UsersManage)).ToArray();
         return permission is null || grants.Contains(permission) ? new TenantGrant(membership.Subscriber, membership.Role, grants) : null;
     }
 

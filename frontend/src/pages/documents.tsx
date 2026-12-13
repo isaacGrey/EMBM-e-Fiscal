@@ -5,7 +5,7 @@ import { ClipboardList, FileMinus2, ReceiptText } from 'lucide-react'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
 import {
-  documentLabels, documentsRoot, documentTypes, statusName, type Choice, type DeliveryAttempt, type DocumentOptions,
+  documentLabels, documentPath, documentsRoot, documentTypes, statusName, transactionNumber, type Choice, type DeliveryAttempt, type DocumentOptions,
   type DocumentReceipt, type DocumentRegisterData, type DocumentType,
 } from '@/lib/document-api'
 import { Reference } from './master-fields'
@@ -26,6 +26,7 @@ export function DocumentsWorkspace({ base, companyPath, section, branch, grants,
 }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
+  const report = params.get('view') === 'report'
   const segments = section.split('/')
   const view = segments[1]
   const selected = segments[2]
@@ -58,11 +59,12 @@ export function DocumentsWorkspace({ base, companyPath, section, branch, grants,
     ? <DocumentForm key={base + type + (branch ?? '') + (params.get('externalSource') ?? '') + (params.get('historicalInvoice') ?? '')} base={base} master={companyPath + '/master-data'} type={type} options={options.data}
       branch={branch} canManageCompany={grants.includes('Company.Manage')} source={params.get('source') ?? ''} externalKey={params.get('externalSource') ?? ''} historicalReference={params.get('historicalInvoice') ?? ''} onCommitted={doc => navigate(documentsRoot + '/' + doc.type + '/' + doc.id, { replace: true })} />
     : <ErrorState>Document creation is unavailable for this role.</ErrorState>
-  if (selected) return <DocumentViewer key={selected} base={base} type={type} id={selected} options={options.data} />
-  return <Register key={base + type} base={base} master={companyPath + '/master-data'} type={type} options={options.data} />
+  if (selected) return <DocumentViewer key={selected} base={base} type={type} id={selected} options={options.data} readOnly={report} />
+  return <Register key={base + type} base={base} master={companyPath + '/master-data'} type={type} options={options.data} report={report} />
 }
 
-function Register({ base, master, type, options }: { base: string; master: string; type: DocumentType; options: DocumentOptions }) {
+function Register({ base, master, type, options, report }: { base: string; master: string; type: DocumentType; options: DocumentOptions; report: boolean }) {
+  const navigate = useNavigate()
   const [filters, setFilters] = useState({ q: '', number: '', customer: '', branch: '', from: '', through: '', source: '', charged: '', delivery: '', accounting: '', regulator: '' })
   const [page, setPage] = useState(1)
   const params = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== ''))
@@ -80,7 +82,7 @@ function Register({ base, master, type, options }: { base: string; master: strin
     <div className="doc-toolbar">
       <div><h2>{documentLabels[type]} register</h2>{query.data && <p className="doc-note">{query.data.total} committed</p>}</div>
       <div className="doc-actions">
-        {options.canWrite && <Button asChild><Link to={documentsRoot + '/' + type + '/new'}>New {documentLabels[type]}</Link></Button>}
+        {!report && options.canWrite && <Button asChild><Link to={documentsRoot + '/' + type + '/new'}>New {documentLabels[type]}</Link></Button>}
         {options.canExport && <>
           <Button asChild variant="light"><a href={'/api' + path + '&export=true&format=xlsx'} download>Export Excel</a></Button>
           <a className="text-link" href={'/api' + path + '&export=true'} download>Export CSV</a>
@@ -107,8 +109,9 @@ function Register({ base, master, type, options }: { base: string; master: strin
     {query.isPending ? <LoadingState /> : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState> :
       query.data.items.length ? <div className="doc-table" role="region" aria-label={documentLabels[type] + ' records'} tabIndex={0}>
         <Table><thead><tr>{['Number', 'Date', 'Customer', 'Total', 'Source', 'Credits', 'Delivery', 'Accounting'].map(x => <th scope="col" key={x}>{x}</th>)}</tr></thead>
-          <tbody>{query.data.items.map(row => <tr key={row.document.id}><td><DocumentLink doc={row.document} /></td><td>{row.document.date}</td>
-            <td>{row.document.customerName}</td><td>{row.document.currency} {row.document.total}</td><td>{row.sourceNumber || '—'}</td>
+          <tbody>{query.data.items.map(row => <tr key={row.document.id} className="document-drilldown" onDoubleClick={() => navigate(documentPath(type, row.document.id, true))}>
+            <td><DocumentLink doc={row.document} readOnly={report} /></td><td>{row.document.date}</td>
+            <td>{row.document.customerName}</td><td>{row.document.currency} {transactionNumber(row.document.total)}</td><td>{row.sourceNumber || '—'}</td>
             <td>{row.document.credits}</td><td>{statusName(row.electronicDelivery)}</td><td>{statusName(row.accounting)}</td></tr>)}</tbody>
         </Table>
       </div> : <p>No committed documents match these filters.</p>}
@@ -116,8 +119,8 @@ function Register({ base, master, type, options }: { base: string; master: strin
   </Card>
 }
 
-export function DocumentLink({ doc }: { doc: Pick<DocumentReceipt, 'id' | 'type' | 'number'> }) {
-  return <Link className="text-link" to={documentsRoot + '/' + doc.type + '/' + doc.id}>{doc.number}</Link>
+export function DocumentLink({ doc, readOnly = false }: { doc: Pick<DocumentReceipt, 'id' | 'type' | 'number'>; readOnly?: boolean }) {
+  return <Link className="text-link" to={documentPath(doc.type, doc.id, readOnly)}>{doc.number}</Link>
 }
 
 export function Pages({ page, total, size, change }: { page: number; total: number; size: number; change: (page: number) => void }) {

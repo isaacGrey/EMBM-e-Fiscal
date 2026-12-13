@@ -5,12 +5,12 @@ import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Table } fr
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
 import { SyncJobPanel } from './accounting-sync'
 import { DocumentReconciliationPanel } from './reconciliation'
-import { documentLabels, documentsRoot, statusName, type DocumentDetail, type DocumentLine, type DocumentOptions, type DocumentType } from '@/lib/document-api'
+import { documentLabels, documentPath, documentsRoot, statusName, transactionNumber, type DocumentDetail, type DocumentLine, type DocumentOptions, type DocumentType } from '@/lib/document-api'
 
 const totalsLabels = {
   grossSales: 'Gross sales', commercialDiscount: 'Commercial discounts', statutoryDiscount: 'Statutory discounts',
   vatableSales: 'VATable sales', vatExemptSales: 'VAT-exempt sales', zeroRatedSales: 'Zero-rated sales', nonVatSales: 'Non-VAT sales',
-  vat: 'Output VAT', total: 'Document total', incomeWithholding: 'Creditable withholding tax', vatWithholding: 'Withholding VAT',
+  netSales: 'Net sales before VAT', vat: 'Output VAT', total: 'Document total', incomeWithholding: 'Creditable withholding tax', vatWithholding: 'Withholding VAT',
   amountDue: 'Net amount due', rounding: 'Rounding already included',
 }
 
@@ -18,13 +18,13 @@ const isNonzero = (value: string | undefined) => value !== undefined && /[1-9]/.
 
 export function DocumentTotals({ totals, currency }: { totals: Record<string, string>; currency: string }) {
   const row = ([key, title]: [string, string]) => <div key={key} className={key === 'amountDue' ? 'doc-due' : undefined}>
-    <dt>{title}</dt><dd className="doc-amount">{totals[key] === undefined ? 'Unavailable' : currency + ' ' + totals[key]}</dd></div>
+    <dt>{title}</dt><dd className="doc-amount">{totals[key] === undefined ? 'Unavailable' : currency + ' ' + transactionNumber(totals[key])}</dd></div>
   const primary = ['grossSales', 'total', 'amountDue']
   return <div className="doc-summary">
     <dl className="workspace-definitions" aria-label="Financial totals">{Object.entries(totalsLabels)
-      .filter(([key]) => primary.includes(key) || key !== 'rounding' && isNonzero(totals[key])).map(row)}</dl>
+      .filter(([key]) => primary.includes(key) || key === 'netSales' && totals[key] !== undefined || key !== 'rounding' && isNonzero(totals[key])).map(row)}</dl>
     <details><summary>Full tax and rounding breakdown</summary>
-      <dl className="workspace-definitions">{Object.entries(totalsLabels).map(row)}</dl>
+      <dl className="workspace-definitions">{Object.entries(totalsLabels).filter(([key]) => key !== 'netSales' || totals[key] !== undefined).map(row)}</dl>
       <p>Rounding records the difference from unrounded calculations. The document total already includes it.</p>
     </details>
   </div>
@@ -32,7 +32,7 @@ export function DocumentTotals({ totals, currency }: { totals: Record<string, st
 
 export function CalculationDetails({ lines, currency }: { lines: DocumentLine[]; currency: string }) {
   const fields = ['commercialDiscount', 'statutoryDiscount', 'vatableSales', 'vatExemptSales', 'zeroRatedSales',
-    'nonVatSales', 'vat', 'incomeWithholding', 'vatWithholding', 'total'] as const
+    'nonVatSales', 'netSales', 'vat', 'incomeWithholding', 'vatWithholding', 'total'] as const
   return <details className="doc-calculation">
     <summary>Line calculation details</summary>
     {lines.map(line => {
@@ -40,14 +40,14 @@ export function CalculationDetails({ lines, currency }: { lines: DocumentLine[];
       return <details key={line.id}>
         <summary>{line.position} · {line.itemCode} · {line.description}</summary>
         <dl className="workspace-definitions">
-          <div><dt>Quantity and UOM</dt><dd>{line.quantity} {line.unitCode}</dd></div>
-          <div><dt>Unit price</dt><dd>{currency} {line.unitPrice}</dd></div>
-          <div><dt>Gross line sales</dt><dd>{currency} {line.gross}</dd></div>
+          <div><dt>Quantity and UOM</dt><dd>{transactionNumber(line.quantity)} {line.unitCode}</dd></div>
+          <div><dt>Unit price</dt><dd>{currency} {transactionNumber(line.unitPrice)}</dd></div>
+          <div><dt>Gross line sales</dt><dd>{currency} {transactionNumber(line.gross)}</dd></div>
           {terms?.classification && <div><dt>Tax classification</dt><dd>{statusName(terms.classification)}</dd></div>}
           {terms?.inclusive != null && <div><dt>Pricing treatment</dt><dd>{terms.inclusive ? 'VAT inclusive' : 'VAT exclusive'}</dd></div>}
           {terms?.rule && <div><dt>Tax rule</dt><dd>{terms.rule.code} · v{terms.rule.version}</dd></div>}
           {terms?.rule?.terms?.rounding && <div><dt>Rounding policy</dt><dd>{statusName(terms.rule.terms.rounding)}</dd></div>}
-          {fields.filter(key => line[key] !== undefined).map(key => <div key={key}><dt>{totalsLabels[key]}</dt><dd>{currency} {line[key]}</dd></div>)}
+          {fields.filter(key => line[key] !== undefined).map(key => <div key={key}><dt>{totalsLabels[key]}</dt><dd>{currency} {transactionNumber(line[key])}</dd></div>)}
         </dl>
       </details>
     })}
@@ -56,15 +56,16 @@ export function CalculationDetails({ lines, currency }: { lines: DocumentLine[];
 
 export function LineTable({ lines }: { lines: DocumentLine[] }) {
   return <div className="doc-table doc-values-table" role="region" aria-label="Document line breakdown" tabIndex={0}>
-    <Table><thead><tr>{['Item', 'Description', 'Quantity', 'Unit price', 'Gross sales', 'Discount', 'VAT', 'Amount'].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
-      <tbody>{lines.map(line => <tr key={line.id}><td>{line.itemCode}</td><td>{line.description}</td><td>{line.quantity} {line.unitCode}</td>
-        <td>{line.unitPrice}</td><td>{line.gross}</td><td>{line.commercialDiscount}{isNonzero(line.statutoryDiscount) && ' + ' + line.statutoryDiscount}</td>
-        <td>{line.vat}</td><td>{line.total}</td></tr>)}</tbody>
+    <Table><thead><tr>{['Item', 'Description', 'Quantity', 'Unit price', 'Gross sales', 'Discount', 'Net sales', 'VAT', 'CWT', 'Withholding VAT', 'Amount'].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
+      <tbody>{lines.map(line => <tr key={line.id}><td>{line.itemCode}</td><td>{line.description}</td><td>{transactionNumber(line.quantity)} {line.unitCode}</td>
+        <td>{transactionNumber(line.unitPrice)}</td><td>{transactionNumber(line.gross)}</td>
+        <td>{transactionNumber(line.commercialDiscount)}{isNonzero(line.statutoryDiscount) && ' + ' + transactionNumber(line.statutoryDiscount)}</td>
+        {[line.netSales, line.vat, line.incomeWithholding, line.vatWithholding, line.total].map((value, index) => <td key={index}>{transactionNumber(value)}</td>)}</tr>)}</tbody>
     </Table>
   </div>
 }
 
-export function DocumentViewer({ base, type, id, options }: { base: string; type: DocumentType; id: string; options: DocumentOptions }) {
+export function DocumentViewer({ base, type, id, options, readOnly }: { base: string; type: DocumentType; id: string; options: DocumentOptions; readOnly: boolean }) {
   const client = useQueryClient()
   const path = base + '/' + type + '/' + id
   const query = useQuery({ queryKey: ['fiscal-documents', base, 'detail', id], queryFn: () => api<DocumentDetail>(path), retry: false,
@@ -78,7 +79,7 @@ export function DocumentViewer({ base, type, id, options }: { base: string; type
   if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
   const result = query.data
   const doc = result.document
-  const canResend = type !== 'SalesOrder' && options.canResend && options.development
+  const canResend = !readOnly && type !== 'SalesOrder' && options.canResend && options.development
   const working = ['PendingPdf', 'Queued', 'Sending'].includes(result.electronicDelivery)
   async function request(action: string, body?: unknown) {
     setBusy(true); setError(''); setNotice('')
@@ -91,7 +92,7 @@ export function DocumentViewer({ base, type, id, options }: { base: string; type
   }
   const details: [string, React.ReactNode][] = [
     ['Customer', doc.customerCode + ' · ' + doc.customerName], ['Document date', doc.date], ['Due date', result.dueDate], ['Currency', doc.currency],
-    ['Exchange rate', result.exchangeRate], ['Branch', result.parties.branchCode + ' · ' + result.parties.branchName],
+    ['Exchange rate', transactionNumber(result.exchangeRate)], ['Branch', result.parties.branchCode + ' · ' + result.parties.branchName],
     ['Billing', doc.payAsYouGo ? 'Pay as you go' : doc.credits ? '1 credit consumed' : '0 credits'],
     ['PDF rendering', statusName(result.rendering)],
     ['Electronic delivery', statusName(result.electronicDelivery)], ['Accounting synchronization', statusName(result.accounting)],
@@ -126,25 +127,25 @@ export function DocumentViewer({ base, type, id, options }: { base: string; type
         <dl className="workspace-definitions">
           <div><dt>Alphanumeric Tax Code</dt><dd>{cwt.atc}</dd></div>
           <div><dt>Income-payment classification</dt><dd>{cwt.classification}</dd></div>
-          <div><dt>Rate</dt><dd>{cwt.rate}%</dd></div>
-          <div><dt>Tax base</dt><dd>{doc.currency} {cwt.taxBase}</dd></div>
+          <div><dt>Rate</dt><dd>{transactionNumber(String(cwt.rate))}%</dd></div>
+          <div><dt>Tax base</dt><dd>{doc.currency} {transactionNumber(String(cwt.taxBase))}</dd></div>
           <div><dt>Buyer withholding reference</dt><dd>{cwt.reference}</dd></div>
         </dl>
       </details>}
       <div className="doc-actions">
-        <Link className="text-link" to={documentsRoot + '/' + type}>Back to register</Link>
+        <Link className="text-link" to={documentsRoot + '/' + type + (readOnly ? '?view=report' : '')}>Back to register</Link>
         {result.file && <>
           <Button variant="light" asChild><a href={'/api' + path + '/pdf'} download>Download issued PDF</a></Button>
           <Button variant="light" asChild><a href={'/api' + path + '/pdf?inline=true'} target="_blank" rel="noreferrer">View or print PDF</a></Button>
         </>}
-        {type === 'SalesInvoice' && options.canWrite && <Button variant="light" asChild><Link to={documentsRoot + '/CreditMemo/new?source=' + doc.id}>Create linked Credit Memo</Link></Button>}
-        {type === 'SalesOrder' && options.canWrite && <Button variant="light" asChild><Link to={documentsRoot + '/SalesInvoice/new?source=' + doc.id}>Create invoice from order</Link></Button>}
+        {!readOnly && type === 'SalesInvoice' && options.canWrite && <Button variant="light" asChild><Link to={documentsRoot + '/CreditMemo/new?source=' + doc.id}>Create linked Credit Memo</Link></Button>}
+        {!readOnly && type === 'SalesOrder' && options.canWrite && <Button variant="light" asChild><Link to={documentsRoot + '/SalesInvoice/new?source=' + doc.id}>Create invoice from order</Link></Button>}
       </div>
       {!!result.related.length && <section className="doc-stack doc-related" aria-label="Related documents">
         <h3>Related documents</h3>
         <ul>{result.related.map(row => <li key={row.id}>
           <span>{documentLabels[row.type]}</span>
-          <Link className="text-link" to={documentsRoot + '/' + row.type + '/' + row.id}>{row.number}</Link>
+          <Link className="text-link" to={documentPath(row.type, row.id, readOnly)}>{row.number}</Link>
           <small>{row.date}</small>
         </li>)}</ul>
       </section>}
@@ -168,9 +169,9 @@ export function DocumentViewer({ base, type, id, options }: { base: string; type
           <pre className="doc-preview-mails">{JSON.stringify(line.terms, null, 2)}</pre></details>)}
       </details>
     </Card>
-    {type !== 'SalesOrder' && <StructuredInvoicePanel key={path} path={path + '/structured'} />}
-    {doc.developmentFixture && <SyncJobPanel base={base.replace(/\/documents$/, '/connect')} id={doc.id} />}
-    {doc.developmentFixture && <DocumentReconciliationPanel base={base.replace(/\/documents$/, '/connect/reconciliation')} id={doc.id} />}
+    {type !== 'SalesOrder' && <StructuredInvoicePanel key={path} path={path + '/structured'} readOnly={readOnly} />}
+    {!readOnly && doc.developmentFixture && <SyncJobPanel base={base.replace(/\/documents$/, '/connect')} id={doc.id} />}
+    {!readOnly && doc.developmentFixture && <DocumentReconciliationPanel base={base.replace(/\/documents$/, '/connect/reconciliation')} id={doc.id} />}
     {type !== 'SalesOrder' && <Card className="workspace-card doc-panel">
       <h3>Electronic delivery</h3>
       {canResend && result.file && <div className="doc-grid">
@@ -201,7 +202,7 @@ export function DocumentViewer({ base, type, id, options }: { base: string; type
       <div className="doc-table" role="region" aria-label="Document audit history" tabIndex={0}><Table>
         <thead><tr><th scope="col">Event</th><th scope="col">Time</th><th scope="col">Actor</th></tr></thead>
         <tbody>{result.audit.map((row, index) => <tr key={index}><td>{row.action}</td>
-          <td>{manilaTimestamp.format(new Date(row.at))}</td><td>{row.actorId ?? 'System'}</td></tr>)}</tbody>
+          <td>{manilaTimestamp.format(new Date(row.at))}</td><td>{row.actor}</td></tr>)}</tbody>
       </Table></div>
     </Card>
   </div>
@@ -229,7 +230,7 @@ type StructuredInvoice = {
   }
 }
 
-function StructuredInvoicePanel({ path }: { path: string }) {
+function StructuredInvoicePanel({ path, readOnly }: { path: string; readOnly: boolean }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -264,7 +265,7 @@ function StructuredInvoicePanel({ path }: { path: string }) {
       {error && <ErrorState>{error}</ErrorState>}
       {result && !result.available && <div className="workspace-stack">
         <p>This legacy invoice contains only the original committed evidence. Generation will identify missing historical information.</p>
-        <Button disabled={busy} onClick={() => void generate()}>Generate from committed record</Button>
+        {!readOnly && <Button disabled={busy} onClick={() => void generate()}>Generate from committed record</Button>}
       </div>}
       {!query.isError && evidence && snapshot && <>
         <div className="doc-actions">

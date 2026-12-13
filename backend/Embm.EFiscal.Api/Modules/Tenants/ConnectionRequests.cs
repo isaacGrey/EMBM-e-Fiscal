@@ -1,8 +1,12 @@
 using System.Net.Mail;
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
+using Embm.EFiscal.Api.Modules.Identity;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Embm.EFiscal.Api.Modules.Tenants;
@@ -23,6 +27,10 @@ internal sealed class ConnectionRequest
     public Guid? SubscriberId { get; set; }
     public DateTimeOffset? NotifiedAt { get; set; }
     public DateTimeOffset NextNotificationAt { get; set; }
+    public string? EmailConfirmationHash { get; set; }
+    public DateTimeOffset? EmailConfirmationExpiresAt { get; set; }
+    public DateTimeOffset? EmailConfirmedAt { get; set; }
+    public int EmailConfirmationFailures { get; set; }
 }
 
 internal static class ConnectionRequests
@@ -35,6 +43,10 @@ internal static class ConnectionRequests
     private sealed record SubmittedCompanyProfile(string? Address, string? Tin, string? VatStatus, string? RdoCode,
         string? RegistrationDetails, string? BusinessClassification, string? TradeName, string? Logo);
     private sealed record Approval(int UserLimit);
+    private sealed record Confirmation(Guid Request, string? Code);
+    private static readonly PasswordHasher<ConnectionRequest> ConfirmationHasher = new();
+    private static readonly TimeSpan ConfirmationDuration = TimeSpan.FromMinutes(30);
+    private const int ConfirmationAttempts = 5;
 
     internal static void Configure(ModelBuilder model)
     {
@@ -46,6 +58,7 @@ internal static class ConnectionRequests
         request.Property(x => x.Connection).HasMaxLength(60);
         request.Property(x => x.Notes).HasMaxLength(1000);
         request.Property(x => x.Profile).HasColumnType("jsonb");
+        request.Property(x => x.EmailConfirmationHash).HasMaxLength(128);
         request.HasIndex(x => x.CreatedAt);
         request.HasIndex(x => x.NextNotificationAt).HasFilter("\"NotifiedAt\" IS NULL");
         request.HasOne<Subscriber>().WithOne().HasForeignKey<ConnectionRequest>(x => x.SubscriberId).OnDelete(DeleteBehavior.Restrict);
@@ -55,6 +68,8 @@ internal static class ConnectionRequests
     {
         app.MapPost("/api/connection-requests", Submit).AllowAnonymous().AddEndpointFilter(ApiSupport.Protect)
             .RequireRateLimiting("connection-request");
+        app.MapPost("/api/connection-requests/confirm-email", ConfirmEmail).AllowAnonymous().AddEndpointFilter(ApiSupport.Protect)
+            .RequireRateLimiting("identity");
     }
 
     internal static void MapVendor(RouteGroupBuilder onboarding)
@@ -63,6 +78,7 @@ internal static class ConnectionRequests
         onboarding.MapGet("/requests/{id:guid}/profile", Profile);
         onboarding.MapPut("/requests/{id:guid}/contacted", MarkContacted);
         onboarding.MapPost("/requests/{id:guid}/prepare", Prepare);
+        onboarding.MapPost("/requests/{id:guid}/resend-confirmation", ResendConfirmation).RequireRateLimiting("identity");
     }
 
     private static async Task<IResult> Submit(Intake input, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
@@ -131,7 +147,7 @@ internal static class ConnectionRequests
         var items = await requests.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
             .Skip((number - 1) * size).Take(size)
             .Select(x => new { x.Id, x.CompanyName, x.ContactName, x.Email, x.Phone, x.Connection, x.Notes, x.CreatedAt,
-                x.ContactedAt, x.SubscriberId, x.NotifiedAt, hasProfile = x.Profile != null,
+                x.ContactedAt, x.SubscriberId, x.NotifiedAt, x.EmailConfirmedAt, hasProfile = x.Profile != null,
                 company = db.Companies.Where(c => c.SubscriberId == x.SubscriberId).Select(c => new { c.Id, c.RegisteredName }).FirstOrDefault() })
             .ToArrayAsync(ct);
         var mailbox = await notifier.Settings(ct);
@@ -161,7 +177,7 @@ internal static class ConnectionRequests
     }
 
     private static async Task<IResult> Prepare(Guid id, Approval input, HttpContext http, EfiscalDbContext db,
-        IWebHostEnvironment env, CancellationToken ct)
+        IWebHostEnvironment env, IIdentityEmail delivery, CancellationToken ct)
     {
         if (input.UserLimit is < 1 or > 50) return ApiSupport.Invalid("userLimit", "Choose 1 to 50 client users.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -169,6 +185,7 @@ internal static class ConnectionRequests
         if (request is null) return TenantAccess.Missing();
         if (request.SubscriberId is Guid existing) return Results.Ok(new { subscriberId = existing });
         if (request.ContactedAt is null) return ApiSupport.Problem(409, "Contact the client before approving company setup.");
+        if (!delivery.Available) return ApiSupport.Problem(503, "Onboarding email delivery is unavailable.");
         var now = DateTimeOffset.UtcNow;
         var subscriber = new Subscriber
         {
@@ -176,11 +193,71 @@ internal static class ConnectionRequests
             CompanyLimit = 1, UserLimit = input.UserLimit, DevelopmentFixture = request.DevelopmentFixture, CreatedAt = now,
         };
         request.SubscriberId = subscriber.Id;
+        var code = NewConfirmation(request, now);
         db.AddRange(subscriber, new CreditWallet { SubscriberId = subscriber.Id, CreatedAt = now });
         db.Audit("ConnectionRequest.Approved", http.UserId(), subscriber.Id, request.Id);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await SendConfirmation(request, code, delivery, ct);
         return Results.Ok(new { subscriberId = subscriber.Id });
+    }
+
+    private static string NewConfirmation(ConnectionRequest request, DateTimeOffset now)
+    {
+        var code = RandomNumberGenerator.GetInt32(100_000_000).ToString("D8", CultureInfo.InvariantCulture);
+        request.EmailConfirmationHash = ConfirmationHasher.HashPassword(request, code);
+        request.EmailConfirmationExpiresAt = now + ConfirmationDuration;
+        request.EmailConfirmationFailures = 0;
+        return code;
+    }
+
+    private static Task SendConfirmation(ConnectionRequest request, string code, IIdentityEmail delivery, CancellationToken ct) =>
+        delivery.SendAsync(request.Email, "Confirm your eFiscal onboarding", "/onboarding/confirm", request.Id.ToString("D"), ct,
+            $"EMBM Services OPC approved your onboarding application. Open the confirmation link and enter this one-time email code: {code}. It expires in 30 minutes.");
+
+    private static async Task<IResult> ResendConfirmation(Guid id, HttpContext http, EfiscalDbContext db,
+        IWebHostEnvironment env, IIdentityEmail delivery, CancellationToken ct)
+    {
+        if (!delivery.Available) return ApiSupport.Problem(503, "Onboarding email delivery is unavailable.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var request = await Lock(id, env.IsDevelopment(), db, ct);
+        if (request?.SubscriberId is not Guid subscriber) return TenantAccess.Missing();
+        if (request.EmailConfirmedAt is not null) return Results.NoContent();
+        var now = DateTimeOffset.UtcNow;
+        if (request.EmailConfirmationExpiresAt is { } expires && now < expires - ConfirmationDuration + TimeSpan.FromMinutes(1))
+            return ApiSupport.Problem(409, "Wait one minute before sending another confirmation code.");
+        var code = NewConfirmation(request, now);
+        db.Audit("ConnectionRequest.EmailConfirmationResent", http.UserId(), subscriber, request.Id);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        await SendConfirmation(request, code, delivery, ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> ConfirmEmail(Confirmation input, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
+    {
+        static IResult Invalid() => ApiSupport.Invalid("code", "The confirmation code is invalid, expired, or unavailable.");
+        if (input.Code is not { Length: 8 } code || !code.All(char.IsAsciiDigit)) return Invalid();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var request = await Lock(input.Request, env.IsDevelopment(), db, ct);
+        var now = DateTimeOffset.UtcNow;
+        if (request?.SubscriberId is not Guid subscriber || request.EmailConfirmedAt is not null ||
+            request.EmailConfirmationHash is not { } hash || request.EmailConfirmationExpiresAt is not { } expiry ||
+            expiry <= now || request.EmailConfirmationFailures >= ConfirmationAttempts) return Invalid();
+        if (ConfirmationHasher.VerifyHashedPassword(request, hash, code) == PasswordVerificationResult.Failed)
+        {
+            request.EmailConfirmationFailures++;
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return Invalid();
+        }
+        request.EmailConfirmedAt = now;
+        request.EmailConfirmationHash = null;
+        request.EmailConfirmationExpiresAt = null;
+        db.Audit("ConnectionRequest.EmailConfirmed", null, subscriber, request.Id);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.NoContent();
     }
 
     internal static async Task<IResult> Setup(Guid id, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
@@ -197,7 +274,7 @@ internal static class ConnectionRequests
                 databaseProvisioned = db.Set<CompanyDatabaseBinding>().Any(binding => binding.SubscriberId == c.SubscriberId && binding.CompanyId == c.Id)
             }).ToArrayAsync(ct);
         var ownerAssigned = await db.SubscriberMemberships.AnyAsync(x => x.SubscriberId == subscriber.Id && x.RoleId == Permissions.Owner, ct);
-        return Results.Ok(new { subscriber.Id, subscriber.Name, request.Email, request.Phone, request.Profile, companies, ownerAssigned,
+        return Results.Ok(new { subscriber.Id, subscriber.Name, request.Email, request.Phone, request.Profile, request.EmailConfirmedAt, companies, ownerAssigned,
             rdos = await TenantEndpoints.OnboardingRdos(db, development, ct) });
     }
 

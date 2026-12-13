@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ActivityChart, chartDate } from '@/components/activity-chart'
 import { Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
-import { documentLabels, documentsRoot, documentTypes, type DocumentType } from '@/lib/document-api'
+import { documentLabels, documentPath, documentTypes, type DocumentType } from '@/lib/document-api'
 import { Reference } from './master-fields'
 import './company-reports.css'
 
@@ -47,7 +47,7 @@ const money = (value: number, currency: string) => new Intl.NumberFormat('en-PH'
 const actionName = (value: string) => value.replaceAll('.', ' · ').replace(/([a-z])([A-Z])/g, '$1 $2')
 
 function DocLink({ id, type, children }: { id: string; type: DocumentType; children: string }) {
-  return <Link className="text-link" to={documentsRoot + '/' + type + '/' + id}>{children}</Link>
+  return <Link className="text-link" to={documentPath(type, id, true)}>{children}</Link>
 }
 
 export function CompanyDashboard({ base, branch }: { base: string; branch?: string }) {
@@ -108,6 +108,7 @@ export function CompanyDashboard({ base, branch }: { base: string; branch?: stri
 }
 
 export function ReportBuilder({ base, branch, grants }: { base: string; branch?: string; grants: string[] }) {
+  const navigate = useNavigate()
   const [layout, setLayout] = useState('detail')
   const [customer, setCustomer] = useState('')
   const [built, setBuilt] = useState('')
@@ -168,12 +169,16 @@ export function ReportBuilder({ base, branch, grants }: { base: string; branch?:
           <thead><tr>{report.data.columns.map(column => <th key={column.key} scope="col">{column.label}</th>)}
             {report.data.items[0].id && !report.data.columns.some(x => x.key === 'number') && <th scope="col">Record</th>}
           </tr></thead>
-          <tbody>{report.data.items.map((row, index) => <tr key={row.id ?? index}>{row.values.map((value, cell) => <td key={cell}>
+          <tbody>{report.data.items.map((row, index) => {
+            const document = row.id && row.type ? documentPath(row.type, row.id, true) : null
+            return <tr key={row.id ?? index} className={document ? 'document-drilldown' : undefined} onDoubleClick={document ? () => navigate(document) : undefined}>
+            {row.values.map((value, cell) => <td key={cell}>
             {row.id && row.type && report.data.columns[cell].key === 'number' ? <DocLink id={row.id} type={row.type}>{value}</DocLink> : value}
           </td>)}
             {row.id && row.type && !report.data.columns.some(column => column.key === 'number') &&
               <td><DocLink id={row.id} type={row.type}>Open document</DocLink></td>}
-          </tr>)}</tbody>
+            </tr>
+          })}</tbody>
         </Table></div> : <p>No transactions match this report.</p>}
         {(page > 1 || report.data.hasMore) && <div className="access-actions">
           <Button variant="light" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>

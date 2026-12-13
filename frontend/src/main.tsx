@@ -23,6 +23,7 @@ const Contact = lazy(() => import('@/pages/public-pages').then(module => ({ defa
 const SignIn = lazy(() => import('@/pages/identity').then(module => ({ default: module.IdentitySignIn })))
 const RecoverAccount = lazy(() => import('@/pages/identity').then(module => ({ default: module.RecoverAccount })))
 const VerifyEmail = lazy(() => import('@/pages/identity').then(module => ({ default: module.VerifyEmail })))
+const ConfirmOnboardingEmail = lazy(() => import('@/pages/identity').then(module => ({ default: module.ConfirmOnboardingEmail })))
 const ResetPassword = lazy(() => import('@/pages/identity').then(module => ({ default: module.ResetPassword })))
 const Invitation = lazy(() => import('@/pages/identity').then(module => ({ default: module.Invitation })))
 const VendorWorkspace = lazy(() => import('@/pages/vendor-workspace').then(module => ({ default: module.VendorWorkspace })))
@@ -80,6 +81,7 @@ function App() {
         <Route path="/forgot-password" element={<RecoverAccount />} />
         <Route path="/resend-verification" element={<RecoverAccount resend />} />
         <Route path="/verify-email" element={<VerifyEmail />} />
+        <Route path="/onboarding/confirm" element={<ConfirmOnboardingEmail />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/invitation" element={<Invitation />} />
         <Route path="/portal/client/*" element={<ClientWorkspace />} />

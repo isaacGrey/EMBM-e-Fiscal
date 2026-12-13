@@ -1,15 +1,30 @@
 import { randomUUID } from 'node:crypto'
+import { readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 
-test('client request reaches vendor onboarding and the owner can allocate credits', async ({ page, request }) => {
+test('client confirms onboarding email and the vendor can activate the company', async ({ page, browser, request }) => {
+  test.setTimeout(90_000)
   const vendorEmail = process.env.EFISCAL_PHASE7_VENDOR_EMAIL
   const vendorPassword = process.env.EFISCAL_PHASE7_VENDOR_PASSWORD
-  test.skip(!vendorEmail || !vendorPassword, 'Configure the local vendor onboarding and credit management fixture.')
+  const mailbox = process.env.EFISCAL_DEV_MAILBOX
+  test.skip(!vendorEmail || !vendorPassword || !mailbox, 'Configure the local vendor onboarding and identity mail fixtures.')
   const catalog = await (await request.get('/api/billing/catalog')).json()
   test.skip(catalog.checkoutAvailable, 'Use the default manual onboarding mode.')
   const id = randomUUID().slice(0, 8)
   const company = 'Synthetic Intake ' + id
   const email = 'intake-' + id + '@example.test'
+  async function latestMail(subject: string) {
+    async function find() {
+      const entries = (await readdir(mailbox!).catch(() => [])).filter(name => name.endsWith('.json')).sort().reverse()
+      for (const entry of entries) {
+        const envelope = JSON.parse(await readFile(join(mailbox!, entry), 'utf8')) as { recipient: string; subject: string; url: string; body: string }
+        if (envelope.recipient === email && envelope.subject === subject) return envelope
+      }
+    }
+    await expect.poll(async () => Boolean(await find())).toBe(true)
+    return (await find())!
+  }
   const address = 'Synthetic registered office\nFictional City, Philippines'
   const logo = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQTV8DAAHtATlNfC2AAAAAAElFTkSuQmCC'
   const logoUrl = 'data:image/png;base64,' + logo
@@ -56,7 +71,15 @@ test('client request reaches vendor onboarding and the owner can allocate credit
   await expect(inquiry.getByRole('img', { name: 'Submitted company logo' })).toHaveAttribute('src', logoUrl)
   await inquiry.getByRole('button', { name: 'Mark contacted' }).click()
   await inquiry.getByRole('button', { name: 'Approve company setup' }).click()
+  const client = await browser.newPage()
+  const otp = await latestMail('Confirm your eFiscal onboarding')
+  const approval = new URL(otp.url)
+  await client.goto(new URL(approval.pathname + approval.hash, page.url()).href)
+  await client.getByLabel('Email confirmation code').fill(otp.body.match(/\b\d{8}\b/)![0])
+  await client.getByRole('button', { name: 'Confirm email' }).click()
+  await expect(client.getByRole('heading', { name: 'Onboarding email confirmed' })).toBeVisible()
   await inquiry.getByRole('link', { name: 'Create company file' }).click()
+  await expect(page.getByText('Onboarding email confirmed', { exact: true })).toBeVisible()
 
   await expect(page.getByLabel('Registered Business Name')).toHaveValue(company)
   await expect(page.getByLabel('Business Email')).toHaveValue(email)
@@ -92,6 +115,27 @@ test('client request reaches vendor onboarding and the owner can allocate credit
   await expect(page.getByLabel('Account owner email')).toHaveValue(email)
   await page.getByRole('button', { name: 'Send setup invitation' }).click()
   await expect(page.getByText('Setup invitation created.', { exact: true })).toBeVisible()
+  const invitation = await latestMail('Your eFiscal invitation')
+  const activation = new URL(invitation.url)
+  await client.goto(new URL(activation.pathname + activation.search + activation.hash, page.url()).href)
+  await client.getByLabel('Company activation code').fill(invitation.body.match(/\b[0-9A-F]{16}\b/)![0])
+  await client.getByLabel('Username (your invited email)').fill(email)
+  await client.getByLabel('Full name').fill('Synthetic Account Owner')
+  await client.getByLabel('Mobile number').fill('09000000000')
+  await client.getByLabel('Job title (optional)').fill('Finance Lead')
+  const password = randomUUID()
+  await client.getByLabel('New password', { exact: true }).fill(password)
+  await client.getByLabel('Confirm new password').fill(password)
+  await client.getByRole('checkbox', { name: /acknowledge the development terms/ }).check()
+  await client.getByRole('checkbox', { name: /acknowledge the development privacy/ }).check()
+  await client.getByRole('button', { name: 'Create account and accept' }).click()
+  await expect(client.getByRole('heading', { name: 'Invitation accepted' })).toBeVisible()
+  await client.getByRole('link', { name: 'Sign In', exact: true }).click()
+  await client.getByLabel('Email address').fill(email)
+  await client.getByLabel('Password', { exact: true }).fill(password)
+  await client.getByRole('button', { name: 'Sign In', exact: true }).click()
+  await expect(client).toHaveURL(/\/portal\/client(?:\/company-setup)?$/)
+  await client.close()
   const setupPage = page.url()
   await page.getByRole('link', { name: 'Invoice permit', exact: true }).first().click()
   await expect(page.getByLabel('Permit to Issue (PTI) number')).toHaveValue('QA-ONBOARDING-PTI')

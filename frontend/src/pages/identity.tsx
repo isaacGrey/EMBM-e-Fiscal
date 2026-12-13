@@ -48,8 +48,9 @@ export function IdentitySignIn({ kind }: { kind: 'client' | 'vendor' }) {
         email: form.get('email'), password: form.get('password'), rememberMe: form.has('remember'),
       })
       queryClient.clear()
-      navigate(vendor ? '/portal/vendor' : params.get('return') === 'invitation' && token
-        ? '/invitation#token=' + encodeURIComponent(token) : '/portal/client', { replace: true })
+      const next = params.get('return')
+      navigate(vendor ? '/portal/vendor' : (next === 'invitation' || next === 'owner-invitation') && token
+        ? '/invitation' + (next === 'owner-invitation' ? '?setup=owner' : '') + '#token=' + encodeURIComponent(token) : '/portal/client', { replace: true })
     })
   }
   return <AccountShell title={vendor ? 'Vendor Super Admin Portal' : 'Client Business Portal'}
@@ -134,8 +135,38 @@ export function NewPasswordFields({ prefix }: { prefix: string }) {
   </>
 }
 
+export function ConfirmOnboardingEmail() {
+  const request = useEmailToken()
+  const action = useAccountAction()
+  return <AccountShell title={action.done ? 'Onboarding email confirmed' : 'Confirm your onboarding email'}
+    description={action.done ? 'EMBM will send your private activation link and company activation code when your company is ready.'
+      : 'Enter the one-time code from your approval email.'}>
+    {!request && <ErrorState>Open the link from your onboarding approval email.</ErrorState>}
+    {action.error && <ErrorState>{action.error}</ErrorState>}
+    {!action.done && request && <form onSubmit={event => {
+      event.preventDefault()
+      const form = new FormData(event.currentTarget)
+      void action.run(() => api('/connection-requests/confirm-email', 'POST', { request, code: form.get('code') }))
+    }}><fieldset disabled={action.busy}>
+      <Field id="onboarding-confirmation-code" label="Email confirmation code">
+        <Input id="onboarding-confirmation-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{8}" maxLength={8} required />
+      </Field>
+      <Button type="submit">{action.busy ? 'Confirming…' : 'Confirm email'}</Button>
+    </fieldset></form>}
+  </AccountShell>
+}
+
+function CompanyActivationCode() {
+  return <Field id="invite-activation" label="Company activation code">
+    <Input id="invite-activation" name="activationCode" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={16}
+      pattern="[0-9A-Fa-f]{16}" required />
+  </Field>
+}
+
 export function Invitation() {
   const token = useEmailToken()
+  const [params] = useSearchParams()
+  const ownerSetup = params.get('setup') === 'owner'
   const action = useAccountAction()
   const user = useQuery(sessionQuery)
   const signedIn = user.data?.kind === 'Customer'
@@ -144,21 +175,38 @@ export function Invitation() {
     const form = new FormData(event.currentTarget)
     void action.run(() => api('/invitations/register', 'POST', {
       token, fullName: form.get('fullName'), mobile: form.get('mobile'), password: form.get('password'), confirmation: form.get('confirmation'),
-      termsAccepted: form.has('terms'), privacyAccepted: form.has('privacy'),
+      termsAccepted: form.has('terms'), privacyAccepted: form.has('privacy'), username: form.get('username'),
+      activationCode: form.get('activationCode'), jobTitle: form.get('jobTitle'), officePhone: form.get('officePhone'),
     }))
   }
-  return <AccountShell title={action.done ? 'Invitation accepted' : 'Join an eFiscal subscriber'}
-    description={action.done ? 'Your company access is available from the Client Business Portal.' : 'Use the account for your invited email address, or create it here if you are new.'}>
+  return <AccountShell title={action.done ? 'Invitation accepted' : ownerSetup ? 'Activate your company account' : 'Join an eFiscal subscriber'}
+    description={action.done ? 'Your company access is available from the Client Business Portal.' : ownerSetup
+      ? 'Use the activation code from your private invitation and set up the account owner.'
+      : 'Use the account for your invited email address, or create it here if you are new.'}>
     {!token && <ErrorState>This invitation is invalid or expired.</ErrorState>}
     {action.error && <ErrorState>{action.error}</ErrorState>}
     {user.isPending && <LoadingState />}
     {action.done ? <Link className="text-link section-link" to={signedIn ? '/portal/client' : '/sign-in'}>{signedIn ? 'Open Client Portal' : 'Sign In'}</Link>
-      : token && signedIn ? <Button className="section-link" type="button" disabled={action.busy} onClick={() => void action.run(() => api('/invitations/accept', 'POST', { token }))}>Accept invitation</Button>
+      : token && signedIn ? <form onSubmit={event => {
+        event.preventDefault()
+        const form = new FormData(event.currentTarget)
+        void action.run(() => api('/invitations/accept', 'POST', { token, activationCode: form.get('activationCode') }))
+      }}><fieldset disabled={action.busy}>
+        {ownerSetup && <CompanyActivationCode />}
+        <Button type="submit">Accept invitation</Button>
+      </fieldset></form>
       : token && !user.isPending && <>
-        <Link className="text-link section-link" to={'/sign-in?return=invitation#token=' + encodeURIComponent(token)}>Sign In to accept</Link>
+        <Link className="text-link section-link" to={'/sign-in?return=' + (ownerSetup ? 'owner-invitation' : 'invitation') + '#token=' + encodeURIComponent(token)}>Sign In to accept</Link>
         <form onSubmit={register}><fieldset disabled={action.busy}>
-          <Field id="invitation-name" label="Full name"><Input id="invitation-name" name="fullName" maxLength={100} required /></Field>
-          <Field id="invitation-mobile" label="Mobile number"><Input id="invitation-mobile" name="mobile" type="tel" required maxLength={13} /></Field>
+          {ownerSetup && <><CompanyActivationCode />
+            <Field id="invitation-username" label="Username (your invited email)"><Input id="invitation-username" name="username" type="email" autoComplete="username" maxLength={254} required /></Field>
+          </>}
+          <Field id="invitation-name" label="Full name"><Input id="invitation-name" name="fullName" autoComplete="name" maxLength={100} required /></Field>
+          <Field id="invitation-mobile" label="Mobile number"><Input id="invitation-mobile" name="mobile" type="tel" autoComplete="tel" required maxLength={13} /></Field>
+          {ownerSetup && <>
+            <Field id="invitation-job-title" label="Job title (optional)"><Input id="invitation-job-title" name="jobTitle" autoComplete="organization-title" maxLength={100} /></Field>
+            <Field id="invitation-office-phone" label="Office phone (optional)"><Input id="invitation-office-phone" name="officePhone" type="tel" maxLength={30} /></Field>
+          </>}
           <NewPasswordFields prefix="invite" />
           <label className="acknowledgement"><input type="checkbox" name="terms" required /> I acknowledge the development terms.</label>
           <label className="acknowledgement"><input type="checkbox" name="privacy" required /> I acknowledge the development privacy notice.</label>

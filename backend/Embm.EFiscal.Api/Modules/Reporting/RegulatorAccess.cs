@@ -165,7 +165,7 @@ internal static partial class RegulatorAccess
         if (from.Year < 2000 || through < from || through.DayNumber - from.DayNumber > 366 || page is < 1 or > 10000 ||
             rdo is not null && !ValidRdoCode().IsMatch(rdo))
             return ApiSupport.Invalid("scope", "Use an inclusive range of up to one year and valid page and RDO filters.");
-        if (activity is not (null or "session" or "access" or "action") || !ApiSupport.Optional(q, 100))
+        if (activity is not (null or "session" or "access" or "action" or "navigation") || !ApiSupport.Optional(q, 100))
             return ApiSupport.Invalid("activity", "Choose an activity filter and use at most 100 search characters.");
         if (format is not (null or "json" or "xlsx") || documentId.HasValue && (category is not ("documents" or "sales-orders") || export == true))
             return ApiSupport.Invalid("format", "Choose a supported export format or open a single document.");
@@ -268,7 +268,7 @@ internal static partial class RegulatorAccess
                 if (access is null || !await TenantAccess.Companies(db, subscriber, http.UserId(), access).AnyAsync(x => x.Id == company, ct) ||
                     export == true && !access.Grants.Contains("Documents.Export")) return TenantAccess.Missing();
                 if (from.Year < 2000 || through < from || through.DayNumber - from.DayNumber > 366 || page is < 1 or > 10000 ||
-                    activity is not (null or "session" or "access" or "action") || !ApiSupport.Optional(q, 120))
+                    activity is not (null or "session" or "access" or "action" or "navigation") || !ApiSupport.Optional(q, 120))
                     return ApiSupport.Invalid("scope", "Select up to one year and supported audit filters.");
                 var fullExport = export == true && all == true;
                 var result = await AuditPage(db, subscriber, company, null, null, from, through, activity, (q ?? "").Trim(),
@@ -328,20 +328,22 @@ internal static partial class RegulatorAccess
                    from user in actors.DefaultIfEmpty()
                    let actor = user == null ? "System" : user.Kind == IdentityKind.Customer ? user.FullName : "Platform administrator"
                    let kind = entry.Action == "UserSignedIn" || entry.Action == "UserSignedOut" ? "session" :
+                        entry.Action == "CompanyTabVisited" ? "navigation" :
                         entry.Action == "CompanyRecordAccessed" || entry.Action == "CompanyContextSelected" ? "access" : "action"
                    let branchName = db.Branches.Where(b => b.SubscriberId == subscriber && b.CompanyId == company && b.Id == scopedBranch)
                         .Select(b => b.Name).FirstOrDefault()
                    let documentNumber = document == null || district != null && document.Type == "SalesOrder" ? null : document.Number
                    where (activity == null || kind == activity)
-                   select new { entry.Id, entry.At, actor, kind, entry.Action, branch = branchName,
+                   select new { entry.Id, entry.At, actor, actorId = user != null && user.Kind == IdentityKind.Customer ? entry.ActorId : null, kind, entry.Action, branch = branchName,
                         entry.Method, entry.Endpoint, entry.StatusCode, documentNumber,
+                        documentDate = document == null || district != null && document.Type == "SalesOrder" ? null : (DateOnly?)document.Date,
                         documentType = document == null || district != null && document.Type == "SalesOrder" ? null : document.Type,
                         documentId = document == null || district != null && document.Type == "SalesOrder" ? null : (Guid?)document.Id };
         if (!string.IsNullOrEmpty(search))
         {
             var term = search.ToUpperInvariant();
             rows = rows.Where(x => x.actor.ToUpper().Contains(term) || x.Action.ToUpper().Contains(term) ||
-                x.Endpoint != null && x.Endpoint.ToUpper().Contains(term) ||
+                x.Endpoint != null && x.Endpoint.ToUpper().Contains(term) || x.actorId != null && x.actorId.ToString()!.ToUpper().Contains(term) ||
                 x.documentNumber != null && x.documentNumber.ToUpper().Contains(term));
         }
         return Page(rows.OrderByDescending(x => x.At).ThenByDescending(x => x.Id), page, ct, pageSize);

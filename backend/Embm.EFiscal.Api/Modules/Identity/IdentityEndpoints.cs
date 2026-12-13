@@ -212,9 +212,9 @@ public static partial class IdentityEndpoints
                 .ExecuteUpdateAsync(update => update.SetProperty(session => session.RevokedAt, now), ct);
         }
         var remember = input.RememberMe && kind == IdentityKind.Customer;
-        if (kind == IdentityKind.Customer)
-            await Modules.Tenants.CompanyActivity.AddIdentityEvents(db, http, identity.UserId, "UserSignedIn", ct);
-        var session = await IdentitySecurity.IssueSessionAsync(db, http, identity, remember, ct);
+        var workspace = kind == IdentityKind.Customer
+            ? await Modules.Tenants.CompanyActivity.AddIdentityEvents(db, http, identity.UserId, "UserSignedIn", ct) : null;
+        var session = await IdentitySecurity.IssueSessionAsync(db, identity, remember, workspace, ct);
         await transaction.CommitAsync(ct);
         await IdentitySecurity.SetCookieAsync(http, identity, session, remember);
         return Results.NoContent();

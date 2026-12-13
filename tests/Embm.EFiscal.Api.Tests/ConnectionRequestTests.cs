@@ -28,6 +28,14 @@ public sealed partial class IdentityTenantTests
     private static FirstDocumentSeries[] IntakeNumbering(DateOnly date) =>
         [new("SalesInvoice", "SI-", 6, 1, date), new("SalesOrder", "SO-", 6, 1, date), new("CreditMemo", "CM-", 6, 1, date)];
 
+    private string IntakeMailCode(string email, string subject, string pattern)
+    {
+        var envelope = Directory.GetFiles(_mail, "*.json").Select(File.ReadAllText)
+            .Select(content => JsonSerializer.Deserialize<JsonElement>(content)).Single(x =>
+                x.GetProperty("recipient").GetString() == email && x.GetProperty("subject").GetString() == subject);
+        return System.Text.RegularExpressions.Regex.Match(envelope.GetProperty("body").GetString()!, pattern).Value;
+    }
+
     [PostgresFact]
     public async Task ManualPayAsYouGoCountsOnlyCommittedInvoicesAtTheirOriginalRate()
     {
@@ -42,9 +50,12 @@ public sealed partial class IdentityTenantTests
         });
         Assert.Equal(HttpStatusCode.Accepted, submitted.StatusCode);
         var request = await submitted.Content.ReadFromJsonAsync<JsonElement>();
-        var intake = "/api/vendor/onboarding/requests/" + request.GetProperty("reference").GetGuid();
+        var reference = request.GetProperty("reference").GetGuid();
+        var intake = "/api/vendor/onboarding/requests/" + reference;
         await Expect(Mutate(vendor, intake + "/contacted", method: HttpMethod.Put), HttpStatusCode.NoContent);
         var subscriber = (await RequestJson(vendor, intake + "/prepare", new { userLimit = 3 })).GetProperty("subscriberId").GetGuid();
+        await Expect(Mutate(client, "/api/connection-requests/confirm-email", new { request = reference,
+            code = IntakeMailCode(email, "Confirm your eFiscal onboarding", @"\b[0-9]{8}\b") }), HttpStatusCode.NoContent);
         var create = $"/api/vendor/onboarding/{subscriber}/companies";
         using var created = await Mutate(vendor, create, Form("METERED") with { Numbering = IntakeNumbering(ManilaToday()) });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -53,7 +64,8 @@ public sealed partial class IdentityTenantTests
         var branch = company.GetProperty("branchId").GetGuid();
         await Expect(Mutate(vendor, $"{create}/{companyId}/invitations", new { email, roleId = "owner" }), HttpStatusCode.Accepted);
         await Expect(Mutate(client, "/api/invitations/register", new InvitationRegistration(Mail(email, "Your eFiscal invitation"),
-            "Synthetic Contact", "09000000000", _password, _password, true, true)), HttpStatusCode.NoContent);
+            "Synthetic Contact", "09000000000", _password, _password, true, true,
+            IntakeMailCode(email, "Your eFiscal invitation", @"\b[0-9A-F]{16}\b"), email)), HttpStatusCode.NoContent);
         await Login(client, email, _password);
         await Expect(Mutate(client, $"/api/workspace/{subscriber}/context", new { companyId, branchId = branch }), HttpStatusCode.NoContent);
         var fixture = await ConfigureDocumentCompany(client, subscriber, companyId, branch);
@@ -232,12 +244,37 @@ public sealed partial class IdentityTenantTests
         var fiscalSetup = $"{create}/{company}";
         Assert.Equal("QA-ONBOARDING-PTI", (await Json(vendor, fiscalSetup + "/invoice-permit")).GetProperty("permit").GetProperty("permitNumber").GetString());
         var invite = $"{create}/{company}/invitations";
+        await Expect(Mutate(vendor, invite, new { email, roleId = "owner" }), HttpStatusCode.NotFound);
+        await Expect(Mutate(vendor, invite, new { email = Email("premature-operator"), roleId = Permissions.ClientOperator }), HttpStatusCode.Conflict);
+        var otp = IntakeMailCode(email, "Confirm your eFiscal onboarding", @"\b[0-9]{8}\b");
+        var verify = new { request = reference, code = otp };
+        await Expect(Mutate(contact, "/api/connection-requests/confirm-email", verify with { code = "invalid" }), HttpStatusCode.BadRequest);
+        await Expect(Mutate(contact, "/api/connection-requests/confirm-email", verify with { request = Guid.NewGuid() }), HttpStatusCode.BadRequest);
+        await Expect(Mutate(contact, "/api/connection-requests/confirm-email", verify), HttpStatusCode.NoContent);
+        await Expect(Mutate(contact, "/api/connection-requests/confirm-email", verify), HttpStatusCode.BadRequest);
         await Expect(Mutate(vendor, invite, new { email = Email("unapproved"), roleId = "owner" }), HttpStatusCode.NotFound);
         await Expect(Mutate(vendor, invite, new { email, roleId = "owner" }), HttpStatusCode.Accepted);
+        var activation = IntakeMailCode(email, "Your eFiscal invitation", @"\b[0-9A-F]{16}\b");
         var registration = new InvitationRegistration(Mail(email, "Your eFiscal invitation"), "Synthetic Contact",
-            input.phone, _password, _password, true, true);
+            input.phone, _password, _password, true, true, activation, email, "Finance Manager", "0280000000");
+        await Expect(Mutate(contact, "/api/invitations/register", registration with { ActivationCode = null }), HttpStatusCode.BadRequest);
+        await Expect(Mutate(contact, "/api/invitations/register", registration with { Username = Email("wrong-activation") }), HttpStatusCode.BadRequest);
         await Expect(Mutate(contact, "/api/invitations/register", registration), HttpStatusCode.NoContent);
+        await Expect(Mutate(contact, "/api/invitations/register", registration), HttpStatusCode.BadRequest);
         await Login(contact, email, _password);
+        Assert.Equal(company, (await Json(contact, "/api/workspace")).GetProperty("active").GetProperty("companyId").GetGuid());
+        var teamPath = $"/api/workspace/{tenant}/team/invitations";
+        var additionalEmail = Email("manual-operator");
+        await Expect(Mutate(contact, teamPath, new { email = additionalEmail, roleId = Permissions.ClientOperator, companyIds = new[] { company } }),
+            HttpStatusCode.NotFound);
+        await Expect(Mutate(vendor, invite, new { email = additionalEmail, roleId = Permissions.ClientOperator }), HttpStatusCode.Accepted);
+        var contactId = (await Json(contact, "/api/auth/me")).GetProperty("id").GetGuid();
+        await Db(async db =>
+        {
+            var member = await db.SubscriberMemberships.SingleAsync(x => x.SubscriberId == tenant && x.UserId == contactId);
+            Assert.Equal("Finance Manager", member.JobTitle);
+            Assert.Equal("0280000000", member.OfficePhone);
+        });
         var clientCompany = await Json(contact, $"/api/workspace/{tenant}/companies/{company}");
         Assert.Equal(SampleCompanyLogo, clientCompany.GetProperty("company").GetProperty("logo").GetString());
         await Expect(Mutate(contact, fiscalSetup + "/invoice-permit", approved, HttpMethod.Put), HttpStatusCode.Forbidden);
@@ -345,6 +382,25 @@ public sealed partial class IdentityTenantTests
             Assert.Contains(delete.StatusCode, new[] { HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed });
         }
         var auditPath = $"/api/workspace/{tenant}/companies/{company}/reports/audit?from={order.Date:yyyy-MM-dd}&through={order.Date:yyyy-MM-dd}";
+        var navigation = $"/api/workspace/{tenant}/companies/{company}/activity/navigation";
+        await Expect(Mutate(contact, navigation, new { section = "master-data/items", branchId = branch }), HttpStatusCode.NoContent);
+        await Expect(Mutate(contact, navigation, new { section = "documents/SalesInvoice", documentId = invoiceId, branchId = branch }), HttpStatusCode.NoContent);
+        await Expect(Mutate(contact, navigation, new { section = "documents/SalesInvoice", documentId = orderId, branchId = branch }), HttpStatusCode.NotFound);
+        await Expect(Mutate(contact, navigation, new { section = "reports?foo=not-allowed", branchId = branch }), HttpStatusCode.BadRequest);
+        var visits = (await Json(contact, auditPath + "&activity=navigation")).GetProperty("items").EnumerateArray().ToArray();
+        Assert.Contains(visits, evt => evt.GetProperty("endpoint").GetString() == "/portal/client/master-data/items");
+        Assert.Contains(visits, evt => evt.GetProperty("documentId").GetString() == invoiceId.ToString());
+        Assert.All(visits, evt =>
+        {
+            Assert.Equal("Synthetic Contact", evt.GetProperty("actor").GetString());
+            Assert.Equal(contactId, evt.GetProperty("actorId").GetGuid());
+        });
+        await Expect(Mutate(contact, "/api/auth/logout"), HttpStatusCode.NoContent);
+        await Login(contact, email, _password);
+        var sessions = (await Json(contact, auditPath + "&activity=session")).GetProperty("items").EnumerateArray().ToArray();
+        Assert.Contains(sessions, evt => evt.GetProperty("action").GetString() == "UserSignedIn");
+        Assert.Contains(sessions, evt => evt.GetProperty("action").GetString() == "UserSignedOut");
+        Assert.All(sessions, evt => Assert.Equal("Synthetic Contact", evt.GetProperty("actor").GetString()));
         var audit = (await Json(contact, auditPath)).GetProperty("items").EnumerateArray().ToArray();
         Assert.Contains(audit, x => x.GetProperty("documentId").GetString() == memoRow.GetProperty("id").GetString());
         var memoNumber = memoRow.GetProperty("number").GetString();

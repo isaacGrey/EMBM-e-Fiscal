@@ -1,18 +1,20 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Download } from 'lucide-react'
 import { Button, Card, Dialog, DialogContent, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
-import { api, apiBlob, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
-import { documentsRoot, type DocumentType } from '@/lib/document-api'
+import { api, apiBlob, errorMessage, manilaDate } from '@/lib/account-api'
+import { documentPath, type DocumentType } from '@/lib/document-api'
 
-type AuditRow = { id: number; at: string; actor: string; action: string; branch: string | null;
+type AuditRow = { id: number; at: string; actor: string; actorId: string | null; action: string; branch: string | null;
   documentId: string | null; documentNumber: string | null; documentType: DocumentType | null
   endpoint: string | null; method: string | null; statusCode: number | null }
 type AuditPage = { hasMore: boolean; items: AuditRow[] }
 const actionLabel = (action: string) => action.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('.', ' · ')
+const auditTime = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Manila' })
 
 export function CompanyAudit({ base, grants }: { base: string; grants: string[] }) {
+  const navigate = useNavigate()
   const [period, setPeriod] = useState({ from: manilaDate(), through: manilaDate() })
   const [activity, setActivity] = useState('')
   const [search, setSearch] = useState('')
@@ -48,6 +50,7 @@ export function CompanyAudit({ base, grants }: { base: string; grants: string[] 
       <Field id="audit-activity" label="Activity"><Select id="audit-activity" value={activity}
         onChange={event => { setActivity(event.target.value); setPage(1) }}>
         <option value="">All activity</option><option value="session">Sign-ins and sign-outs</option>
+        <option value="navigation">Tab visits</option>
         <option value="access">Record access</option><option value="action">Changes and actions</option>
       </Select></Field>
     </div>
@@ -65,18 +68,24 @@ export function CompanyAudit({ base, grants }: { base: string; grants: string[] 
       {grants.includes('Documents.Export') && <div><Button type="button" variant="light" disabled={exporting}
         onClick={() => void exportAudit()}><Download size={16} aria-hidden="true" />{exporting ? 'Exporting…' : 'Export filtered audit to Excel'}</Button></div>}
       {exportError && <ErrorState>{exportError}</ErrorState>}
-      {query.data.items.length ? <Table aria-label="Company audit trail">
+      {query.data.items.length ? <div className="doc-table" role="region" aria-label="Audit events" tabIndex={0}><Table aria-label="Company audit trail">
         <thead><tr>{['Time · Manila', 'User', 'Action', 'Branch', 'Transaction', 'Details'].map(label =>
           <th key={label} scope="col">{label}</th>)}</tr></thead>
-        <tbody>{query.data.items.map(row => <tr key={row.id}>
-          <td>{manilaTimestamp.format(new Date(row.at))}</td><td>{row.actor}</td><td>{actionLabel(row.action)}</td>
-          <td>{row.branch ?? 'Company-wide'}</td>
-          <td>{row.documentType && row.documentId && grants.includes(permissions[row.documentType])
-            ? <Link className="text-link" to={documentsRoot + '/' + row.documentType + '/' + row.documentId}>{row.documentNumber}</Link>
-            : row.documentNumber ?? '—'}</td>
-          <td>{row.endpoint ? <Button type="button" variant="light" onClick={() => setSelected(row)}>View details</Button> : '—'}</td>
-        </tr>)}</tbody>
-      </Table> : <p>No events for this period.</p>}
+        <tbody>{query.data.items.map(row => {
+          const document = row.documentType && row.documentId && grants.includes(permissions[row.documentType])
+            ? documentPath(row.documentType, row.documentId, true) : null
+          return <tr key={row.id} className={document ? 'document-drilldown' : undefined} onDoubleClick={document ? event => {
+            if (!(event.target instanceof Element) || !event.target.closest('a,button')) navigate(document)
+          } : undefined}>
+            <td>{auditTime.format(new Date(row.at))}</td><td>{row.actor}</td><td>{actionLabel(row.action)}
+              {row.method === 'NAVIGATE' && <small className="audit-tab-path">{row.endpoint?.replace('/portal/client/', '')}</small>}
+            </td>
+            <td>{row.branch ?? 'Company-wide'}</td>
+            <td>{document ? <Link className="text-link" to={document}>{row.documentNumber}</Link> : row.documentNumber ?? '—'}</td>
+            <td>{row.endpoint || row.actorId ? <Button type="button" variant="light" onClick={() => setSelected(row)}>View details</Button> : '—'}</td>
+          </tr>
+        })}</tbody>
+      </Table></div> : <p>No events for this period.</p>}
       {(page > 1 || query.data.hasMore) && <div className="access-actions">
         <Button variant="light" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>
         <span>Page {page}</span>
@@ -87,7 +96,8 @@ export function CompanyAudit({ base, grants }: { base: string; grants: string[] 
       {selected && <DialogContent title="Audit event details" description={actionLabel(selected.action)}>
         <dl className="workspace-definitions">
           <div><dt>User</dt><dd>{selected.actor}</dd></div>
-          <div><dt>Time · Manila</dt><dd>{manilaTimestamp.format(new Date(selected.at))}</dd></div>
+          {selected.actorId && <div><dt>User ID</dt><dd>{selected.actorId}</dd></div>}
+          <div><dt>Time · Manila</dt><dd>{auditTime.format(new Date(selected.at))}</dd></div>
           <div><dt>Branch</dt><dd>{selected.branch ?? 'Company-wide'}</dd></div>
           <div><dt>Request method</dt><dd>{selected.method ?? '—'}</dd></div>
           <div><dt>Response status</dt><dd>{selected.statusCode ?? '—'}</dd></div>

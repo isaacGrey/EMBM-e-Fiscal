@@ -7,7 +7,7 @@ import { api, errorMessage, manilaTimestamp, type SubmittedCompanyProfile } from
 type Request = {
   id: string; companyName: string; contactName: string; email: string; phone: string
   connection: string; notes: string | null; createdAt: string; contactedAt: string | null
-  notifiedAt: string | null; subscriberId: string | null; company: { id: string; registeredName: string } | null; hasProfile: boolean
+  notifiedAt: string | null; emailConfirmedAt: string | null; subscriberId: string | null; company: { id: string; registeredName: string } | null; hasProfile: boolean
 }
 type Inbox = { total: number; pageSize: number; mailbox: string | null; notificationReady: boolean; items: Request[] }
 
@@ -81,6 +81,7 @@ function RequestCard({ item, refresh }: { item: Request; refresh: () => Promise<
       <div><dt>Connection</dt><dd>{item.connection}</dd></div>
       <div><dt>Received · Manila</dt><dd>{manilaTimestamp.format(new Date(item.createdAt))}</dd></div>
       {item.notifiedAt && <div><dt>Mailbox notification</dt><dd>{manilaTimestamp.format(new Date(item.notifiedAt))}</dd></div>}
+      {item.subscriberId && <div><dt>Contact email confirmation</dt><dd>{item.emailConfirmedAt ? 'Confirmed' : 'Pending'}</dd></div>}
       {item.notes && <div><dt>Setup notes</dt><dd className="request-notes">{item.notes}</dd></div>}
     </dl>
     {item.hasProfile && <details onToggle={event => setShowProfile(event.currentTarget.open)}>

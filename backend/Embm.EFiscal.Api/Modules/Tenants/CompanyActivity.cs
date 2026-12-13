@@ -1,5 +1,7 @@
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Identity;
+using Embm.EFiscal.Api.Modules.Documents;
+using Embm.EFiscal.Api.Modules.MasterData;
 using Microsoft.EntityFrameworkCore;
 
 namespace Embm.EFiscal.Api.Modules.Tenants;
@@ -7,6 +9,54 @@ namespace Embm.EFiscal.Api.Modules.Tenants;
 internal static class CompanyActivity
 {
     internal sealed class TransientOperation;
+    internal sealed record ManualWorkspace(Guid SubscriberId, Guid CompanyId);
+    private sealed record NavigationInput(string? Section, Guid? DocumentId, Guid? BranchId);
+    private static readonly HashSet<string> WorkspaceSections = new(StringComparer.Ordinal)
+    {
+        "overview", "subscriber", "subscription", "credits", "billing-history", "provider-billing", "company", "company-setup",
+        "workstations", "documents", "documents/numbering", "documents/delivery", "master-data", "master-data/calculator", "master-data/withholding-reference",
+        "integrations", "integrations/marketplace", "integrations/connections", "integrations/company-files", "integrations/stores",
+        "integrations/field-mapping", "integrations/reference-mapping", "integrations/synchronization", "integrations/source-orders", "integrations/history",
+        "integrations/reconciliation-settings", "integrations/bir", "reconciliation", "reports", "reports/builder", "reports/audit",
+        "taxpayer", "rdo", "delivery", "branches", "team", "roles", "profile", "security", "portability", "continuity", "preservation",
+        "reporting", "regulatory-authorizations"
+    };
+
+    internal static void MapCompanyNavigation(this WebApplication app) =>
+        app.MapPost("/api/workspace/{subscriber:guid}/companies/{company:guid}/activity/navigation", RecordNavigation)
+            .RequireAuthorization("customer").AddEndpointFilter(ApiSupport.Protect).WithMetadata(new TransientOperation());
+
+    private static async Task<IResult> RecordNavigation(Guid subscriber, Guid company, NavigationInput input,
+        HttpContext http, EfiscalDbContext db, CancellationToken ct)
+    {
+        var grant = await TenantAccess.ResolveAsync(db, http, subscriber, Permissions.CompanyView, ct, existingRecords: true);
+        if (grant is null || !await TenantAccess.Companies(db, subscriber, http.UserId(), grant).AnyAsync(x => x.Id == company, ct)) return TenantAccess.Missing();
+        var section = input.Section;
+        if (section is null || section.Length > 64) return ApiSupport.Invalid("section", "Choose a workspace section.");
+        var type = DocumentRules.Types.SingleOrDefault(t => section == "documents/" + t || section == "documents/" + t + "/new" || section == "reports/" + t);
+        if (type is null && !WorkspaceSections.Contains(section) && !MasterSchema.Definitions.Any(d => section == "master-data/" + d.Key))
+            return ApiSupport.Invalid("section", "Choose a workspace section.");
+        if (type is not null && !grant.Grants.Contains(DocumentRules.Permission(type, section.EndsWith("/new", StringComparison.Ordinal))))
+            return TenantAccess.Missing();
+        var branch = input.BranchId;
+        if (branch.HasValue && !await db.Branches.AnyAsync(x => x.SubscriberId == subscriber && x.CompanyId == company && x.Id == branch, ct))
+            return TenantAccess.Missing();
+        if (input.DocumentId is Guid id)
+        {
+            if (type is null || section != "documents/" + type) return ApiSupport.Invalid("document", "Use a document view for the transaction link.");
+            var actual = await db.FiscalDocuments.Where(x => x.SubscriberId == subscriber && x.CompanyId == company && x.Type == type && x.Id == id)
+                .Select(x => (Guid?)x.BranchId).SingleOrDefaultAsync(ct);
+            if (!actual.HasValue) return TenantAccess.Missing();
+            branch = actual;
+        }
+        db.SecurityAudits.Add(new SecurityAudit
+        {
+            Action = "CompanyTabVisited", ActorId = http.UserId(), SubscriberId = subscriber, CompanyId = company,
+            BranchId = branch, TargetId = input.DocumentId, At = DateTimeOffset.UtcNow, Method = "NAVIGATE", Endpoint = "/portal/client/" + section
+        });
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
 
     internal static async Task RecordRequest(HttpContext http, object? result)
     {
@@ -57,7 +107,7 @@ internal static class CompanyActivity
         }
     }
 
-    internal static async Task AddIdentityEvents(EfiscalDbContext db, HttpContext http, Guid userId, string action, CancellationToken ct)
+    internal static async Task<ManualWorkspace?> AddIdentityEvents(EfiscalDbContext db, HttpContext http, Guid userId, string action, CancellationToken ct)
     {
         var development = http.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment();
         var files = await (from member in db.SubscriberMemberships
@@ -67,12 +117,15 @@ internal static class CompanyActivity
                 account.Status != CommercialStatus.PendingPayment && (member.RoleId == Permissions.Owner ||
                     db.CompanyMemberships.Any(m => m.UserId == userId && m.SubscriberId == account.Id &&
                         m.CompanyId == company.Id && m.SuspendedAt == null))
-            select new { SubscriberId = account.Id, CompanyId = company.Id }).ToArrayAsync(ct);
+            select new { SubscriberId = account.Id, CompanyId = company.Id, account.Billing, account.Status, member.RoleId }).ToArrayAsync(ct);
         var now = DateTimeOffset.UtcNow;
         db.SecurityAudits.AddRange(files.Select(x => new SecurityAudit
         {
             Action = action, ActorId = userId, SubscriberId = x.SubscriberId, CompanyId = x.CompanyId, At = now,
         }));
+        if (action != "UserSignedIn" || files is not [var file] || file.Billing != ConnectionRequests.Manual || file.Status != CommercialStatus.Active ||
+            !await db.RolePermissions.AnyAsync(x => x.RoleId == file.RoleId && x.PermissionId == Permissions.CompanyView, ct)) return null;
+        return new(file.SubscriberId, file.CompanyId);
     }
 
     private static bool RouteId(HttpContext http, string name, string alternate, out Guid id) =>

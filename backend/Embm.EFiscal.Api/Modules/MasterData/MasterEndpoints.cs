@@ -44,7 +44,7 @@ internal static class MasterEndpoints
         var visible = MasterSchema.Definitions.Where(d => grants.Contains(d.Read)).Select(d => new
         {
             d.Key, d.Label, d.Fields, effective = d.Key is "tax-groups" or "discount-groups", canWrite = grants.Contains(d.Write),
-            canImport = d.Import && grants.Contains(MasterSchema.ImportPermission(d.Key)), canExport = grants.Contains(MasterSchema.Export)
+            canImport = d.Import && grants.Contains(MasterSchema.ImportPermission(d)), canExport = d.Import && grants.Contains(MasterSchema.Export)
         });
         var development = http.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment();
         var rdos = await db.RdoReferences.AsNoTracking().Where(x => x.Active && (development || !x.DevelopmentFixture))
@@ -146,7 +146,7 @@ internal static class MasterEndpoints
         var definition = Definition(kind);
         if (definition is not { Import: true } || await Authorize(subscriber, company, definition.Read, http, db, ct) is not { } access)
             return TenantAccess.Missing();
-        var grant = template == true ? MasterSchema.ImportPermission(kind) : MasterSchema.Export;
+        var grant = template == true ? MasterSchema.ImportPermission(definition) : MasterSchema.Export;
         if (!access.Grant.Grants.Contains(grant)) return TenantAccess.Missing();
         if (format is not ("csv" or "xlsx")) return ApiSupport.Invalid("format", "Choose CSV or XLSX.");
         var rows = template == true ? [] : await registry.Scope(subscriber, company).AsNoTracking()
@@ -159,9 +159,8 @@ internal static class MasterEndpoints
         EfiscalDbContext db, MasterImport handler, CancellationToken ct)
     {
         var definition = Definition(kind);
-        var permission = MasterSchema.ImportPermission(kind);
         if (definition is not { Import: true } || action is not ("preview" or "confirm" or "errors") ||
-            await Authorize(subscriber, company, permission, http, db, ct) is null) return TenantAccess.Missing();
+            await Authorize(subscriber, company, MasterSchema.ImportPermission(definition), http, db, ct) is null) return TenantAccess.Missing();
         if (!http.Request.HasFormContentType || http.Request.ContentLength is > MasterImport.MaxFileBytes + 32768)
             return ApiSupport.Invalid("file", "Upload one CSV or XLSX file, up to 2 MB.");
         try

@@ -126,6 +126,57 @@ public sealed partial class IdentityTenantTests
     }
 
     [PostgresFact]
+    public async Task TaxAndDiscountTemplatesImportScopedRulesFromExcel()
+    {
+        var (tenant, _, email) = await SeedSubscriber();
+        using var owner = Browser();
+        await Login(owner, email, _password);
+        var company = await CreateCompany(owner, tenant, "TAX-IMPORT");
+        var master = MasterPath(tenant, company);
+        async Task Import(string kind, string[] header, string[] row)
+        {
+            var path = master + "/" + kind;
+            using var template = await owner.GetAsync(path + "/file?format=xlsx&template=true");
+            Assert.Equal(HttpStatusCode.OK, template.StatusCode);
+            Assert.Equal(kind + "-template.xlsx", template.Content.Headers.ContentDisposition?.FileName);
+            var columns = Assert.Single(MasterSpreadsheet.Read(await template.Content.ReadAsByteArrayAsync(), "xlsx"));
+            Assert.All(header, field => Assert.Contains(field, columns));
+            var data = MasterSpreadsheet.Write([header, row], "xlsx");
+            var preview = await Upload(owner, path + "/import/preview", "fixture.xlsx", data);
+            Assert.Equal(1, preview.GetProperty("valid").GetInt32());
+            Assert.Equal(1, (await Upload(owner, path + "/import/confirm", "fixture.xlsx", data,
+                preview.GetProperty("previewToken").GetString())).GetProperty("imported").GetInt32());
+        }
+        await Import("units", ["code", "name", "symbol"], ["EA", "Each", "ea"]);
+        await Import("tax-groups", ["code", "name", "classification", "treatment", "rounding", "effectiveFrom", "vatRate", "authority", "companyAuthorized"],
+            ["PH-VAT", "Example VAT", "VATable", "Exclusive", "HalfAway", "2026-01-01", "12", RegulatoryCatalog.Vat, "true"]);
+        await Import("tax-groups", ["code", "name", "classification", "treatment", "rounding", "effectiveFrom", "cwtRate", "cwtBase"],
+            ["LOCAL-CWT", "Example CWT", "Other", "Exclusive", "HalfAway", "2026-01-01", "2", "NetSales"]);
+        await Import("discount-groups", ["code", "name", "category", "method", "amount", "scope", "priority", "combination", "taxTreatment", "effectiveFrom"],
+            ["LINE5", "Example discount", "Commercial", "Percentage", "5", "Line", "10", "Exclusive", "ReduceBase", "2026-01-01"]);
+        await Import("accounts", ["code", "name", "accountType"], ["4000", "Sales", "Revenue"]);
+        await Import("customers", ["code", "name", "classification", "email", "taxGroup"],
+            ["BUYER", "Synthetic buyer", "Corporate", "buyer@example.test", "PH-VAT"]);
+        await Import("items", ["code", "name", "itemType", "unit", "price", "taxGroup", "discountGroup"],
+            ["ITEM", "Synthetic item", "Goods", "EA", "100.00", "PH-VAT", "LINE5"]);
+
+        var forbiddenEmail = Email("spreadsheet-encoder");
+        await Db(async db =>
+        {
+            var member = NewIdentity(forbiddenEmail);
+            db.AddRange(member, new SubscriberMembership { SubscriberId = tenant, UserId = member.Id, RoleId = "encoder", CreatedAt = DateTimeOffset.UtcNow },
+                new CompanyMembership { SubscriberId = tenant, CompanyId = company, UserId = member.Id });
+            await db.SaveChangesAsync();
+        });
+        using var encoder = Browser();
+        await Login(encoder, forbiddenEmail, _password);
+        await Expect(encoder.GetAsync(master + "/tax-groups/file?format=xlsx&template=true"), HttpStatusCode.NotFound);
+        using var denied = await UploadResponse(encoder, master + "/tax-groups/import/preview", "fixture.xlsx",
+            MasterSpreadsheet.Write([["code", "name"], ["FORBIDDEN", "Forbidden"]], "xlsx"));
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+    }
+
+    [PostgresFact]
     public async Task ValidatesCompanySpecificTypedCustomFieldsAndReferences()
     {
         var (tenant, _, email) = await SeedSubscriber();

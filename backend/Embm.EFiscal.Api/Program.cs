@@ -171,6 +171,7 @@ app.MapDocuments();
 app.MapReporting();
 app.MapRegulatorAccess();
 app.MapCompanyAudit();
+app.MapCompanyNavigation();
 app.MapCompanyReports();
 app.MapVendorRegulatorAccess();
 app.MapVendorMonitoring();

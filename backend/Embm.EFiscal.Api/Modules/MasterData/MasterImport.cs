@@ -37,18 +37,29 @@ internal sealed class MasterImport(EfiscalDbContext db, MasterRegistry registry,
     public const int MaxFileBytes = 2 * 1024 * 1024;
     public const int MaxRecords = 1000;
 
+    private static readonly (string Kind, string Rate, string? Base)[] TaxColumns =
+    [
+        ("VAT", "vatRate", null),
+        ("CreditableWithholding", "cwtRate", "cwtBase"),
+        ("WithholdingVAT", "withholdingVatRate", "withholdingVatBase")
+    ];
+
     private static string[] Headers(MasterDefinition definition) => ["code", "name", "active", ..definition.Fields.Select(x => x.Key)];
 
     public static IResult Download(MasterDefinition definition, MasterRecord[] rows, string format, bool template)
     {
-        List<string[]> output = [Headers(definition)];
+        var headers = Headers(definition);
+        List<string[]> output = [template && definition.Key == "tax-groups"
+            ? [..headers.Where(x => x != "components"), ..TaxColumns.SelectMany(x => x.Base is null ? [x.Rate] : new[] { x.Rate, x.Base })]
+            : headers];
         foreach (var row in rows)
         {
             output.Add([row.Code, row.Name, row.Active ? "true" : "false", ..definition.Fields.Select(field =>
                 row.Data.TryGetProperty(field.Key, out var value) ? FileValue(value) : "")]);
         }
-        var type = format == "xlsx" ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv; charset=utf-8";
-        return Results.File(MasterSpreadsheet.Write(output, format), type, $"{definition.Key}-{(template ? "template" : "export")}.{format}");
+        var type = format == "xlsx" ? MasterSpreadsheet.ExcelMediaType : "text/csv; charset=utf-8";
+        return Results.File(MasterSpreadsheet.Write(output, format, template ? definition.Label : "Master data", textTemplate: template), type,
+            $"{definition.Key}-{(template ? "template" : "export")}.{format}");
     }
 
     private static string FileValue(JsonElement value) => value.ValueKind switch
@@ -74,6 +85,8 @@ internal sealed class MasterImport(EfiscalDbContext db, MasterRegistry registry,
         Need(rows.Count is >= 2 and <= MaxRecords + 1, "file", "Include a header and 1 to 1,000 non-empty data rows.");
         var headers = rows[0].Select(x => x.Trim()).ToArray();
         var valid = Headers(definition);
+        if (definition.Key == "tax-groups")
+            valid = [.. valid, ..TaxColumns.SelectMany(x => x.Base is null ? [x.Rate] : new[] { x.Rate, x.Base })];
         Need(headers.Length == headers.Distinct(StringComparer.OrdinalIgnoreCase).Count()
             && headers.All(x => valid.Contains(x)) && headers.Contains("code") && headers.Contains("name")
             && definition.Fields.Where(x => x.Required).All(x => headers.Contains(x.Key)), "file",
@@ -83,7 +96,7 @@ internal sealed class MasterImport(EfiscalDbContext db, MasterRegistry registry,
         await using var transaction = confirmation ? await db.LockSubscriberAsync(subscriber, ct) : null;
         if (confirmation)
         {
-            if (await MasterEndpoints.Authorize(subscriber, company, MasterSchema.ImportPermission(definition.Key), http, db, ct) is null)
+            if (await MasterEndpoints.Authorize(subscriber, company, MasterSchema.ImportPermission(definition), http, db, ct) is null)
                 return Results.NotFound();
             var previous = await db.MasterImportOperations.SingleOrDefaultAsync(x => x.SubscriberId == subscriber &&
                 x.CompanyId == company && x.Kind == definition.Key && x.Digest == digest, ct);
@@ -137,7 +150,7 @@ internal sealed class MasterImport(EfiscalDbContext db, MasterRegistry registry,
         {
             if (!cell.TryGetValue(field.Key, out var value) || string.IsNullOrWhiteSpace(value)) continue;
             Need(value.Length <= 20_000, field.Key, "The cell exceeds the supported length.");
-            if (field.Type is "external" or "custom-values" || field.Type == "emails" && value.TrimStart().StartsWith('['))
+            if (field.Type is "external" or "custom-values" or "components" || field.Type == "emails" && value.TrimStart().StartsWith('['))
             {
                 using var doc = JsonDocument.Parse(value, new JsonDocumentOptions { MaxDepth = 10 });
                 data[field.Key] = doc.RootElement.Clone();
@@ -146,6 +159,12 @@ internal sealed class MasterImport(EfiscalDbContext db, MasterRegistry registry,
             if (field.Type == "emails")
             {
                 data[field.Key] = JsonSerializer.SerializeToElement(value.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+                continue;
+            }
+            if (field.Type == "boolean")
+            {
+                Need(bool.TryParse(value.Trim(), out var flag), field.Key, "Use true or false.");
+                data[field.Key] = JsonSerializer.SerializeToElement(flag);
                 continue;
             }
             if (field.Reference is not null && !Guid.TryParse(value.Trim(), out _))
@@ -157,6 +176,19 @@ internal sealed class MasterImport(EfiscalDbContext db, MasterRegistry registry,
                 value = scoped!.Value.ToString();
             }
             data[field.Key] = JsonSerializer.SerializeToElement(value.Trim());
+        }
+        if (definition.Key == "tax-groups")
+        {
+            var components = new List<object>();
+            foreach (var (kind, rateColumn, baseColumn) in TaxColumns)
+            {
+                var rate = cell.GetValueOrDefault(rateColumn)?.Trim();
+                var basis = baseColumn is null ? null : cell.GetValueOrDefault(baseColumn)?.Trim();
+                Need(!string.IsNullOrEmpty(rate) || string.IsNullOrEmpty(basis), rateColumn, "Enter a rate when specifying a calculation base.");
+                if (!string.IsNullOrEmpty(rate)) components.Add(new { kind, rate, basis = string.IsNullOrEmpty(basis) ? "NetSales" : basis });
+            }
+            Need(components.Count == 0 || !data.ContainsKey("components"), "components", "Use either the rate columns or the components column.");
+            if (components.Count > 0) data["components"] = JsonSerializer.SerializeToElement(components);
         }
         return new(cell["code"], cell["name"], active, null, data);
     }

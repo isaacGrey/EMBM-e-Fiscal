@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Badge, Button, Dialog, DialogContent, EmptyState, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, apiBlob, errorMessage, manilaDate, manilaTimestamp, sessionQuery } from '@/lib/account-api'
+import { WorkspaceAppearance } from '@/components/workspace-appearance'
 import { ScrollTable } from './connect'
 import { AccountShell } from './identity'
 import { birAvailability, PortalLayout } from './portals'
@@ -47,10 +48,10 @@ export function BirWorkspace() {
   const initialRdo = typeof state?.rdo === 'string' && /^[0-9]{3}[A-Z]?$/.test(state.rdo) ? state.rdo : ''
   if (availability.isPending || availability.data?.enabled && session.isPending) return <LoadingState />
   if (!availability.data?.enabled || session.data?.kind !== 'Regulator') return <PortalLayout role="bir" />
-  return <RegulatorRecords initialRdo={initialRdo} />
+  return <RegulatorRecords initialRdo={initialRdo} userId={session.data.id} />
 }
 
-function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
+function RegulatorRecords({ initialRdo, userId }: { initialRdo: string; userId: string }) {
   const cache = useQueryClient()
   const navigate = useNavigate()
   const grants = useQuery({ queryKey: ['regulator-grants'], queryFn: () => api<{ items: Grant[] }>('/bir/grants'), retry: false })
@@ -121,7 +122,8 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
 
   return <AccountShell title="BIR Read-Only Portal" description="Synthetic regulator workspace for scoped record review." wide>
     <div className="connect-stack">
-      <div className="connect-actions"><Badge>Development fixture</Badge><Button variant="light" disabled={busy} onClick={() => void signOut()}>Sign Out</Button></div>
+      <div className="connect-actions"><Badge>Development fixture</Badge><WorkspaceAppearance key={userId} userId={userId} />
+        <Button variant="light" disabled={busy} onClick={() => void signOut()}>Sign Out</Button></div>
       <div className="connect-grid">
         <Field id="regulator-rdo-filter" label="Filter companies by RDO"><Select id="regulator-rdo-filter" value={rdoFilter}
           onChange={event => { setRdoFilter(event.target.value); setSearch(undefined); setError('') }}>
@@ -177,6 +179,7 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
           {category === 'audit' && <div className="connect-grid">
             <Field id="regulator-audit-activity" label="Activity type"><Select id="regulator-audit-activity" name="activity">
               <option value="">All activity</option><option value="session">Sign-in and sign-out</option>
+              <option value="navigation">Tab visits</option>
               <option value="access">Company access</option><option value="action">Completed actions</option>
             </Select></Field>
             <Field id="regulator-audit-search" label="Search audit events"><Input id="regulator-audit-search" name="q" type="search"
@@ -188,11 +191,13 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
         <h2 id="regulator-results">{categories[search.category]}</h2>
         {results.isFetching ? <LoadingState label="Searching scoped records" /> : results.isError ? <ErrorState>{errorMessage(results.error)}</ErrorState>
           : results.data && <RegulatorTable key={search.path + search.page} data={results.data} audit={search.category === 'audit'}
-            openDocument={['documents', 'sales-orders'].includes(search.category) ? (id, date) => {
+            openDocument={['documents', 'sales-orders'].includes(search.category) || search.category === 'audit' && grant?.categories.includes('documents') ? (id, date) => {
               const params = new URLSearchParams(search.path.split('?')[1])
               params.set('documentId', id)
               if (date) { params.set('from', date); params.set('through', date) }
-              setPreview('/bir/records/' + search.category + '?' + params)
+              const category = search.category === 'audit' ? 'documents' : search.category
+              params.delete('q'); params.delete('activity')
+              setPreview('/bir/records/' + category + '?' + params)
             } : undefined} />}
         {results.isSuccess && !results.isFetching && <div className="connect-actions">
           <Button variant="light" disabled={search.page === 1} onClick={() => setSearch({ ...search, page: search.page - 1 })}>Previous</Button>
@@ -210,7 +215,8 @@ function RegulatorRecords({ initialRdo }: { initialRdo: string }) {
 }
 
 const auditLabels: Record<string, string> = { UserSignedIn: 'Signed in to eFiscal', UserSignedOut: 'Signed out of eFiscal',
-  CompanyRecordAccessed: 'Viewed company records', CompanyActionCompleted: 'Completed company action', CompanyContextSelected: 'Opened company or branch' }
+  CompanyRecordAccessed: 'Viewed company records', CompanyActionCompleted: 'Completed company action', CompanyContextSelected: 'Opened company or branch',
+  CompanyTabVisited: 'Visited workspace tab' }
 
 function RegulatorTable({ data, audit, openDocument }: {
   data: RecordPage; audit: boolean; openDocument?: (id: string, date: string) => void
@@ -223,11 +229,12 @@ function RegulatorTable({ data, audit, openDocument }: {
       const endpoint = typeof row.endpoint === 'string' ? row.endpoint
         .replace(/^\/api\/workspace\/[^/]+\/companies\/[^/]+\/?/, '')
         .replace(/\{([^}:]+)(?::[^}]+)?\}/g, '[$1]') || 'Company profile' : null
-      return <tr key={String(row.id)}>
+      const open = typeof row.documentId === 'string' && openDocument ? () => openDocument(row.documentId as string, String(row.documentDate ?? '')) : undefined
+      return <tr key={String(row.id)} className={open ? 'document-drilldown' : undefined} onDoubleClick={open}>
         <td>{manilaTimestamp.format(new Date(String(row.at)))}</td><td>{row.actor}</td>
         <td>{auditLabels[String(row.action)] ?? String(row.action).replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('.', ' · ')}</td>
-        <td>{row.branch ?? 'Company-wide'}</td><td>{row.documentNumber ?? endpoint ?? '—'}</td>
-        <td>{row.method ? row.method + ' ' + row.statusCode : '—'}</td>
+        <td>{row.branch ?? 'Company-wide'}</td><td>{open ? <button type="button" className="text-link" onClick={open}>{row.documentNumber}</button> : row.documentNumber ?? endpoint ?? '—'}</td>
+        <td>{[row.method, row.statusCode].filter(value => value != null).join(' ') || '—'}</td>
       </tr>
     })}</tbody>
   </ScrollTable>
@@ -235,7 +242,8 @@ function RegulatorTable({ data, audit, openDocument }: {
   return <ScrollTable name="Regulator records">
     <thead><tr>{columns.map(column => <th key={column} scope="col">{column === 'vat' ? 'VAT' :
       (column[0].toUpperCase() + column.slice(1)).replace(/([a-z])([A-Z])/g, '$1 $2')}</th>)}</tr></thead>
-    <tbody>{data.items.map((row, index) => <tr key={index}>{columns.map(column => <td key={column}>
+    <tbody>{data.items.map((row, index) => <tr key={index} className={openDocument ? 'document-drilldown' : undefined}
+      onDoubleClick={openDocument && typeof row.id === 'string' ? () => openDocument(row.id as string, String(row.date ?? '')) : undefined}>{columns.map(column => <td key={column}>
       {column === 'number' && openDocument && typeof row.id === 'string' ?
         <button type="button" className="text-link" onClick={() => openDocument(row.id as string, String(row.date ?? ''))}>{row[column]}</button>
         : column === 'content' && typeof row[column] === 'string' ?

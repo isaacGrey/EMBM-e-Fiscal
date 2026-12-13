@@ -105,21 +105,41 @@ export function VendorOnboarding({ invitationsOnly = false, canReview = false, c
 
 function ManualCompanySetup({ request, canManageCredits }: { request: string; canManageCredits: boolean }) {
   const cache = useQueryClient()
+  const [confirming, setConfirming] = useState(false)
+  const [confirmationError, setConfirmationError] = useState('')
+  const [confirmationNotice, setConfirmationNotice] = useState('')
+  const requestPath = '/vendor/onboarding/requests/' + encodeURIComponent(request)
   const setup = useQuery({
     queryKey: ['manual-company-setup', request],
     queryFn: () => api<{ id: string; name: string; email: string; phone: string; profile: SubmittedCompanyProfile | null
-      ownerAssigned: boolean; companies: CreatedCompany[]; rdos: RdoReference[] }>(
-      '/vendor/onboarding/requests/' + encodeURIComponent(request) + '/setup'),
+      ownerAssigned: boolean; emailConfirmedAt: string | null; companies: CreatedCompany[]; rdos: RdoReference[] }>(requestPath + '/setup'),
     retry: false,
+    refetchInterval: query => query.state.data?.emailConfirmedAt ? false : 8000,
   })
+  async function resendConfirmation() {
+    setConfirming(true); setConfirmationError(''); setConfirmationNotice('')
+    try {
+      await api(requestPath + '/resend-confirmation', 'POST')
+      setConfirmationNotice('Confirmation email requested.')
+    } catch (failure) { setConfirmationError(errorMessage(failure)) }
+    finally { setConfirming(false) }
+  }
   if (setup.isPending) return <LoadingState />
   if (setup.isError) return <ErrorState>{errorMessage(setup.error)}</ErrorState>
-  const { id, name, email, phone, profile, companies, rdos, ownerAssigned } = setup.data
+  const { id, name, email, phone, profile, companies, rdos, ownerAssigned, emailConfirmedAt } = setup.data
   const company = companies[0]
   return <>
     <Card className="workspace-card">
       <Link className="text-link" to="/portal/vendor/connection-requests">Back to connection requests</Link>
       <h2>{name}</h2>
+      <div className="access-actions">
+        <Badge tone={emailConfirmedAt ? 'success' : 'warning'}>{emailConfirmedAt ? 'Onboarding email confirmed' : 'Email confirmation pending'}</Badge>
+        {!emailConfirmedAt && !ownerAssigned && <Button type="button" variant="light" disabled={confirming} onClick={() => void resendConfirmation()}>
+          Send a new confirmation code
+        </Button>}
+      </div>
+      {confirmationNotice && <p role="status">{confirmationNotice}</p>}
+      {confirmationError && <ErrorState>{confirmationError}</ErrorState>}
       {company ? <>
         <p role="status">Company file created. {company.registeredName}</p>
         {company.databaseProvisioned && <Badge tone="success">Registration evidence database ready</Badge>}
@@ -131,8 +151,9 @@ function ManualCompanySetup({ request, canManageCredits }: { request: string; ca
         </div>
       </> : <p>Confirm the business details before creating the company file.</p>}
     </Card>
-    {company ? <InviteAdministrator subscriber={id} companies={companies} companyId={company.id} selectCompany={() => {}}
-      showHistory fixedCompany initialRole="company-admin" ownerEmail={ownerAssigned ? undefined : email} />
+    {company ? (ownerAssigned || emailConfirmedAt ? <InviteAdministrator subscriber={id} companies={companies} companyId={company.id} selectCompany={() => {}}
+      showHistory fixedCompany initialRole="company-admin" ownerEmail={ownerAssigned ? undefined : email} /> :
+        <Card className="workspace-card"><p>The approved contact must confirm their email before you can send the company activation invitation.</p></Card>)
       : <CompanyWizard path={'/vendor/onboarding/' + id} rdos={rdos} suggestedCompany={{
         registeredName: name, email, phone, address: profile?.address ?? '', businessClassification: profile?.businessClassification ?? '',
         tradeName: profile?.tradeName ?? '',
@@ -206,14 +227,15 @@ function InviteAdministrator({ subscriber, companies, companyId, selectCompany, 
   async function invite(data: FormData) {
     setBusy(true); setError(''); setSent(false)
     try {
-      await api(path, 'POST', { email: ownerEmail ?? data.get('email'), roleId: ownerEmail ? 'owner' : data.get('role') })
+      await api(path, 'POST', { email: ownerEmail ?? data.get('email'), roleId: ownerEmail ? 'owner' : data.get('role'), reissue: activeOwnerInvite })
       if (showHistory) await history.refetch()
       setSent(true)
     } catch (failure) { setError(errorMessage(failure)) }
     finally { setBusy(false) }
   }
+  const activeOwnerInvite = !!ownerEmail && (history.data?.invitations.some(item => item.roleId === 'owner' && item.status === 'Pending') ?? false)
   return <Card className="workspace-card"><h2>{ownerEmail ? 'Invite the account owner' : 'Invite a client user'}</h2>
-    <p>{ownerEmail ? 'The approved contact will receive an invitation to set up their access.' : 'The invitation is limited to the selected company file.'}</p>
+    <p>{ownerEmail ? 'The confirmed contact receives a private link and company activation code.' : 'The invitation is limited to the selected company file.'}</p>
     {showHistory && !fixedCompany && companyId && <Link className="text-link"
       to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber, company: companyId })}>Open company user list</Link>}
     <form className="workspace-form" onSubmit={event => { event.preventDefault(); void invite(new FormData(event.currentTarget)) }}>
@@ -227,7 +249,7 @@ function InviteAdministrator({ subscriber, companies, companyId, selectCompany, 
       {!ownerEmail && <Field id="invite-company-role" label="Company role"><Select id="invite-company-role" name="role" defaultValue={initialRole}>
         <option value="client-operator">Client Operator</option><option value="company-admin">Company Administrator</option>
       </Select></Field>}
-      <Button type="submit" disabled={busy || !companyId}>Send setup invitation</Button>
+      <Button type="submit" disabled={busy || !companyId}>{activeOwnerInvite ? 'Replace activation invitation' : 'Send setup invitation'}</Button>
     </form>
     {sent && <p role="status">Setup invitation created.</p>}
     {error && <ErrorState>{error}</ErrorState>}

@@ -215,6 +215,9 @@ public sealed class EfiscalDbContext(DbContextOptions<EfiscalDbContext> options)
 
         b.Entity<Invitation>().HasAlternateKey(x => new { x.SubscriberId, x.Id });
         b.Entity<Invitation>().HasIndex(x => x.Digest).IsUnique();
+        b.Entity<Invitation>().Property(x => x.ActivationDigest).HasMaxLength(64);
+        b.Entity<SubscriberMembership>().Property(x => x.JobTitle).HasMaxLength(100);
+        b.Entity<SubscriberMembership>().Property(x => x.OfficePhone).HasMaxLength(30);
         b.Entity<Invitation>().HasIndex(x => new { x.SubscriberId, x.NormalizedEmail });
         b.Entity<Invitation>().HasOne<SubscriberMembership>().WithMany().HasForeignKey(x => new { x.SubscriberId, UserId = x.InvitedById })
             .OnDelete(DeleteBehavior.Cascade);

@@ -5,14 +5,14 @@ namespace Embm.EFiscal.Api.Modules.Identity;
 public interface IIdentityEmail
 {
     bool Available { get; }
-    Task SendAsync(string recipient, string subject, string path, string token, CancellationToken ct);
+    Task SendAsync(string recipient, string subject, string path, string token, CancellationToken ct, string? body = null);
 }
 
 internal sealed class IdentityEmail(IWebHostEnvironment environment, IConfiguration config, ILogger<IdentityEmail> logger) : IIdentityEmail
 {
     public bool Available => environment.IsDevelopment() && !string.IsNullOrWhiteSpace(config["Identity:DevelopmentMailbox"]);
 
-    public async Task SendAsync(string recipient, string subject, string path, string token, CancellationToken ct)
+    public async Task SendAsync(string recipient, string subject, string path, string token, CancellationToken ct, string? body = null)
     {
         if (!Available) throw new InvalidOperationException("No identity email provider is configured.");
         var origin = new Uri(config["Identity:PublicOrigin"] ?? "http://127.0.0.1:5173");
@@ -24,7 +24,7 @@ internal sealed class IdentityEmail(IWebHostEnvironment environment, IConfigurat
         var temporary = file + ".tmp";
         try
         {
-            await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(new { recipient, subject, senderName = "EMBM EFiscal powered by AccountingSuite", url = url.AbsoluteUri }), ct);
+            await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(new { recipient, subject, senderName = "EMBM EFiscal powered by AccountingSuite", url = url.AbsoluteUri, body }), ct);
             File.Move(temporary, file);
         }
         catch (IOException)

@@ -82,6 +82,7 @@
   .vendor-invitation-table th, .vendor-invitation-table td { padding: 7px 4px; }
 }
 @media (max-width: 420px) {
+  .vendor-console-bar { flex-wrap: wrap; }
   .vendor-console-account .badge { display: none; }
   .vendor-console-account .button { padding-inline: 8px; }
 }
