@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
 using Embm.EFiscal.Api.Modules.MasterData;
+using Embm.EFiscal.Api.Modules.Tenants;
 
 namespace Embm.EFiscal.Api.Modules.Documents;
 
@@ -19,12 +21,15 @@ internal record DocumentInput(string? Action, DateOnly Date, Guid BranchId, Guid
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     Guid? HistoricalInvoiceReferenceId = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? EmailBody = null);
+    string? EmailBody = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CwtInput? Cwt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StatutoryIdentity? StatutoryIdentity = null);
 internal record CommitInput(string? Key, string? Confirmation, DocumentInput? Document);
 internal record SeriesInput(Guid? BranchId, DateOnly EffectiveFrom, string? Prefix, int Digits, long InitialNumber, int ExpectedRevision);
 internal record ResendInput(string? Key, string? Recipient);
 
-internal record PreparedDocument(FiscalDocument Document, DocumentNumberSeries? Series, DocumentAllocation[] Allocations, string Confirmation, string[] Recipients);
+internal record PreparedDocument(FiscalDocument Document, DocumentNumberSeries? Series, DocumentAllocation[] Allocations,
+    string Confirmation, string[] Recipients, string? PermitBlock = null);
 internal record TemplateStamp<T>(Guid? Id, int Version, string Name, T Content);
 internal record DocumentTemplates(TemplateStamp<PdfLayout>? Pdf, TemplateStamp<EmailTemplate>? Email);
 internal record DeliveryStamp(string? Recipient, int? SenderRevision, SenderProfile? Sender, string[] AuthorizedRecipients);
@@ -34,7 +39,10 @@ internal record PartySnapshot(string Code, string Name, string? TradeName, strin
 internal record DocumentParties(PartySnapshot Seller, PartySnapshot Customer, string BranchCode, string BranchName, string BranchAddress);
 internal record DocumentHeader(string? Remarks, string? AdjustmentReason, string? AdjustmentKind, DateOnly? RequestedDeliveryDate,
     string? ShippingAddress, string? Salesperson, string? PurchaseOrderReference, string? ExternalReference, string? WarehouseReference,
-    string? SourceNumber, object? PaymentTerm, object? ExchangeRate, object Custom, object? ExternalSource = null, bool ExactPdfUnitPrice = false);
+    string? SourceNumber, object? PaymentTerm, object? ExchangeRate, object Custom, object? ExternalSource = null, bool ExactPdfUnitPrice = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CwtSnapshot? Cwt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StatutoryIdentity? StatutoryIdentity = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InvoicePermitStamp? InvoicePermit = null);
 
 internal static class DocumentRules
 {
@@ -62,6 +70,8 @@ internal static class DocumentRules
 
     public static JsonElement Freeze<T>(T value) => JsonSerializer.SerializeToElement(value, Json);
     public static T Read<T>(JsonElement value) => value.Deserialize<T>(Json) ?? throw new InvalidOperationException("The committed snapshot is incomplete.");
+    public static JsonElement HeaderWithoutSignature(JsonElement header) =>
+        header.TryGetProperty("statutoryIdentity", out _) ? Freeze(Read<DocumentHeader>(header) with { StatutoryIdentity = null }) : header;
 
     public static string Digest<T>(T value)
         => Convert.ToHexString(SHA256.HashData(CanonicalBytes(value)));

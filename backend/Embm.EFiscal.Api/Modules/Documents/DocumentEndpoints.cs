@@ -64,6 +64,8 @@ internal static partial class DocumentEndpoints
         return Results.Ok(new { canWrite, canCommit = canWrite && service.CanCommit(type, scope.Grant),
             canExport = scope.Grant.Grants.Contains(ExportPermission), canResend = scope.Grant.Grants.Contains(ResendPermission),
             development = service.LocalFixture(scope.Grant),
+            cwtChoices = type == "SalesInvoice" && canWrite
+                ? InvoiceFiscalDetails.Choices(await FiscalDefaults.Current(db, ct)).ToArray() : [],
             canBuyCredits = scope.Grant.Subscriber.Billing != ConnectionRequests.Manual && scope.Grant.Grants.Contains("Credits.Purchase") &&
                 Modules.Billing.BillingCatalog.CheckoutEnabled(http.RequestServices.GetRequiredService<IWebHostEnvironment>(),
                     http.RequestServices.GetRequiredService<IConfiguration>()),

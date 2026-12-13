@@ -99,6 +99,7 @@ export function DocumentViewer({ base, type, id, options }: { base: string; type
   ]
   const external = result.header.externalSource as { account?: string; externalCompany?: string; recordId?: string;
     marketplace?: { mappingVersion: number; components: Record<string, number | boolean> } } | null
+  const cwt = result.header.cwt as { atc: string; classification: string; rate: number; taxBase: number; reference: string } | undefined
   const marketplaceLabels: Record<string, string> = { productGross: 'Product gross', sellerFundedDiscount: 'Seller-funded discount',
     platformFundedVoucher: 'Platform-funded voucher', customerShipping: 'Customer-paid shipping', shippingSubsidy: 'Shipping subsidy',
     commission: 'Marketplace commission', serviceFee: 'Service fee', processingFee: 'Processing fee', settlementDeduction: 'Settlement deductions',
@@ -119,6 +120,15 @@ export function DocumentViewer({ base, type, id, options }: { base: string; type
         {result.templates.pdf && <div><dt>PDF template</dt><dd>{result.templates.pdf.name} · v{result.templates.pdf.version}</dd></div>}
         {result.templates.email && <div><dt>Email template</dt><dd>{result.templates.email.name} · v{result.templates.email.version}</dd></div>}
       </dl>
+      {cwt && <details><summary>Buyer-confirmed withholding</summary>
+        <dl className="workspace-definitions">
+          <div><dt>Alphanumeric Tax Code</dt><dd>{cwt.atc}</dd></div>
+          <div><dt>Income-payment classification</dt><dd>{cwt.classification}</dd></div>
+          <div><dt>Rate</dt><dd>{cwt.rate}%</dd></div>
+          <div><dt>Tax base</dt><dd>{doc.currency} {cwt.taxBase}</dd></div>
+          <div><dt>Buyer withholding reference</dt><dd>{cwt.reference}</dd></div>
+        </dl>
+      </details>}
       <div className="doc-actions">
         <Link className="text-link" to={documentsRoot + '/' + type}>Back to register</Link>
         {result.file && <>

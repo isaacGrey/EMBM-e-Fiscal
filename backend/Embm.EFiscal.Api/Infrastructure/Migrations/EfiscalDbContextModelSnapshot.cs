@@ -4984,6 +4984,63 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.ToTable("InvitationCompanies");
                 });
 
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.Tenants.InvoicePermitVersion", b =>
+                {
+                    b.Property<Guid>("SubscriberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AccreditationNumber")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AuthorityToPrint")
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly?>("AuthorityToPrintIssuedOn")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Digits")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("FirstSerial")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateOnly>("IssuedOn")
+                        .HasColumnType("date");
+
+                    b.Property<long>("LastSerial")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("PermitNumber")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Prefix")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("SavedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("ValidThrough")
+                        .HasColumnType("date");
+
+                    b.HasKey("SubscriberId", "CompanyId", "Revision");
+
+                    b.ToTable("InvoicePermitVersions", (string)null);
+                });
+
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.Tenants.OfficialEmailSettings", b =>
                 {
                     b.Property<bool>("DevelopmentFixture")
@@ -7856,6 +7913,16 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .HasForeignKey("SubscriberId", "InvitationId")
                         .HasPrincipalKey("SubscriberId", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.Tenants.InvoicePermitVersion", b =>
+                {
+                    b.HasOne("Embm.EFiscal.Api.Modules.Tenants.Company", null)
+                        .WithMany()
+                        .HasForeignKey("SubscriberId", "CompanyId")
+                        .HasPrincipalKey("SubscriberId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

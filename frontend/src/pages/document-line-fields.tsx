@@ -95,7 +95,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           </output>}
         </div>
         <div className="doc-line-breakdown">
-          <Reference searchable base={master} kind="tax-groups" id={id + '-tax'} label={'Tax and WHT group for line ' + (index + 1)}
+          <Reference searchable base={master} kind="tax-groups" id={id + '-tax'} label={'Tax group for line ' + (index + 1)}
             value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Default tax" />
           {calculated && <output aria-label={'Applied tax for line ' + (index + 1)}>
             VAT {calculated.vat}

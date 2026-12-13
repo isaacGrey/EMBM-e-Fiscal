@@ -168,7 +168,8 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             Block(layout.Footer, margin, Width);
         }
 
-        private bool ExemptInvoice => document.ExemptSales > 0m && document.VatableSales == 0m && document.ZeroRatedSales == 0m;
+        private bool ExemptInvoice => parties.Seller.VatStatus == "VAT" && document.ExemptSales > 0m &&
+            document.VatableSales == 0m && document.ZeroRatedSales == 0m;
         private bool ZeroRatedInvoice => document.ZeroRatedSales > 0m && document.VatableSales == 0m && document.ExemptSales == 0m;
 
         private void DrawAnnexInvoice()
@@ -225,13 +226,39 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             DrawAnnexItems(x, width);
             y += 10;
             DrawAnnexTotals(x, width);
-            Ensure(Leading * 4 + 12);
+            Ensure(Leading * 5 + 24);
             y += 8;
-            AnnexRow(x + width * .47, width * .53, [.70, .30], ["SC/PWD/NAAC/MOV/\nSolo Parent ID No.", ""]);
-            AnnexRow(x + width * .47, width * .53, [.70, .30], ["SC/PWD/NAAC/MOV/\nSolo Parent signature", ""]);
+            var identity = header.StatutoryIdentity;
+            var identityLabel = identity?.Category switch { "SeniorCitizen" => "Senior Citizen", "PWD" => "PWD", _ => "SC/PWD/NAAC/MOV/\nSolo Parent" };
+            var identityLeft = x + width * .47;
+            var identityWidth = width * .53;
+            AnnexRow(identityLeft, identityWidth, [.49, .51], [identityLabel + " ID No.", identity?.IdNumber ?? ""]);
+            Ensure(42);
+            var signatureTop = y;
+            AnnexRow(identityLeft, identityWidth, [.49, .51], [identityLabel + " signature", ""], minHeight: 42);
+            if (identity?.Signature is { } signature)
+            {
+                var signatureLeft = identityLeft + identityWidth * .49 + 4;
+                var scale = Math.Min((identityWidth * .51 - 8) / 1000, (y - signatureTop - 8) / 300);
+                foreach (var stroke in signature)
+                    for (var i = 1; i < stroke.Length; i++)
+                        Graphics.DrawLine(formLine, signatureLeft + stroke[i - 1].X * scale, signatureTop + 4 + stroke[i - 1].Y * scale,
+                            signatureLeft + stroke[i].X * scale, signatureTop + 4 + stroke[i].Y * scale);
+            }
             y += 10;
-            Ensure(Leading * 3 + 8);
-            AnnexRow(margin, Width, [.51, .49], ["Permit to Use No.\nDate issued", "Authority to Print No. / OCN\nDate issued\nApproved serial range"]);
+            var permit = header.InvoicePermit;
+            if (permit is null)
+                AnnexRow(margin, Width, [.51, .49], ["Permit to Issue (PTI) No.\nDate issued", "Authority to Print No. / OCN\nDate issued\nApproved serial range"]);
+            else
+            {
+                var first = permit.Prefix + permit.FirstSerial.ToString("D" + permit.Digits, CultureInfo.InvariantCulture);
+                var last = permit.Prefix + permit.LastSerial.ToString("D" + permit.Digits, CultureInfo.InvariantCulture);
+                var authority = permit.AuthorityToPrint is null ? "" : $"ATP / OCN {permit.AuthorityToPrint}\nATP issued {permit.AuthorityToPrintIssuedOn:yyyy-MM-dd}\n";
+                var accreditation = permit.AccreditationNumber is null ? "" : $"\nAccreditation {permit.AccreditationNumber}";
+                AnnexRow(margin, Width, [.51, .49],
+                    [$"PTI No. {permit.PermitNumber}\nIssued {permit.IssuedOn:yyyy-MM-dd}\nValidity {permit.ValidFrom:yyyy-MM-dd} to {permit.ValidThrough:yyyy-MM-dd}",
+                    authority + $"Approved inclusive serials\n{first} to {last}" + accreditation]);
+            }
             if (!string.IsNullOrWhiteSpace(layout.Footer))
             {
                 y += Leading;

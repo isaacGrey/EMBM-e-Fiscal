@@ -1,0 +1,113 @@
+using Embm.EFiscal.Api.Infrastructure;
+using Embm.EFiscal.Api.Modules.Documents;
+using Microsoft.EntityFrameworkCore;
+
+namespace Embm.EFiscal.Api.Modules.Tenants;
+
+internal sealed class InvoicePermitVersion
+{
+    public Guid SubscriberId { get; set; }
+    public Guid CompanyId { get; set; }
+    public int Revision { get; set; }
+    public required string PermitNumber { get; set; }
+    public DateOnly IssuedOn { get; set; }
+    public DateOnly ValidFrom { get; set; }
+    public DateOnly ValidThrough { get; set; }
+    public required string Prefix { get; set; }
+    public int Digits { get; set; }
+    public long FirstSerial { get; set; }
+    public long LastSerial { get; set; }
+    public string? AuthorityToPrint { get; set; }
+    public DateOnly? AuthorityToPrintIssuedOn { get; set; }
+    public string? AccreditationNumber { get; set; }
+    public Guid ActorId { get; set; }
+    public DateTimeOffset SavedAt { get; set; }
+
+    public InvoicePermitStamp Snapshot() => new(Revision, PermitNumber, IssuedOn, ValidFrom, ValidThrough,
+        Prefix, Digits, FirstSerial, LastSerial, AuthorityToPrint, AuthorityToPrintIssuedOn, AccreditationNumber);
+}
+
+internal record InvoicePermitStamp(int Revision, string PermitNumber, DateOnly IssuedOn, DateOnly ValidFrom, DateOnly ValidThrough,
+    string Prefix, int Digits, long FirstSerial, long LastSerial, string? AuthorityToPrint,
+    DateOnly? AuthorityToPrintIssuedOn, string? AccreditationNumber)
+{
+    public string? BlockReason(DocumentNumberSeries? series, long sequence, DateOnly invoiceDate, DateOnly issuanceDate)
+    {
+        if (invoiceDate < ValidFrom || invoiceDate > ValidThrough || issuanceDate < ValidFrom || issuanceDate > ValidThrough)
+            return "The configured PTI must cover both the invoice date and issuance date.";
+        if (series is null || series.Prefix != Prefix || series.Digits != Digits || sequence < FirstSerial || sequence > LastSerial)
+            return "The next Sales Invoice number is outside the configured PTI series or approved serial range.";
+        return null;
+    }
+}
+
+internal record InvoicePermitInput(int ExpectedRevision, string? PermitNumber, DateOnly IssuedOn, DateOnly ValidFrom,
+    DateOnly ValidThrough, string? Prefix, int Digits, long FirstSerial, long LastSerial, string? AuthorityToPrint,
+    DateOnly? AuthorityToPrintIssuedOn, string? AccreditationNumber);
+
+internal static class InvoicePermits
+{
+    public static Task<InvoicePermitVersion?> Current(EfiscalDbContext db, Guid subscriberId, Guid companyId, CancellationToken ct) =>
+        db.Set<InvoicePermitVersion>().AsNoTracking()
+            .Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId)
+            .OrderByDescending(x => x.Revision).FirstOrDefaultAsync(ct);
+
+    public static void Map(RouteGroupBuilder onboarding)
+    {
+        onboarding.MapGet("/{subscriberId:guid}/companies/{companyId:guid}/invoice-permit", View);
+        onboarding.MapPut("/{subscriberId:guid}/companies/{companyId:guid}/invoice-permit", Save);
+    }
+
+    private static Task<Company?> Company(EfiscalDbContext db, Guid subscriberId, Guid companyId,
+        IWebHostEnvironment environment, CancellationToken ct) =>
+        (from company in db.Companies.AsNoTracking()
+         join subscriber in db.Subscribers on company.SubscriberId equals subscriber.Id
+         where subscriber.Id == subscriberId && company.Id == companyId && subscriber.DevelopmentFixture == environment.IsDevelopment()
+         select company).SingleOrDefaultAsync(ct);
+
+    private static async Task<IResult> View(Guid subscriberId, Guid companyId, EfiscalDbContext db,
+        IWebHostEnvironment environment, CancellationToken ct)
+    {
+        var company = await Company(db, subscriberId, companyId, environment, ct);
+        if (company is null) return TenantAccess.Missing();
+        return Results.Ok(new { company.RegisteredName, permit = (await Current(db, subscriberId, companyId, ct))?.Snapshot() });
+    }
+
+    private static async Task<IResult> Save(Guid subscriberId, Guid companyId, InvoicePermitInput input, HttpContext http,
+        EfiscalDbContext db, IWebHostEnvironment environment, CancellationToken ct)
+    {
+        if (await Company(db, subscriberId, companyId, environment, ct) is null) return TenantAccess.Missing();
+        await using var tx = await db.LockSubscriberAsync(subscriberId, ct);
+        var current = await Current(db, subscriberId, companyId, ct);
+        if (input.ExpectedRevision != (current?.Revision ?? 0))
+            return ApiSupport.Problem(409, "The permit settings changed. Reload before saving.");
+        var prefix = input.Prefix?.Trim().ToUpperInvariant();
+        if (!ValidReference(input.PermitNumber) ||
+            (input.AuthorityToPrint is not null && !ValidReference(input.AuthorityToPrint)) ||
+            (input.AccreditationNumber is not null && !ValidReference(input.AccreditationNumber)))
+            return ApiSupport.Invalid("permitNumber", "Enter the PTI number and valid authorization references.");
+        if (input.IssuedOn.Year < 2000 || input.ValidThrough.Year > 2199 || input.IssuedOn > input.ValidFrom ||
+            input.ValidFrom > input.ValidThrough || (input.AuthorityToPrint is null) != (input.AuthorityToPrintIssuedOn is null) ||
+            (input.AuthorityToPrintIssuedOn is DateOnly atp && atp.Year is < 2000 or > 2199))
+            return ApiSupport.Invalid("validThrough", "Enter the issue date and inclusive validity dates. Supply both ATP number and date when applicable.");
+        if (prefix is not { Length: >= 1 and <= 24 } || !prefix.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '/') ||
+            input.Digits is < 6 or > 12 || input.FirstSerial < 1 || input.LastSerial < input.FirstSerial ||
+            input.LastSerial > DocumentSettings.Maximum(input.Digits))
+            return ApiSupport.Invalid("serialRange", "Enter an approved prefix, a width of 6 to 12 digits and an inclusive serial range that fits the width.");
+        var row = new InvoicePermitVersion
+        {
+            SubscriberId = subscriberId, CompanyId = companyId, Revision = input.ExpectedRevision + 1,
+            PermitNumber = input.PermitNumber!.Trim(), IssuedOn = input.IssuedOn, ValidFrom = input.ValidFrom, ValidThrough = input.ValidThrough,
+            Prefix = prefix, Digits = input.Digits, FirstSerial = input.FirstSerial, LastSerial = input.LastSerial,
+            AuthorityToPrint = input.AuthorityToPrint?.Trim(), AuthorityToPrintIssuedOn = input.AuthorityToPrintIssuedOn,
+            AccreditationNumber = input.AccreditationNumber?.Trim(), ActorId = http.UserId(), SavedAt = DateTimeOffset.UtcNow
+        };
+        db.Add(row);
+        db.Audit("Documents.InvoicePermitPublished", row.ActorId, subscriberId, companyId);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(row.Snapshot());
+    }
+
+    private static bool ValidReference(string? value) => ApiSupport.Text(value, 80) && value!.All(c => !char.IsControl(c));
+}

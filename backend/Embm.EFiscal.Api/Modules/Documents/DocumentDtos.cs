@@ -40,7 +40,7 @@ internal static class DocumentDtos
             confirmation = DocumentCommitService.Confirmation(prepared, billing),
             doc.Type, doc.Date, doc.DueDate, doc.Currency, doc.Precision, exchangeRate = Money(doc.ExchangeRate),
             doc.CustomerId, doc.CustomerCode, doc.CustomerName, doc.SourceDocumentId, doc.ExternalOrderNumber,
-            documentNumber = (string?)null, seriesConfigured = prepared.Series is not null, totals = Totals(doc),
+            documentNumber = (string?)null, seriesConfigured = prepared.Series is not null, prepared.PermitBlock, totals = Totals(doc),
             parties = doc.Snapshot.Parties, lines = doc.Lines.Select(Line), recipients = prepared.Recipients, delivery.Recipient,
             senderConfigured = doc.DevelopmentFixture && delivery.Sender is { Provider: "platform" } sender
                 && DocumentCommitService.TestAddress(sender.SenderEmail),

@@ -187,6 +187,13 @@ public sealed class EfiscalDbContext(DbContextOptions<EfiscalDbContext> options)
             .HasPrincipalKey<Company>(x => new { x.SubscriberId, x.Id });
         b.Entity<TaxpayerProfile>().Property(x => x.VerificationStatus).HasConversion<string>();
         b.Entity<TaxpayerProfile>().Property(x => x.IssuanceStatus).HasConversion<string>();
+        b.Entity<InvoicePermitVersion>(e =>
+        {
+            e.ToTable("InvoicePermitVersions");
+            e.HasKey(x => new { x.SubscriberId, x.CompanyId, x.Revision });
+            e.HasOne<Company>().WithMany().HasForeignKey(x => new { x.SubscriberId, x.CompanyId })
+                .HasPrincipalKey(x => new { x.SubscriberId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
         b.Entity<Branch>().HasAlternateKey(x => new { x.SubscriberId, x.CompanyId, x.Id });
         b.Entity<Branch>().HasOne<Company>().WithMany().HasForeignKey(x => new { x.SubscriberId, x.CompanyId })
             .HasPrincipalKey(x => new { x.SubscriberId, x.Id });

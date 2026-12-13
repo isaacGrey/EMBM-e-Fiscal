@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, readFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -530,6 +530,132 @@ test.describe('PostgreSQL identity and onboarding', () => {
   })
 
 
+  for (const status of ['VAT', 'NonVAT'] as const) test('previews an invoice with CWT, signature and PTI for ' + status, async ({ page, browser }, info) => {
+    test.setTimeout(120_000)
+    const name = 'Synthetic ' + status + ' Permit ' + suffix()
+    await register(page, 'permit-' + suffix() + '@example.test', randomUUID(), 'b2b')
+    await page.getByRole('button', { name: 'Continue to checkout' }).click()
+    await page.getByRole('button', { name: 'Simulate successful payment' }).click()
+    await page.getByRole('link', { name: 'Open client workspace' }).click()
+    await createCompany(page, 'FISCAL', name)
+    const { active } = await (await page.request.get('/api/workspace')).json()
+    const base = '/api/workspace/' + active.subscriberId + '/companies/' + active.companyId
+    const token = (await (await page.request.get('/api/auth/csrf')).json()).token
+    const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Manila' }).format(new Date())
+    async function mutate(path: string, data: object, method = 'POST') {
+      const response = await page.request.fetch(base + path, { data, method, headers: { 'X-EFiscal-CSRF': token } })
+      expect(response.ok(), await response.text()).toBeTruthy()
+      return response.status() === 204 ? null : response.json()
+    }
+    if (status === 'NonVAT') await mutate('/taxpayer', { tin: '000000000', vatStatus: status, rdoCode: '001', effectiveFrom: date }, 'PUT')
+    const unit = (await mutate('/master-data/units', { code: 'EA', name: 'Each', active: true, data: { symbol: 'ea' } })).id
+    const tax = (await mutate('/master-data/tax-groups', { code: 'SALE', name: status, active: true, data: {
+      classification: status === 'VAT' ? 'VATable' : status, treatment: 'Exclusive', rounding: 'HalfAway', effectiveFrom: date, companyAuthorized: true,
+      authority: status === 'VAT' ? 'PH-NIRC-STANDARD-VAT' : 'PH-NONVAT-SELLER',
+      components: status === 'VAT' ? [{ kind: 'VAT', basis: 'NetSales', rate: '12' }] : [],
+    } })).id
+    const item = (await mutate('/master-data/items', { code: 'MED', name: 'Synthetic medicine', active: true,
+      data: { itemType: 'Goods', price: '100', unit, taxGroup: tax } })).id
+    const customer = (await mutate('/master-data/customers', { code: 'ELIGIBLE', name: 'Synthetic eligible buyer', active: true,
+      data: { classification: 'Individual', email: 'eligible@example.test' } })).id
+    const category = status === 'VAT' ? 'SeniorCitizen' : 'PWD'
+    const discount = (await mutate('/master-data/discount-groups', { code: 'STAT', name: category, active: true, data: {
+      category, method: 'Percentage', amount: '20', scope: 'Line', priority: '10', combination: 'Exclusive', taxTreatment: 'VATExempt',
+      authority: status === 'VAT' ? 'PH-SC-MEDICINE' : 'PH-PWD-MEDICINE', companyAuthorized: true, item, effectiveFrom: date,
+    } })).id
+    await mutate('/documents/numbering/SalesInvoice', { effectiveFrom: date, prefix: 'SI-', digits: 6, initialNumber: 1, expectedRevision: 0 })
+
+    const vendorContext = await browser.newContext({ baseURL: new URL(page.url()).origin, viewport: page.viewportSize()! })
+    try {
+      const vendor = await vendorContext.newPage()
+      await vendor.goto('/vendor/sign-in')
+      await vendor.getByLabel('Administrator email').fill(process.env.EFISCAL_PHASE7_VENDOR_EMAIL!)
+      await vendor.getByLabel('Password', { exact: true }).fill(process.env.EFISCAL_PHASE7_VENDOR_PASSWORD!)
+      await vendor.getByRole('button', { name: 'Sign In', exact: true }).click()
+      await vendor.getByRole('link', { name: 'Companies', exact: true }).click()
+      await vendor.getByLabel('Search Companies').fill(name)
+      await vendor.getByRole('button', { name: 'Search', exact: true }).click()
+      await vendor.getByRole('row').filter({ hasText: name }).getByRole('link', { name: 'Invoice permit' }).click()
+      await vendor.getByLabel('Permit to Issue (PTI) number').fill('QA-PTI-0001')
+      await vendor.getByLabel('PTI issue date').fill(date)
+      await vendor.getByLabel('Valid from', { exact: true }).fill(date)
+      await vendor.getByLabel('Valid through').fill('2099-12-31')
+      await vendor.getByLabel('Last approved serial').fill('20')
+      await vendor.getByRole('button', { name: 'Publish invoice permit' }).click()
+      await expect(vendor.getByRole('status')).toContainText('Invoice permit settings published.')
+    } finally { await vendorContext.close() }
+
+    await page.goto('/portal/client/documents/SalesInvoice/new')
+    await page.getByLabel('Customer', { exact: true }).selectOption(customer)
+    await page.getByLabel('Item for line 1', { exact: true }).selectOption(item)
+    await page.getByLabel('Quantity for line 1', { exact: true }).fill('2')
+    await page.getByLabel('Discount for line 1', { exact: true }).selectOption(discount)
+    await page.getByText('Line options', { exact: true }).click()
+    await page.getByText('Statutory eligibility', { exact: true }).click()
+    await page.getByLabel('Eligibility scenario').selectOption(category)
+    await page.getByLabel('Eligible quantity').fill('1')
+    for (const flag of ['Checked customer eligibility and identity', 'Confirmed personal and exclusive use', 'Confirmed the item is covered', 'Checked supporting evidence'])
+      await page.getByRole('checkbox', { name: flag }).check()
+    await page.getByText('Statutory discount ID and signature', { exact: true }).click()
+    await page.getByLabel('Statutory discount category').selectOption(category)
+    await page.getByLabel('Statutory or government-issued ID number').fill('QA-BUYER-ID')
+    const signature = page.getByLabel('Buyer signature')
+    await signature.evaluate(canvas => canvas.scrollIntoView({ block: 'center' }))
+    await expect.poll(() => signature.evaluate(canvas => {
+      const rect = canvas.getBoundingClientRect()
+      return document.elementFromPoint(rect.left + rect.width * .2, rect.top + rect.height * .4) === canvas
+    })).toBe(true)
+    const box = (await signature.boundingBox())!
+    const points = [[.2, .4], [.42, .7], [.78, .3]].map(([x, y]) => ({ x: box.x + box.width * x, y: box.y + box.height * y }))
+    if (info.project.name === 'mobile') {
+      const input = await page.context().newCDPSession(page)
+      await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [points[0]] })
+      for (const point of points.slice(1))
+        await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] })
+      await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await input.detach()
+    } else {
+      await page.mouse.move(points[0].x, points[0].y)
+      await page.mouse.down()
+      for (const point of points.slice(1)) await page.mouse.move(point.x, point.y, { steps: 4 })
+      await page.mouse.up()
+    }
+    await expect(page.getByText('Signature captured')).toBeVisible()
+    await page.getByText('Creditable withholding tax (CWT)', { exact: true }).click()
+    await page.getByLabel('Creditable withholding tax', { exact: true }).selectOption('buyer-confirmed')
+    await page.getByLabel('Alphanumeric Tax Code (ATC)').fill('QA123')
+    await page.getByLabel('Income-payment classification').fill('Synthetic buyer-confirmed payment')
+    await page.getByLabel('CWT rate (%)').fill('2')
+    await page.getByLabel('CWT tax base (PHP)').fill('180')
+    await page.getByLabel('Buyer withholding reference').fill('QA-CWT')
+    await page.getByRole('checkbox', { name: /The buyer confirmed/ }).check()
+    await page.getByRole('button', { name: 'Calculate totals' }).click()
+    await expect(page.getByLabel('Financial totals')).toContainText(status === 'VAT' ? '188.4' : '176.4')
+    const file = page.waitForResponse(response => response.url().endsWith('/pdf-preview') && response.ok())
+    await page.getByRole('button', { name: 'Preview PDF' }).click()
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+    const bytes = await (await file).body()
+    const preview = getDocument({ data: new Uint8Array(bytes), verbosity: 0 })
+    try {
+      const pdf = await preview.promise
+      const pages = await Promise.all(Array.from({ length: pdf.numPages }, (_, i) =>
+        pdf.getPage(i + 1).then(sheet => sheet.getTextContent())))
+      const content = pages.flatMap(sheet => sheet.items.map(entry => 'str' in entry ? entry.str : '')).join(' ').replace(/\s+/g, ' ')
+      for (const label of ['Less: Withholding Tax', 'QA-BUYER-ID', 'QA-PTI-0001', 'SI-000001 to SI-000020'])
+        expect(content).toContain(label)
+      if (status === 'VAT') expect(content).toContain('VATable Sales')
+      else {
+        expect(content).toContain('THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX')
+        expect(content).toContain('Non-VAT Sales')
+        expect(content).not.toContain('Total VAT-Exempt Sales')
+      }
+    } finally { await preview.destroy() }
+    await expect(page.getByRole('img', { name: 'Document PDF preview page 1' })).toBeVisible()
+    await capture(page, info.project.name + '-' + status.toLowerCase() + '-permit-invoice')
+    if (process.env.EFISCAL_SCREENSHOTS)
+      await writeFile(join(process.env.EFISCAL_SCREENSHOTS, info.project.name + '-' + status.toLowerCase() + '-permit-invoice.pdf'), bytes)
+  })
+
   test('invited company administrator commits a Sales Order, issues an invoice and credits a return', async ({ page: owner, browser }, info) => {
     test.setTimeout(150_000)
     const email = 'documents-' + suffix() + '@example.test'
@@ -676,7 +802,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByRole('button', { name: 'Add SERVICE from source' }).click()
     await page.getByLabel('Quantity for line 1', { exact: true }).fill('2')
     await expect(page.getByLabel('Discount for line 1', { exact: true })).toHaveValue(discount)
-    await expect(page.getByLabel('Tax and WHT group for line 1', { exact: true })).toHaveValue(taxGroup)
+    await expect(page.getByLabel('Tax group for line 1', { exact: true })).toHaveValue(taxGroup)
     await expect(page.getByLabel('Unit price override for line 1', { exact: true })).toHaveValue('100')
     await page.getByRole('button', { name: 'Calculate totals' }).click()
     await expect(page.getByLabel('Financial totals')).toContainText('212.8')

@@ -61,6 +61,7 @@ public static partial class TenantEndpoints
         onboarding.MapPost("/lookup", FindOnboardingSubscribers);
         onboarding.MapGet("/requests/{id:guid}/setup", ConnectionRequests.Setup);
         ConnectionRequests.MapVendor(onboarding);
+        InvoicePermits.Map(onboarding);
         onboarding.MapPost("/{subscriberId:guid}/companies", CreateCompany);
         onboarding.MapGet("/{subscriberId:guid}/companies/{companyId:guid}/invitations", TeamEndpoints.CompanyAdministratorInvitations);
         onboarding.MapPost("/{subscriberId:guid}/companies/{companyId:guid}/invitations", TeamEndpoints.InviteCompanyAdministrator)

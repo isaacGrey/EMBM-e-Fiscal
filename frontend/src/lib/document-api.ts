@@ -4,9 +4,11 @@ export const documentLabels: Record<DocumentType, string> = { SalesInvoice: 'Sal
 export const documentsRoot = '/portal/client/documents'
 export type Choice = { id: string; code: string; name: string }
 export type TemplateChoice = { id: string | null; name: string; version: number }
+export type CwtChoice = { id: string; label: string; rate: number | null }
 export type DocumentOptions = {
   canWrite: boolean; canCommit: boolean; canExport: boolean; canResend: boolean; canBuyCredits: boolean; development: boolean
   availableCredits: number | null; billingChargePhp: number | null; branches: Choice[]
+  cwtChoices: CwtChoice[]
   templates: { id: string; name: string; kind: 'pdf' | 'email'; isDefault: boolean; currentVersion: number }[]
 }
 export type DocumentReceipt = {
@@ -28,6 +30,7 @@ export type DocumentLine = {
 export type DocumentPreview = {
   confirmation: string; type: DocumentType; date: string; dueDate: string; currency: string; exchangeRate: string; precision: number
   customerId: string; customerName: string; customerCode: string; documentNumber: null; seriesConfigured: boolean; senderConfigured: boolean
+  permitBlock: string | null
   senderProvider: string | null; recipientReady: boolean
   totals: Record<string, string>; parties: { customer: DocumentParty; seller: DocumentParty }; lines: DocumentLine[]
   recipients: string[]; recipient: string | null; pdfTemplate?: TemplateChoice; emailTemplate?: TemplateChoice

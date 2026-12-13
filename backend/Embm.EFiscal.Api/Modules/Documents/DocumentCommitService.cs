@@ -73,6 +73,10 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
             Need(delivery.Recipient is not null && TestAddress(delivery.Recipient), "recipient", "Use an authorized .test customer address for the development fixture.");
         }
         var series = prepared.Series ?? throw new CommitmentConflict("Publish an effective numbering series for this company or branch.");
+        if (prepared.PermitBlock is not null) throw new CommitmentConflict(prepared.PermitBlock);
+        var sequence = await settings.NextSequence(series, ct);
+        if (sequence > DocumentSettings.Maximum(series.Digits))
+            throw new CommitmentConflict("This numbering series is exhausted.");
         CreditReservation? reservation = null;
         if (term is not null)
         {
@@ -82,11 +86,6 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
         else
             reservation = await credits.Reserve(subscriber, companyId, actor, doc.Id, type, Action(type),
                 "document-" + Digest(new { companyId, actor, key }), now, ct);
-        var issuedNext = await settings.Series(subscriber, companyId).Where(x => x.Type == type && x.Prefix == series.Prefix
-            && x.NextNumber > x.InitialNumber).MaxAsync(x => (long?)x.NextNumber, ct);
-        var sequence = Math.Max(series.NextNumber, issuedNext ?? 0);
-        if (sequence > DocumentSettings.Maximum(series.Digits))
-            throw new CommitmentConflict("This numbering series is exhausted.");
         doc.Number = series.Prefix + sequence.ToString("D" + series.Digits, CultureInfo.InvariantCulture);
         doc.SeriesId = series.Id;
         doc.CommittedAt = now;
@@ -109,6 +108,7 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
         }
         if (reservation is not null)
             await credits.Complete(reservation, true, now, ct);
+        if (input.Cwt is not null) db.Audit("Documents.CreditableWithholdingRecorded", actor, subscriber, doc.Id);
         db.Audit("Documents." + type + ".Committed", actor, subscriber, doc.Id);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

@@ -112,7 +112,7 @@ internal static partial class DocumentEndpoints
             .OrderByDescending(x => x.At).Select(x => new { x.ActorId, x.Action, x.At }).Take(100).ToArrayAsync(ct);
         var template = Read<DocumentTemplates>(doc.Snapshot.Templates);
         return Results.Ok(new { document = DocumentDtos.Receipt(doc), totals = DocumentDtos.Totals(doc), doc.DueDate, doc.Precision,
-            exchangeRate = Money(doc.ExchangeRate), doc.Snapshot.Parties, doc.Snapshot.Header, doc.Snapshot.Numbering,
+            exchangeRate = Money(doc.ExchangeRate), doc.Snapshot.Parties, header = HeaderWithoutSignature(doc.Snapshot.Header), doc.Snapshot.Numbering,
             templates = new { pdf = template.Pdf is null ? null : new { template.Pdf.Id, template.Pdf.Name, template.Pdf.Version },
                 email = template.Email is null ? null : new { template.Email.Id, template.Email.Name, template.Email.Version } },
             lines = doc.Lines.OrderBy(x => x.Position).Select(DocumentDtos.Line), doc.Processing.Rendering, doc.Processing.ElectronicDelivery,

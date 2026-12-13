@@ -14,6 +14,7 @@ import { SearchDropdown } from '@/components/search-dropdown'
 import { TemplateVariableEditor } from '@/components/template-variable-editor'
 import { blankLine, DiscountSelections, DocumentCustomFields, DocumentLineFields, type LineDraft } from './document-line-fields'
 import { CalculationDetails, DocumentTotals, LineTable } from './document-viewer'
+import { emptyCwt, emptyStatutoryIdentity, InvoiceFiscalFields } from './invoice-fiscal-fields'
 
 const optional = (value: string) => value.trim() || null
 const DocumentPdfPreview = lazy(() => import('./document-pdf-preview'))
@@ -37,6 +38,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const [sourcing, setSourcing] = useState(incoming ? 'external' : credit || source ? 'internal' : 'direct')
   const [sourceId, setSourceId] = useState(source)
   const [sourceSearch, setSourceSearch] = useState('')
+  const [cwt, setCwt] = useState(emptyCwt)
+  const [statutoryIdentity, setStatutoryIdentity] = useState(emptyStatutoryIdentity)
   const [date, setDate] = useState(manilaDate)
   const [branchId, setBranchId] = useState(branch ?? options.branches[0]?.id ?? '')
   const numberingPath = documentsRoot + '/numbering?' + new URLSearchParams({ type, branch: branchId, date })
@@ -122,6 +125,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   }
   function changeSource(value: string) {
     modify(); setSourcing(value); setSourceId(''); setCustomerId(selectedCustomer); setSourceSearch(''); setAuthorizedRecipients([]); setRecipient('')
+    setCwt(emptyCwt); setStatutoryIdentity(emptyStatutoryIdentity)
     if (value === 'external' || sourcing === 'external') { setEmailBody(null); setPersonalizing(false) }
     setLines(value === 'direct' ? [blankLine(nextLine.current++)] : [])
   }
@@ -129,6 +133,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     if (value === selectedCustomer) return
     modify(); setCustomerId(value); setSourceId(''); setSourceSearch(''); setRecipient(''); setAuthorizedRecipients([])
     setEmailBody(null); setPersonalizing(false)
+    setCwt(emptyCwt); setStatutoryIdentity(emptyStatutoryIdentity)
     if (sourcing === 'internal') {
       setLines(credit ? [] : [blankLine(nextLine.current++)])
       if (!credit) setSourcing('direct')
@@ -164,6 +169,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       documentDiscountIds: !credit ? discounts : null, recipient: order ? null : optional(recipient),
       emailTemplateId: order ? null : optional(emailTemplate),
       emailBody: order ? null : emailBody,
+      cwt: type === 'SalesInvoice' && cwt.choice ? cwt : null,
+      statutoryIdentity: type === 'SalesInvoice' && statutoryIdentity.category ? statutoryIdentity : null,
       remarks: optional(header.remarks), adjustmentReason: credit ? optional(header.adjustmentReason) : null,
       adjustmentKind: credit ? header.adjustmentKind : null, requestedDeliveryDate: order ? optional(header.requestedDeliveryDate) : null,
       shippingAddress: order ? optional(header.shippingAddress) : null, salesperson: optional(header.salesperson),
@@ -222,7 +229,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     (sourcing === 'direct' ? !!customerId : !!linked.data || !!external.data)
   const billingCharge = review ? review.billingChargePhp : options.billingChargePhp
   const missingCredits = !!review && (review.availableCredits ?? 0) < review.credits
-  const ready = !!review && options.canCommit && review.seriesConfigured && (order || review.senderConfigured && review.recipientReady && !missingCredits)
+  const ready = !!review && options.canCommit && review.seriesConfigured && !review.permitBlock && (order || review.senderConfigured && review.recipientReady && !missingCredits)
   const label = procedureName(type)
   const DocumentIcon = order ? ClipboardList : credit ? FileMinus2 : ReceiptText
   const SaveIcon = order ? Check : Send
@@ -325,7 +332,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               </div>
               <div className={credit ? 'doc-line-grid doc-credit-line doc-column-headings' : 'doc-line-grid doc-column-headings'} aria-hidden="true">
                 <span>#</span><span>Item or service</span><span>{amountOnly ? 'Credit amount' : 'Qty'}</span>
-                {!credit && <><span>Unit price</span><span>Discount</span><span>Tax / WHT</span></>}
+                {!credit && <><span>Unit price</span><span>Discount</span><span>Tax</span></>}
                 <span>Amount{review ? ' (' + review.currency + ')' : ''}</span><span />
               </div>
               {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} calculated={review?.lines.find(result => result.position === index + 1)} type={type} master={master} menu={menu.data}
@@ -340,6 +347,9 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
           </div>
           <section className="doc-stack doc-entry-settings" aria-labelledby="doc-settings-title">
             <h2 id="doc-settings-title">Additional details</h2>
+            {type === 'SalesInvoice' && <InvoiceFiscalFields choices={options.cwtChoices} cwt={cwt}
+              changeCwt={value => { modify(); setCwt(value) }} identity={statutoryIdentity}
+              changeIdentity={value => { modify(); setStatutoryIdentity(value) }} />}
             <nav aria-label="Fiscal setup" className="doc-fiscal-links">
               {[
                 ['tax-groups', 'Tax groups'], ['discount-groups', 'Discount groups'], ['withholding-reference', 'Withholding tax'],
@@ -407,6 +417,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             {review && <div className="doc-stack">
               <h3>Calculated document totals</h3><p>{review.customerName} · {review.currency} · Due {review.dueDate} · Rate {review.exchangeRate}</p>
               <DocumentTotals totals={review.totals} currency={review.currency} />
+              {review.permitBlock && <p className="doc-warning">{review.permitBlock}</p>}
               {!review.seriesConfigured && <div className="doc-warning doc-stack">
                 <p>This transaction needs an effective numbering series.</p>
                 {canManageCompany

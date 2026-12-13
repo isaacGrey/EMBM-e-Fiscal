@@ -23,6 +23,8 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             "warehouseReference", "Warehouse references and partial fulfillment settings belong to Sales Orders.");
         Need(type == "CreditMemo" || input.AdjustmentKind is null && input.AdjustmentReason is null,
             "adjustmentReason", "Adjustment fields belong to Credit Memos.");
+        Need(type == "SalesInvoice" || input.Cwt is null && input.StatutoryIdentity is null,
+            "invoice", "Use CWT and statutory ID and signature on a Sales Invoice.");
         Need((type == "SalesInvoice" || input.ExternalOrderKey is null) && (!SalesOrder(type) || input.SourceDocumentId is null)
             && !(input.SourceDocumentId.HasValue && input.ExternalOrderKey is not null), "sourceDocumentId", "Choose one supported source.");
 
@@ -149,18 +151,30 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
         document.CustomerCode = customer.Code;
         document.LineCount = document.Lines.Count;
         Accumulate(document);
+        CwtSnapshot? cwt = null;
+        if (input.Cwt is { } withholding)
+        {
+            Need(external?.Marketplace is null, "cwt", "Use buyer-confirmed CWT on an invoice outside the marketplace settlement workflow.");
+            cwt = InvoiceFiscalDetails.ApplyCwt(document, withholding, await FiscalDefaults.Current(db, ct));
+            Accumulate(document);
+        }
+        var identity = type == "SalesInvoice" ? InvoiceFiscalDetails.Statutory(document, input) : null;
         var templates = await settings.Templates(subscriber, companyId, type, input, company.Logo, ct);
         var allowed = SalesOrder(type) ? [] : type == "CreditMemo" && source is not null ? Read<DeliveryStamp>(source.Snapshot.Delivery).AuthorizedRecipients
             : await Recipients(subscriber, companyId, document.CustomerId, ct);
         var delivery = await settings.Delivery(subscriber, companyId, type, input.Recipient, allowed, ct);
         var series = await settings.EffectiveSeries(subscriber, companyId, type, branch.Id, input.Date, ct);
+        var permit = type == "SalesInvoice" ? (await InvoicePermits.Current(db, subscriber, companyId, ct))?.Snapshot() : null;
+        var permitBlock = permit?.BlockReason(series, series is null ? 0 : await settings.NextSequence(series, ct),
+            input.Date, Embm.EFiscal.Api.Modules.Reporting.RegulatoryEligibility.ManilaDate(DateTimeOffset.UtcNow));
         var headerSnap = new DocumentHeader(Text(input.Remarks, 1000, "remarks"), Text(input.AdjustmentReason, 500, "adjustmentReason"),
             input.AdjustmentKind, input.RequestedDeliveryDate, Text(input.ShippingAddress, 600, "shippingAddress") ?? customer.ShippingAddress,
             Text(input.Salesperson, 120, "salesperson"), Text(input.PurchaseOrderReference, 120, "purchaseOrderReference"),
             Text(input.ExternalReference, 120, "externalReference"), Text(input.WarehouseReference, 100, "warehouseReference"),
             source?.Number ?? historical?.Number ?? external?.Number, term, exchange, headerCustom,
             external is null ? historical?.Evidence : new { external.Connector, external.Account, external.ExternalCompany, external.RecordId, external.SourceAt, external.Number, marketplace = external.Marketplace,
-                lines = external.Lines.Select(x => new { x.Key, x.Quantity, x.PreviouslyInvoiced }) }, ExactPdfUnitPrice: true);
+                lines = external.Lines.Select(x => new { x.Key, x.Quantity, x.PreviouslyInvoiced }) }, ExactPdfUnitPrice: true,
+            Cwt: cwt, StatutoryIdentity: identity, InvoicePermit: permit);
         document.Snapshot = new FiscalDocumentSnapshot { SubscriberId = subscriber, CompanyId = companyId, DocumentId = document.Id,
             Parties = Freeze(new DocumentParties(seller, customer, branch.Code, branch.Name, branch.Address)), Header = Freeze(headerSnap),
             Templates = Freeze(templates), Delivery = Freeze(delivery), Numbering = Freeze(series is null ? null : new
@@ -171,7 +185,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             lines = document.Lines.Select(x => new { x.ItemId, x.UnitId, x.Description, x.Quantity, x.UnitPrice, x.BaseFactor,
                 x.Gross, x.Total, x.Vat, x.Terms }),
             links = links.Select(x => new { x.SourceLineId, x.ExternalLineKey, x.Kind, x.Quantity, x.Amount }) });
-        return new(document, series, links, confirmation, allowed);
+        return new(document, series, links, confirmation, allowed, permitBlock);
     }
 
     public async Task<string[]> Recipients(Guid subscriber, Guid company, Guid customer, CancellationToken ct)

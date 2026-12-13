@@ -16,6 +16,13 @@ internal sealed class DocumentSettings(EfiscalDbContext db)
         await Series(subscriber, company).Where(x => x.Type == type && (x.BranchId == branch || x.BranchId == null) && x.EffectiveFrom <= date)
             .OrderByDescending(x => x.BranchId.HasValue).ThenByDescending(x => x.EffectiveFrom).ThenByDescending(x => x.Revision).FirstOrDefaultAsync(ct);
 
+    public async Task<long> NextSequence(DocumentNumberSeries series, CancellationToken ct)
+    {
+        var issuedNext = await Series(series.SubscriberId, series.CompanyId).Where(x => x.Type == series.Type && x.Prefix == series.Prefix
+            && x.NextNumber > x.InitialNumber).MaxAsync(x => (long?)x.NextNumber, ct);
+        return Math.Max(series.NextNumber, issuedNext ?? 0);
+    }
+
     public async Task<DocumentNumberSeries> AddSeries(Guid subscriber, Guid company, Guid actor, string type, SeriesInput input, CancellationToken ct)
     {
         var prefix = input.Prefix?.Trim().ToUpperInvariant();

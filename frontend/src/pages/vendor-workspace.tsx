@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity, ArrowUpRight, Building2, Inbox, LayoutDashboard, LogOut, Plug, Settings2, ShieldCheck, SlidersHorizontal, Users, Wallet,
 } from 'lucide-react'
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Brand } from '@/components/brand'
 import { Badge, Button, Card, ErrorState, LoadingState } from '@/components/ui'
 import { api, errorMessage, sessionQuery, type Session } from '@/lib/account-api'
@@ -15,6 +15,7 @@ import { VendorBilling, VendorCreditManagement } from './vendor-billing'
 import { VendorBirConnector } from './vendor-bir-connector'
 import { VendorConnect } from './vendor-connect'
 import { VendorFiscalDefaults } from './vendor-fiscal-defaults'
+import { VendorInvoicePermit } from './vendor-invoice-permit'
 import { VendorBirAccess, VendorDirectory, VendorOverview } from './vendor-monitoring'
 import { VendorOnboarding } from './vendor-onboarding'
 import { VendorConnectionRequests } from './vendor-connection-requests'
@@ -59,6 +60,7 @@ function VendorConsole({ user }: { user: Session }) {
   const [signingOut, setSigningOut] = useState(false)
   const cache = useQueryClient()
   const navigate = useNavigate()
+  const [params] = useSearchParams()
   const checkout = useQuery(catalogQuery).data?.checkoutAvailable === true
   const [section = ''] = useLocation().pathname.slice(root.length + 1).split('/')
   const has = (permission: string) => user.vendor?.permissions.includes(permission) ?? false
@@ -115,6 +117,10 @@ function VendorConsole({ user }: { user: Session }) {
       content = canOnboard ? <VendorConnectionRequests canManageEmail={canManageEmail} /> : <ErrorState>Company onboarding permission is required.</ErrorState>
       break
     case 'companies':
+      if (params.has('invoicePermit')) {
+        content = canOnboard ? <VendorInvoicePermit /> : <ErrorState>Company onboarding permission is required.</ErrorState>
+        break
+      }
       content = <>
         {canOnboard && <VendorOnboarding canReview={canReview} canAssignBir={canAssignBir} canManageCredits={has('Billing.ManagePlatform')} />}
         <VendorDirectory key="companies" type="companies" canAssignBir={canAssignBir} canOnboard={canOnboard} />

@@ -162,7 +162,7 @@ internal static class ReportingGateway
         var content = JsonSerializer.Serialize(new { schemaVersion = "embm-preparation-v1", purpose = "InternalPreparationOnly",
             governmentStatus = "NotSubmitted", doc.DevelopmentFixture, doc.Id, doc.Type, doc.Number, doc.Date, doc.Currency,
             exchangeRate = DocumentRules.Money(doc.ExchangeRate), doc.SourceDocumentId, totals = DocumentDtos.Totals(doc),
-            parties = doc.Snapshot.Parties, header = doc.Snapshot.Header, numbering = doc.Snapshot.Numbering,
+            parties = doc.Snapshot.Parties, header = DocumentRules.HeaderWithoutSignature(doc.Snapshot.Header), numbering = doc.Snapshot.Numbering,
             lines = doc.Lines.OrderBy(x => x.Position).Select(DocumentDtos.Line) },
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
         return new ReportingPreparation { SubscriberId = doc.SubscriberId, CompanyId = doc.CompanyId, DocumentId = doc.Id,

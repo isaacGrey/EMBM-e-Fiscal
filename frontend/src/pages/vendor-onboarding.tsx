@@ -124,6 +124,7 @@ function ManualCompanySetup({ request, canManageCredits }: { request: string; ca
         {company.databaseProvisioned && <Badge tone="success">Registration evidence database ready</Badge>}
         <div className="access-actions">
           <Link className="text-link" to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber: id, company: company.id })}>Manage client users</Link>
+          <Link className="text-link" to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: id, invoicePermit: company.id })}>Invoice permit</Link>
           {canManageCredits && <Link className="text-link" to={'/portal/vendor/credits?' + new URLSearchParams({ subscriber: id })}>Allocate client credits</Link>}
         </div>
       </> : <p>Confirm the business details before creating the company file.</p>}
