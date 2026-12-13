@@ -174,10 +174,13 @@ public sealed partial class IdentityTenantTests
         var catalog = await Json(contact, "/api/billing/catalog");
         Assert.False(catalog.GetProperty("checkoutAvailable").GetBoolean());
         Assert.Empty(catalog.GetProperty("testOffers").EnumerateArray());
+        var rdos = await Json(contact, "/api/connection-requests/rdos");
+        Assert.Contains(rdos.EnumerateArray(), row => row.GetProperty("code").GetString() == "001");
         var input = new { companyName = "Synthetic Intake Company", contactName = "Synthetic Contact", email,
             phone = "09000000000", connection = "AccountingSuite / 1C", notes = "Local intake test", contactConsent = true,
             profile = IntakeProfile(SampleCompanyLogo) };
         await Expect(contact.PostAsJsonAsync("/api/connection-requests", input), HttpStatusCode.BadRequest);
+        await Expect(Mutate(contact, "/api/connection-requests", input with { connection = "E-commerce" }), HttpStatusCode.BadRequest);
         await Expect(Mutate(contact, "/api/connection-requests", input with { profile = IntakeProfile("https://image.example.test/logo.png") }),
             HttpStatusCode.BadRequest);
         using var submitted = await Mutate(contact, "/api/connection-requests", input);

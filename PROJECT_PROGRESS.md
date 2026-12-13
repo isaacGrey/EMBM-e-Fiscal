@@ -656,3 +656,9 @@ The currency selector shows the effective customer default or PHP, with active c
 The production frontend build passed. Desktop and mobile Playwright completed vendor-assisted onboarding, PHP order-to-invoice-to-credit posting, local PDF and email previews, read-only report drill-down, and Excel exports. The transaction checks verified automatic totals, explicitly configured currency inheritance, and scoped customer defaults. Refreshed the code-only Graphify graph.
 
 The isolated PostgreSQL regression passed 83 tests. The separate-company database provisioning test was skipped because this run used a single development database per environment. Desktop and mobile browser checks also passed for the invited company administrator and for VAT and non-VAT previews with buyer-confirmed withholding.
+
+## Connection request form choices
+
+Public intake accepts Standalone eFiscal, AccountingSuite / 1C, and requests for other accounting software. E-commerce appears as a disabled Coming soon option, and the API rejects it for new requests. Text fields show examples. Business classification and registered RDO use dropdowns. Other business classifications can be specified, and the form accepts a typed RDO code when reference data is unavailable. Existing requests remain available to the vendor. No migration is required.
+
+The frontend build, two PostgreSQL onboarding tests, and desktop and mobile form checks passed. The public trial accepted a synthetic Other accounting software request and displayed its custom classification in the vendor inbox. Refreshed Graphify.

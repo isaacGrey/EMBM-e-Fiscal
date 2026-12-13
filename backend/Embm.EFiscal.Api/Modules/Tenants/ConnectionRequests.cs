@@ -37,7 +37,7 @@ internal static class ConnectionRequests
 {
     internal const string Manual = "manual";
     internal const string AccountingSuite = "AccountingSuite / 1C";
-    private static readonly string[] Connections = [AccountingSuite, "Other accounting software", "E-commerce", "Standalone eFiscal"];
+    private static readonly string[] Connections = [AccountingSuite, "Other accounting software", "Standalone eFiscal"];
     private sealed record Intake(string? CompanyName, string? ContactName, string? Email, string? Phone,
         string? Connection, string? Notes, bool ContactConsent, SubmittedCompanyProfile? Profile);
     private sealed record SubmittedCompanyProfile(string? Address, string? Tin, string? VatStatus, string? RdoCode,
@@ -68,6 +68,8 @@ internal static class ConnectionRequests
     {
         app.MapPost("/api/connection-requests", Submit).AllowAnonymous().AddEndpointFilter(ApiSupport.Protect)
             .RequireRateLimiting("connection-request");
+        app.MapGet("/api/connection-requests/rdos", async (EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct) =>
+            Results.Ok(await TenantEndpoints.OnboardingRdos(db, env.IsDevelopment(), ct))).AllowAnonymous();
         app.MapPost("/api/connection-requests/confirm-email", ConfirmEmail).AllowAnonymous().AddEndpointFilter(ApiSupport.Protect)
             .RequireRateLimiting("identity");
     }
@@ -94,7 +96,7 @@ internal static class ConnectionRequests
         if (phone is null || phone.Length > 30 || !phone.Any(char.IsAsciiDigit) ||
             phone.Any(c => !char.IsAsciiDigit(c) && c is not ('+' or '(' or ')' or ' ' or '-')))
             return ApiSupport.Invalid("phone", "Enter a valid contact number.");
-        if (!Connections.Contains(input.Connection)) return ApiSupport.Invalid("connection", "Choose a connection type.");
+        if (!Connections.Contains(input.Connection)) return ApiSupport.Invalid("connection", "Choose an available connection type.");
         if (!ApiSupport.Optional(input.Notes, 1000)) return ApiSupport.Invalid("notes", "Keep the notes within 1,000 characters.");
         if (!input.ContactConsent) return ApiSupport.Invalid("contactConsent", "Allow EMBM Services OPC to contact you about this request.");
         var profile = input.Profile;
