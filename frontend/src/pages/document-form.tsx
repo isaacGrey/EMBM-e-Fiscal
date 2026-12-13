@@ -572,12 +572,12 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               {!order && !review.senderConfigured && <div className="doc-warning doc-stack">
                 <p>{review.senderProvider && review.senderProvider !== 'platform'
                   ? 'This company’s sender settings are saved. Live provider authorization is pending.'
-                  : options.development ? 'Save a platform sender with a .test address for the development mailbox.'
+                  : options.development ? 'Save a platform sender for the trial mailbox.'
                     : 'Live sender authorization is pending.'}</p>
                 {canManageCompany && <Link className="text-link" to="/portal/client/delivery" target="_blank" rel="noreferrer">Open sender settings in a new tab</Link>}
               </div>}
               {!order && !review.recipientReady && <p className="doc-warning">{review.recipient
-                ? 'The development mailbox requires an authorized .test recipient.'
+                ? 'The trial mailbox requires an eligible, authorized recipient.'
                 : 'Add an email under Master Data → Customers or select an authorized address in the Delivery tab.'}</p>}
               {!order && missingCredits && <p className="doc-warning">{options.canBuyCredits
                 ? 'Buy Save & Send Credits to continue.'

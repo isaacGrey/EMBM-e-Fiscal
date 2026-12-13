@@ -74,6 +74,7 @@ builder.Services.AddRateLimiter(options =>
 });
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.Configure<PasswordHasherOptions>(options => options.IterationCount = 210_000);
+builder.Services.AddSingleton<DevelopmentMailPolicy>();
 builder.Services.AddScoped<IIdentityEmail, IdentityEmail>();
 builder.Services.AddScoped<ConnectionRequestNotifier>();
 builder.Services.AddSingleton<CompanyDatabases>();

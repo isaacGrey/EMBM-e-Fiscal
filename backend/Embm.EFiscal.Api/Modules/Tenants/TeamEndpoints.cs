@@ -162,10 +162,11 @@ public static class TeamEndpoints
     }
 
     internal static async Task<IResult> InviteCompanyAdministrator(Guid subscriberId, Guid companyId, CompanyAdministratorInvite input,
-        HttpContext http, EfiscalDbContext db, IIdentityEmail delivery, IWebHostEnvironment env, CancellationToken ct)
+        HttpContext http, EfiscalDbContext db, IIdentityEmail delivery, IWebHostEnvironment env, DevelopmentMailPolicy mail, CancellationToken ct)
     {
-        if (!ApiSupport.Email(input.Email) || env.IsDevelopment() && !input.Email.EndsWith(".test", StringComparison.OrdinalIgnoreCase))
-            return ApiSupport.Invalid("email", env.IsDevelopment() ? "Use a synthetic .test email address." : "Enter a valid email address.");
+        if (!ApiSupport.Email(input.Email)) return ApiSupport.Invalid("email", "Enter a valid email address.");
+        if (env.IsDevelopment() && !mail.AcceptsAddress(input.Email))
+            return ApiSupport.Invalid("email", "Use a synthetic .test email address.");
         if (input.RoleId is not (Permissions.Administrator or Permissions.ClientOperator or Permissions.Owner))
             return ApiSupport.Invalid("roleId", "Choose an eligible client role.");
         if (!delivery.Available) return ApiSupport.Problem(503, "Invitation email delivery is unavailable");

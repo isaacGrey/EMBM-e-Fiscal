@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Xml.Linq;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Billing;
+using Embm.EFiscal.Api.Modules.CompanyConfiguration;
 using Embm.EFiscal.Api.Modules.Documents;
 using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -138,20 +139,25 @@ public sealed partial class IdentityTenantTests
             {
                 ["Billing:EnableSelfServiceCheckout"] = "false",
                 ["Billing:EnableTestOffers"] = "true",
+                ["Identity:AllowRealTrialEmails"] = "true",
+                ["Identity:PublicOrigin"] = "https://intake.example.com",
                 ["ClientIntake:Mailbox"] = "intake@example.test",
                 ["ClientIntake:DevelopmentMailbox"] = notificationDirectory,
-                ["ClientIntake:PublicOrigin"] = "http://127.0.0.1:5173",
+                ["ClientIntake:PublicOrigin"] = "https://intake.example.com",
             })));
         using var contact = manual.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        using var vendor = await ConnectorVendor(TenantEndpoints.OnboardClients, VendorBillingEndpoints.Manage,
+        using var vendorAccount = await ConnectorVendor(TenantEndpoints.OnboardClients, VendorBillingEndpoints.Manage,
             Modules.Reporting.VendorRegulatorAccess.Manage);
+        using var vendor = manual.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var onboardingEmail = (await Json(vendorAccount, "/api/auth/me")).GetProperty("email").GetString();
+        await Expect(Mutate(vendor, "/api/auth/vendor/login", new { email = onboardingEmail, password = _password }), HttpStatusCode.NoContent);
         using var ungranted = await ConnectorVendor();
         using var onboardingOnly = await ConnectorVendor(TenantEndpoints.OnboardClients);
         using var emailManager = await ConnectorVendor(OfficialEmail.Manage);
         using var mailSettings = manual.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         const string official = "/api/vendor/official-email";
         const string inbox = "/api/vendor/onboarding/requests";
-        var email = Email("manual-client");
+        var email = Email("manual-client").Replace("@example.test", "@example.com", StringComparison.Ordinal);
         var vendorEmail = (await Json(emailManager, "/api/auth/me")).GetProperty("email").GetString();
         await Expect(Mutate(mailSettings, "/api/auth/vendor/login", new { email = vendorEmail, password = _password }), HttpStatusCode.NoContent);
         await Expect(onboardingOnly.GetAsync(official), HttpStatusCode.Forbidden);
@@ -179,6 +185,8 @@ public sealed partial class IdentityTenantTests
         var input = new { companyName = "Synthetic Intake Company", contactName = "Synthetic Contact", email,
             phone = "09000000000", connection = "AccountingSuite / 1C", notes = "Local intake test", contactConsent = true,
             profile = IntakeProfile(SampleCompanyLogo) };
+        using var standardDevelopment = Browser();
+        await Expect(Mutate(standardDevelopment, "/api/connection-requests", input), HttpStatusCode.BadRequest);
         await Expect(contact.PostAsJsonAsync("/api/connection-requests", input), HttpStatusCode.BadRequest);
         await Expect(Mutate(contact, "/api/connection-requests", input with { connection = "E-commerce" }), HttpStatusCode.BadRequest);
         await Expect(Mutate(contact, "/api/connection-requests", input with { profile = IntakeProfile("https://image.example.test/logo.png") }),
@@ -192,6 +200,7 @@ public sealed partial class IdentityTenantTests
         for (var i = 0; i < 3 && !File.Exists(mailPath); i++) await notifier.DeliverNext(default);
         using var mail = JsonDocument.Parse(await File.ReadAllTextAsync(mailPath));
         Assert.Equal(officialAddress, mail.RootElement.GetProperty("recipient").GetString());
+        Assert.Equal("https://intake.example.com/portal/vendor/connection-requests", mail.RootElement.GetProperty("url").GetString());
         Assert.DoesNotContain(email, mail.RootElement.GetProperty("body").GetString());
         Assert.DoesNotContain("000-000-000", mail.RootElement.GetProperty("body").GetString());
         Assert.DoesNotContain(SampleCompanyLogo, mail.RootElement.GetProperty("body").GetString());
@@ -298,6 +307,15 @@ public sealed partial class IdentityTenantTests
         await Expect(Mutate(contact, $"/api/workspace/{tenant}/context", new { companyId = company, branchId = branch }), HttpStatusCode.NoContent);
         var fixture = await ConfigureDocumentCompany(contact, tenant, company, branch);
         var master = MasterPath(tenant, company);
+        const string buyerEmail = "buyer@example.com";
+        var buyer = await Add(contact, master, "customers", "TRIAL-BUYER", new
+        {
+            classification = "Corporate", registeredName = "Synthetic Trial Buyer", email = buyerEmail
+        });
+        fixture = fixture with { Customer = buyer };
+        var sender = new SenderProfile("Synthetic trial sender", "sender@example.com", null, "platform", null, null, null, null, [], []);
+        await Expect(Mutate(contact, $"/api/workspace/{tenant}/companies/{company}/configuration/sender", new SenderUpdate(1, sender),
+            HttpMethod.Put), HttpStatusCode.OK);
         var discount = await Add(contact, master, "discount-groups", "FIVE", Discount("Percentage", "5", "Line"));
         const string orderType = "SalesOrder";
         const string invoiceType = "SalesInvoice";
@@ -356,7 +374,8 @@ public sealed partial class IdentityTenantTests
         var mailReference = attempt.GetProperty("providerReference").GetString();
         using (var envelope = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(_mail, "issued-documents", mailReference + ".json"))))
         {
-            Assert.Equal("buyer@example.test", envelope.RootElement.GetProperty("recipient").GetString());
+            Assert.Equal(buyerEmail, envelope.RootElement.GetProperty("recipient").GetString());
+            Assert.Equal(sender.SenderEmail, envelope.RootElement.GetProperty("sender").GetString());
             Assert.Equal(issuedPdf, envelope.RootElement.GetProperty("attachment").GetBytesFromBase64());
         }
         foreach (var (type, document) in new[] { (orderType, savedOrder), (invoiceType, invoiceRow), (memoType, memoRow) })

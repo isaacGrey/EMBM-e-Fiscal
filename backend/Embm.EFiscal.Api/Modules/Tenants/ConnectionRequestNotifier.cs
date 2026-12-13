@@ -2,18 +2,20 @@ using System.Net;
 using System.Net.Mail;
 using System.Text.Json;
 using Embm.EFiscal.Api.Infrastructure;
+using Embm.EFiscal.Api.Modules.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Embm.EFiscal.Api.Modules.Tenants;
 
-internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostEnvironment env, EfiscalDbContext db) : IDisposable
+internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostEnvironment env, EfiscalDbContext db,
+    DevelopmentMailPolicy mail) : IDisposable
 {
     private readonly string? developmentMailbox = config["ClientIntake:DevelopmentMailbox"];
     private readonly string? approvedMailbox = OfficialEmail.Address(config["ClientIntake:Mailbox"]);
     private readonly string? sender = OfficialEmail.Address(config["ClientIntake:Smtp:Sender"]);
     private readonly string? host = config["ClientIntake:Smtp:Host"];
     private readonly int port = config.GetValue("ClientIntake:Smtp:Port", 587);
-    private readonly Uri? origin = PublicOrigin(config["ClientIntake:PublicOrigin"], env.IsDevelopment());
+    private readonly Uri? origin = env.IsDevelopment() ? mail.PublicOrigin(config["ClientIntake:PublicOrigin"]) : PublicOrigin(config["ClientIntake:PublicOrigin"]);
     private SmtpClient? client;
 
     internal async Task<OfficialEmailView> Settings(CancellationToken ct)
@@ -66,10 +68,8 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
         await client.SendMailAsync(message, ct);
     }
 
-    private static Uri? PublicOrigin(string? value, bool development) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.UserInfo.Length == 0 && (development
-            ? uri.IsLoopback && uri.Scheme is "http" or "https"
-            : uri.Scheme == Uri.UriSchemeHttps) ? uri : null;
+    private static Uri? PublicOrigin(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.UserInfo.Length == 0 && uri.Scheme == Uri.UriSchemeHttps ? uri : null;
 
     public void Dispose() => client?.Dispose();
 }

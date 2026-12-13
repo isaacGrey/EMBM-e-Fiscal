@@ -83,14 +83,15 @@ internal static class ConnectionRequests
         onboarding.MapPost("/requests/{id:guid}/resend-confirmation", ResendConfirmation).RequireRateLimiting("identity");
     }
 
-    private static async Task<IResult> Submit(Intake input, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
+    private static async Task<IResult> Submit(Intake input, EfiscalDbContext db, IWebHostEnvironment env,
+        DevelopmentMailPolicy mail, CancellationToken ct)
     {
         if (!ApiSupport.Text(input.CompanyName, 150)) return ApiSupport.Invalid("companyName", "Enter the company name.");
         if (!ApiSupport.Text(input.ContactName, 100)) return ApiSupport.Invalid("contactName", "Enter your name.");
         var email = input.Email?.Trim();
         if (!ApiSupport.Email(email) || !MailAddress.TryCreate(email, out var address) || address.Address != email)
             return ApiSupport.Invalid("email", "Enter a valid contact email address.");
-        if (env.IsDevelopment() && !email!.EndsWith(".test", StringComparison.OrdinalIgnoreCase))
+        if (env.IsDevelopment() && !mail.AcceptsAddress(email))
             return ApiSupport.Invalid("email", "Use a synthetic contact email address ending in .test.");
         var phone = input.Phone?.Trim();
         if (phone is null || phone.Length > 30 || !phone.Any(char.IsAsciiDigit) ||

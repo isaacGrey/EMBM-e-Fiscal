@@ -494,7 +494,7 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         })).ConfigureServices(services =>
         {
             services.AddSingleton<IDocumentDeliveryAdapter>(provider => new FaultInjectingDelivery(
-                provider.GetRequiredService<IWebHostEnvironment>(), provider.GetRequiredService<IConfiguration>(), this));
+                provider.GetRequiredService<DevelopmentMailPolicy>(), provider.GetRequiredService<IConfiguration>(), this));
             services.AddSingleton<IDocumentPdfRenderer>(provider => new FaultInjectingRenderer(
                 provider.GetRequiredService<DocumentPdf>(), this));
         }));

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Embm.EFiscal.Api.Infrastructure;
+using Embm.EFiscal.Api.Modules.Identity;
 using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.EntityFrameworkCore;
 
@@ -59,7 +60,8 @@ public static class CompanyConfigurationEndpoints
         return result;
     }
 
-    private static async Task<IResult> GetSender(Guid subscriberId, Guid companyId, EfiscalDbContext db, ICompanyMailSampleSink sink, CancellationToken ct)
+    private static async Task<IResult> GetSender(Guid subscriberId, Guid companyId, EfiscalDbContext db, ICompanyMailSampleSink sink,
+        DevelopmentMailPolicy mail, CancellationToken ct)
     {
         var row = await db.CompanyEmailSettings.FindAsync([subscriberId, companyId], ct);
         var profile = row is null ? null : JsonSerializer.Deserialize<SenderProfile>(row.ProfileJson, TemplateRules.Json);
@@ -76,7 +78,7 @@ public static class CompanyConfigurationEndpoints
         {
             profile,
             revision = row?.Revision ?? 0, updatedAt = row?.UpdatedAt, testMailboxAvailable = canTestLocally,
-            localSenderReady = canTestLocally && profile is { Provider: "platform" } && Documents.DocumentCommitService.TestAddress(profile.SenderEmail),
+            localSenderReady = canTestLocally && profile is { Provider: "platform" } && mail.AcceptsAddress(profile.SenderEmail),
             senderVerified = false, state = "PendingProviderAuthorization", connectionStatus = "PendingProviderAuthorization",
             sampleHistory, lastSuccessfulTestAt
         });
@@ -217,12 +219,12 @@ public static class CompanyConfigurationEndpoints
     }
 
     private static async Task<IResult> TestSender(Guid subscriberId, Guid companyId, HttpContext http, EfiscalDbContext db,
-        ICompanyMailSampleSink sink, CancellationToken ct)
+        ICompanyMailSampleSink sink, DevelopmentMailPolicy mail, CancellationToken ct)
     {
         var row = await db.CompanyEmailSettings.FindAsync([subscriberId, companyId], ct);
         var profile = row is null ? null : JsonSerializer.Deserialize<SenderProfile>(row.ProfileJson, TemplateRules.Json);
-        if (profile is not { Provider: "platform" } || !Documents.DocumentCommitService.TestAddress(profile.SenderEmail))
-            return ApiSupport.Problem(409, "Save a platform sender with a synthetic .test address before testing.");
+        if (profile is not { Provider: "platform" } || !mail.AcceptsAddress(profile.SenderEmail))
+            return ApiSupport.Problem(409, "Save an eligible platform sender before testing.");
         return await TestEmail(subscriberId, companyId, "invoice", new(TemplateRules.Defaults("invoice").Email),
             http, db, sink, ct);
     }

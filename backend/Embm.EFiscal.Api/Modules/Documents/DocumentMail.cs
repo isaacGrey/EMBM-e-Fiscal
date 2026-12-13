@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
+using Embm.EFiscal.Api.Modules.Identity;
 using static Embm.EFiscal.Api.Modules.Documents.DocumentRules;
 
 namespace Embm.EFiscal.Api.Modules.Documents;
@@ -13,25 +14,25 @@ internal interface IDocumentDeliveryAdapter
     Task<string> Deliver(FiscalDocument doc, DocumentOutboxMessage job, IssuedDocumentFile file, CancellationToken ct);
 }
 
-internal sealed class DevelopmentDocumentMailbox(IWebHostEnvironment environment, IConfiguration configuration) : IDocumentDeliveryAdapter
+internal sealed class DevelopmentDocumentMailbox(DevelopmentMailPolicy mail, IConfiguration configuration) : IDocumentDeliveryAdapter
 {
-    public bool Available => environment.IsDevelopment() && !string.IsNullOrWhiteSpace(configuration["Identity:DevelopmentMailbox"]);
+    public bool Available => mail.Available;
 
     // The atomic rename and stable job ID make an accepted result recoverable after an interrupted database update.
     public async Task<string> Deliver(FiscalDocument doc, DocumentOutboxMessage job, IssuedDocumentFile file, CancellationToken ct)
     {
-        if (!Available || !doc.DevelopmentFixture || job.Recipient is null || !DocumentCommitService.TestAddress(job.Recipient))
+        if (!Available || !doc.DevelopmentFixture || job.Recipient is null || !mail.AcceptsAddress(job.Recipient))
             throw new InvalidOperationException("The development delivery adapter is unavailable for this document.");
         var delivery = Read<DeliveryStamp>(doc.Snapshot.Delivery);
         var sender = delivery.Sender;
-        if (sender is not { Provider: "platform" } || !DocumentCommitService.TestAddress(sender.SenderEmail))
+        if (sender is not { Provider: "platform" } || !mail.AcceptsAddress(sender.SenderEmail))
             throw new InvalidOperationException("An authorized development sender is required.");
         var template = Read<DocumentTemplates>(doc.Snapshot.Templates).Email?.Content ?? throw new InvalidOperationException();
         var reference = "local-" + job.Id.ToString("N");
         var stamped = new LocalDeliveryPayload(reference, doc.Id, sender.SenderEmail, sender.SenderName, job.Recipient,
-            sender.ReplyTo is not null && DocumentCommitService.TestAddress(sender.ReplyTo) ? sender.ReplyTo : null,
-            template.IncludeConfiguredCopies ? sender.Cc.Where(DocumentCommitService.TestAddress).ToArray() : [],
-            template.IncludeConfiguredCopies ? sender.Bcc.Where(DocumentCommitService.TestAddress).ToArray() : [],
+            mail.AcceptsAddress(sender.ReplyTo) ? sender.ReplyTo : null,
+            template.IncludeConfiguredCopies ? sender.Cc.Where(mail.AcceptsAddress).ToArray() : [],
+            template.IncludeConfiguredCopies ? sender.Bcc.Where(mail.AcceptsAddress).ToArray() : [],
             RenderEmail(doc, template, job.Recipient, false), doc.Number.Replace('/', '-') + ".pdf", file.Sha256, file.Content);
         var directory = Path.Combine(Path.GetFullPath(configuration["Identity:DevelopmentMailbox"]!), "issued-documents");
         Directory.CreateDirectory(directory);

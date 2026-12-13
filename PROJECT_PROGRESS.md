@@ -662,3 +662,11 @@ The isolated PostgreSQL regression passed 83 tests. The separate-company databas
 Public intake accepts Standalone eFiscal, AccountingSuite / 1C, and requests for other accounting software. E-commerce appears as a disabled Coming soon option, and the API rejects it for new requests. Text fields show examples. Business classification and registered RDO use dropdowns. Other business classifications can be specified, and the form accepts a typed RDO code when reference data is unavailable. Existing requests remain available to the vendor. No migration is required.
 
 The frontend build, two PostgreSQL onboarding tests, and desktop and mobile form checks passed. The public trial accepted a synthetic Other accounting software request and displayed its custom classification in the vendor inbox. Refreshed Graphify.
+
+## Regular email addresses in the hosted trial
+
+The hosted trial accepts valid email addresses without a `.test` suffix for connection requests, vendor invitations, and authorized invoice senders and recipients. `Identity:AllowRealTrialEmails` enables this path on an isolated Development host with the private mailbox configured. Approval codes and activation links use the configured public HTTPS origin. The trial stores identity messages and invoice attachments in the private mailbox, and its PDFs use development issuance.
+
+Verified public HTTPS intake with a reserved `example.com` address through OTP, vendor company setup, owner activation, and linked PHP Sales Order, Sales Invoice and Credit Memo commitment. The invoice attachment hash matched the issued PDF. The trial RDO selector has 131 reference entries from the [BIR eAFS registration selector](https://eafs.bir.gov.ph/eafs/registration.xhtml). The change requires no database migration.
+
+The Release and frontend builds passed. The two PostgreSQL onboarding tests and three document recovery and commitment tests passed. The hosted trial guide explains how to open the private approval and activation messages. Refreshed Graphify.

@@ -86,7 +86,7 @@ internal static partial class DocumentEndpoints
             var billing = await service.MeteredTerms(scope.Grant, type, ct);
             return Results.Ok(DocumentDtos.Preview(
                 await assembly.Prepare(scope.Company, http.UserId(), type, input, service.LocalFixture(scope.Grant), ct),
-                SalesOrder(type) || billing is not null ? null : await service.Balance(subscriber, ct), billing));
+                SalesOrder(type) || billing is not null ? null : await service.Balance(subscriber, ct), billing, service));
         }, ct);
     }
 

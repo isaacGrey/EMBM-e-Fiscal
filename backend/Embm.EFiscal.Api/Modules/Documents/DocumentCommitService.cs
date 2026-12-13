@@ -3,6 +3,7 @@ using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.Connect;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
+using Embm.EFiscal.Api.Modules.Identity;
 using Embm.EFiscal.Api.Modules.Reporting;
 using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.EntityFrameworkCore;
@@ -14,10 +15,12 @@ namespace Embm.EFiscal.Api.Modules.Documents;
 internal sealed class CommitmentConflict(string message) : Exception(message);
 
 internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembly assembly, DocumentSettings settings,
-    CreditEngine credits, DocumentRelationships relationships, IWebHostEnvironment environment, AccountingRouting routing)
+    CreditEngine credits, DocumentRelationships relationships, IWebHostEnvironment environment, AccountingRouting routing,
+    DevelopmentMailPolicy mail)
 {
     public bool LocalFixture(TenantGrant access) => environment.IsDevelopment() && access.Subscriber.DevelopmentFixture;
     public bool CanCommit(string type, TenantGrant access) => SalesOrder(type) || LocalFixture(access);
+    public bool CanDeliverLocally(string? email) => mail.Available && mail.AcceptsAddress(email);
     public async Task<long> Balance(Guid subscriber, CancellationToken ct)
     {
         var wallet = await db.CreditWallets.AsNoTracking().Where(x => x.SubscriberId == subscriber).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
@@ -68,9 +71,9 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
         if (!SalesOrder(type))
         {
             var delivery = Read<DeliveryStamp>(doc.Snapshot.Delivery);
-            Need(delivery.Sender is { Provider: "platform" } && TemplateRules.ValidateSender(delivery.Sender) is null && TestAddress(delivery.Sender.SenderEmail),
+            Need(delivery.Sender is { Provider: "platform" } && TemplateRules.ValidateSender(delivery.Sender) is null && CanDeliverLocally(delivery.Sender.SenderEmail),
                 "sender", "Save a company sender profile with the platform option for local delivery.");
-            Need(delivery.Recipient is not null && TestAddress(delivery.Recipient), "recipient", "Use an authorized .test customer address for the development fixture.");
+            Need(CanDeliverLocally(delivery.Recipient), "recipient", "Choose an authorized customer email for the trial mailbox.");
         }
         var series = prepared.Series ?? throw new CommitmentConflict("Publish an effective numbering series for this company or branch.");
         if (prepared.PermitBlock is not null) throw new CommitmentConflict(prepared.PermitBlock);
@@ -121,7 +124,5 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
     public static DocumentOutboxMessage Job(FiscalDocument doc, string kind, string operation, DateTimeOffset now, string? recipient = null, string state = "Pending") =>
         new() { SubscriberId = doc.SubscriberId, CompanyId = doc.CompanyId, DocumentId = doc.Id, Kind = kind, Operation = operation,
             State = state, AvailableAt = now, CreatedAt = now, Recipient = recipient };
-
-    public static bool TestAddress(string email) => TemplateRules.Mailbox(email) && email.EndsWith(".test", StringComparison.OrdinalIgnoreCase);
 }
 

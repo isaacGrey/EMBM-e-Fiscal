@@ -4,8 +4,8 @@ using System.Text.Json;
 using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
 using Embm.EFiscal.Api.Modules.Documents;
+using Embm.EFiscal.Api.Modules.Identity;
 using Embm.EFiscal.Api.Modules.Tenants;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using PdfSharp.Pdf.IO;
@@ -269,9 +269,9 @@ public sealed partial class IdentityTenantTests
         }
     }
 
-    private sealed class FaultInjectingDelivery(IWebHostEnvironment environment, IConfiguration configuration, IdentityTenantTests tests) : IDocumentDeliveryAdapter
+    private sealed class FaultInjectingDelivery(DevelopmentMailPolicy mail, IConfiguration configuration, IdentityTenantTests tests) : IDocumentDeliveryAdapter
     {
-        private readonly DevelopmentDocumentMailbox _inner = new(environment, configuration);
+        private readonly DevelopmentDocumentMailbox _inner = new(mail, configuration);
         public bool Available => _inner.Available;
 
         public Task<string> Deliver(FiscalDocument doc, DocumentOutboxMessage job, IssuedDocumentFile file, CancellationToken ct)
