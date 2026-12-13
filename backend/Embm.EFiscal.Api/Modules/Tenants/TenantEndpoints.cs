@@ -205,6 +205,8 @@ public static partial class TenantEndpoints
         if (numbering.Length != 0 && (numbering.Length != 3 || numbering.Any(x => x is null) ||
             !numbering.Select(x => x.Type).ToHashSet().SetEquals(["SalesInvoice", "SalesOrder", "CreditMemo"])))
             return ApiSupport.Invalid("numbering", "Supply one series each for Sales Invoice, Sales Order, and Credit Memo.");
+        if (numbering.Any(x => x.Digits < 6))
+            return ApiSupport.Invalid("numbering", "Use at least six digits for each initial document series.");
 
         await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
         var subscriber = await db.Subscribers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == subscriberId, ct);

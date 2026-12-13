@@ -176,7 +176,7 @@ export function CompanyWizard({ path, rdos, complete, suggestedCompany }: {
               const label = { prefix: 'Prefix', digits: 'Digits', initialNumber: 'Next number' }[field]
               return <Field id={id} key={field} label={row.label + ' ' + label.toLowerCase()}>
                 <Input id={id} value={row[field]} required type={field === 'prefix' ? 'text' : 'number'}
-                  min={field === 'digits' ? 3 : field === 'initialNumber' ? 1 : undefined}
+                  min={field === 'digits' ? 6 : field === 'initialNumber' ? 1 : undefined}
                   max={field === 'digits' ? 12 : field === 'initialNumber' ? 10 ** row.digits - 1 : undefined}
                   maxLength={field === 'prefix' ? 24 : undefined}
                   onChange={event => setSeries(previous => previous.map((item, index) =>

@@ -18,6 +18,32 @@ public sealed partial class IdentityTenantTests
     private sealed record DocumentFixture(Guid Subscriber, Guid Company, Guid Branch, Guid Customer, Guid Item, Guid Unit, string Path);
 
     [PostgresFact]
+    public async Task EachCompanyHasIndependentOrderInvoiceAndCreditMemoNumbering()
+    {
+        using var firstOwner = await BillingBuyer();
+        using var secondOwner = await BillingBuyer();
+        var first = await PaidCompany(firstOwner, "SERIES-A");
+        var second = await PaidCompany(secondOwner, "SERIES-B");
+        foreach (var (owner, company) in new[] { (firstOwner, first), (secondOwner, second) })
+        {
+            var order = Input(company, "SalesOrder");
+            var saved = await CommitDocument(owner, company, "SalesOrder", order, await DocPreview(owner, company, "SalesOrder", order));
+            Assert.Equal("SO-000001", saved.GetProperty("number").GetString());
+            var invoice = Input(company, "SalesInvoice");
+            var issued = await CommitDocument(owner, company, "SalesInvoice", invoice, await DocPreview(owner, company, "SalesInvoice", invoice));
+            Assert.Equal("SI-000001", issued.GetProperty("number").GetString());
+            var invoiceId = issued.GetProperty("id").GetGuid();
+            var original = await Json(owner, company.Path + "/SalesInvoice/" + invoiceId + "/source-lines");
+            var line = original.GetProperty("lines")[0].GetProperty("id").GetGuid();
+            var memo = Input(company, "CreditMemo") with { SourceDocumentId = invoiceId, AdjustmentKind = "Return",
+                AdjustmentReason = "Synthetic return", Lines = [new(company.Item, company.Unit, "1", null, null, null, null, SourceLineId: line)] };
+            var credited = await CommitDocument(owner, company, "CreditMemo", memo, await DocPreview(owner, company, "CreditMemo", memo));
+            Assert.Equal("CM-000001", credited.GetProperty("number").GetString());
+            await Expect((owner == firstOwner ? secondOwner : firstOwner).GetAsync(company.Path + "/SalesInvoice/" + invoiceId), HttpStatusCode.NotFound);
+        }
+    }
+
+    [PostgresFact]
     public async Task VendorFiscalDefaultsAreScopedAndNewInvoicesPinThePublishedLayout()
     {
         const string path = "/api/vendor/fiscal-defaults";

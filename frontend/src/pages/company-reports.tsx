@@ -161,7 +161,9 @@ export function ReportBuilder({ base, branch, grants }: { base: string; branch?:
     </Card>
     {built && <Card className="workspace-card report-panel"><h2>Report results</h2>
       {report.isPending ? <LoadingState /> : report.isError ? <ErrorState>{errorMessage(report.error)}</ErrorState> : <>
-        {grants.includes('Documents.Export') && <div><a className="text-link" href={'/api' + path + '&export=true'} download>Export custom report to Excel</a></div>}
+        {grants.includes('Documents.Export') && <div><Button asChild variant="light">
+          <a href={'/api' + path + '&export=true'} download>Export custom report to Excel</a>
+        </Button></div>}
         {report.data.items.length ? <div className="table-scroll" role="region" aria-label="Custom report results" tabIndex={0}><Table>
           <thead><tr>{report.data.columns.map(column => <th key={column.key} scope="col">{column.label}</th>)}
             {report.data.items[0].id && !report.data.columns.some(x => x.key === 'number') && <th scope="col">Record</th>}

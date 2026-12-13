@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Badge, Button, Card, Dialog, DialogContent, ErrorState, Field, Input, Money, Select } from '@/components/ui'
+import { ArrowLeft, Calculator, Check, ClipboardList, FileMinus2, Plus, ReceiptText, Send } from 'lucide-react'
+import { Badge, Button, Card, Dialog, DialogContent, ErrorState, Field, Input, LoadingState, Money, Select } from '@/components/ui'
 import { api, apiBlob, ApiError, errorMessage, manilaDate } from '@/lib/account-api'
 import { masterRoot, type MasterFields, type MasterMenu } from '@/lib/master-data'
 import {
@@ -15,6 +16,7 @@ import { blankLine, DiscountSelections, DocumentCustomFields, DocumentLineFields
 import { CalculationDetails, DocumentTotals, LineTable } from './document-viewer'
 
 const optional = (value: string) => value.trim() || null
+const DocumentPdfPreview = lazy(() => import('./document-pdf-preview'))
 const leaveWarning = 'Leave this form? Uncommitted document inputs will be lost.'
 export const mayChangeDocumentContext = () => window.dispatchEvent(new Event('efiscal-document-context', { cancelable: true }))
 const emptyHeader = { remarks: '', adjustmentReason: '', adjustmentKind: 'Return', requestedDeliveryDate: '', shippingAddress: '',
@@ -216,11 +218,14 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     } finally { setBusy('') }
   }
 
-  const canReview = lines.length > 0 && !!branchId && !!date && (sourcing === 'direct' ? !!customerId : !!linked.data || !!external.data)
+  const canReview = lines.length > 0 && lines.every(line => !!line.itemId) && !!branchId && !!date &&
+    (sourcing === 'direct' ? !!customerId : !!linked.data || !!external.data)
   const billingCharge = review ? review.billingChargePhp : options.billingChargePhp
   const missingCredits = !!review && (review.availableCredits ?? 0) < review.credits
   const ready = !!review && options.canCommit && review.seriesConfigured && (order || review.senderConfigured && review.recipientReady && !missingCredits)
   const label = procedureName(type)
+  const DocumentIcon = order ? ClipboardList : credit ? FileMinus2 : ReceiptText
+  const SaveIcon = order ? Check : Send
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!review) void preview('totals') }
   const emailChoice =
     <Field id="doc-template-email" label="Email template">
@@ -231,10 +236,15 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
 
   return <div className="doc-stack doc-workstation">
     <Card className="workspace-card doc-panel doc-editor">
-      <div className="doc-toolbar"><div>
-        <Link className="text-link" to={documentsRoot + '/' + type}>Back to register</Link>
-        <h1>New {documentLabels[type]}</h1>
-      </div>{options.development && !order && <Badge tone="warning">Test delivery</Badge>}</div>
+      <header className="doc-editor-header">
+        <Link className="text-link doc-back" to={documentsRoot + '/' + type}><ArrowLeft size={15} aria-hidden="true" /> Back to register</Link>
+        <div className="doc-toolbar">
+          <div className="doc-editor-title"><span className="doc-document-icon"><DocumentIcon size={22} aria-hidden="true" /></span>
+            <div><h1>New {documentLabels[type]}</h1><p className="doc-note">Number assigned on {order ? 'save' : 'posting'}</p></div>
+          </div>
+          {options.development && !order && <Badge tone="warning">Test delivery</Badge>}
+        </div>
+      </header>
       <form className="doc-form" onSubmit={submit} onInvalidCapture={event => {
         let section = (event.target as HTMLElement).closest('details')
         while (section) {
@@ -244,18 +254,18 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       }}>
         <fieldset className="doc-layout doc-fieldset" disabled={!!busy || uncertain}>
           <div className="doc-stack doc-entry-fields">
-            <section className="doc-stack doc-entry-context" aria-labelledby="doc-details-title">
+            <section className="doc-entry-context" aria-labelledby="doc-details-title">
               <h2 id="doc-details-title">{credit ? 'Invoice to credit' : 'Transaction details'}</h2>
-              <div className="doc-grid">
+              <div className="doc-grid doc-header-fields">
                 {sourcing !== 'external' && <Reference searchable base={master} id="doc-customer" label="Customer" kind="customers"
                   value={selectedCustomer} required onChange={changeCustomer} />}
                 <Field id="doc-date" label="Document date"><Input id="doc-date" type="date" value={date}
                   onChange={e => { modify(); setDate(e.target.value) }} required /></Field>
                 <Field id="doc-branch" label="Document branch"><Select id="doc-branch" value={branchId} required onChange={e => { modify(); setBranchId(e.target.value) }}>
                   <option value="">Select branch</option>{options.branches.map(x => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}</Select></Field>
-                {!order && !credit && <Field id="doc-source-mode" label="Invoice source"><Select id="doc-source-mode" value={sourcing} onChange={e => changeSource(e.target.value)}>
-                  <option value="direct">Direct invoice</option><option value="internal">Committed eFiscal Sales Order</option>
-                  {options.development && <option value="external">{incoming ? 'Connected source order' : 'External Sales Order development fixture'}</option>}</Select></Field>}
+                {!order && !credit && options.development && <Field id="doc-source-mode" label="Invoice source"><Select id="doc-source-mode" value={sourcing} onChange={e => changeSource(e.target.value)}>
+                  <option value="direct">Direct entry</option><option value="internal">From a Sales Order</option>
+                  {options.development && <option value="external">{incoming ? 'Connected source order' : 'External Sales Order (test)'}</option>}</Select></Field>}
                 {credit && <Field id="adjustment-kind" label="Adjustment type"><Select id="adjustment-kind" value={header.adjustmentKind}
                   onChange={e => changeHeader('adjustmentKind', e.target.value)}><option value="Return">Quantity return</option>
                   <option value="PriceAdjustment">Price adjustment amount</option></Select></Field>}
@@ -297,7 +307,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                           discountGroupIds: line.lineDiscountIds ?? null }),
                       })}>Add {line.itemCode} from source</Button>
                   </li>)}</ul>
-                  {!credit && <p className="doc-note">Order lines carry over their price, tax group, and commercial line discounts. Review document discounts and statutory eligibility separately.</p>}
                 </>}
               </div>}
               {sourcing === 'external' && (external.isError ? <ErrorState>{errorMessage(external.error)}</ErrorState> : external.data && <div className="doc-stack">
@@ -312,23 +321,25 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             <section className="doc-entry" aria-labelledby="doc-entry-title">
               <div className="doc-entry-header">
                 <h2 id="doc-entry-title">{credit ? 'Lines to credit' : 'Line items'}</h2>
+                <span className="doc-note">{lines.length} {lines.length === 1 ? 'line' : 'lines'}</span>
               </div>
-              {!credit && <div className="doc-line-grid doc-column-headings" aria-hidden="true">
-                <span>#</span><span>Product or service</span><span>Qty</span><span>Rate</span>
-                <span>Discount</span><span>Tax</span><span>Amount{review ? ' (' + review.currency + ')' : ''}</span><span />
-              </div>}
+              <div className={credit ? 'doc-line-grid doc-credit-line doc-column-headings' : 'doc-line-grid doc-column-headings'} aria-hidden="true">
+                <span>#</span><span>Item or service</span><span>{amountOnly ? 'Credit amount' : 'Qty'}</span>
+                {!credit && <><span>Unit price</span><span>Discount</span><span>Tax / WHT</span></>}
+                <span>Amount{review ? ' (' + review.currency + ')' : ''}</span><span />
+              </div>
               {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} calculated={review?.lines.find(result => result.position === index + 1)} type={type} master={master} menu={menu.data}
                 linked={sourcing === 'internal'} insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined} source={linked.data?.lines.find(x => x.id === line.sourceLineId)} amountOnly={amountOnly}
                 change={value => { modify(); setLines(current => current.map(item => item.key === line.key ? { ...item, ...value } : item)) }}
                 remove={lines.length > 1 || sourcing !== 'direct' ? () => { modify(); setLines(previous => previous.filter(x => x.key !== line.key)) } : undefined} />)}
               {!lines.length && <p className="doc-entry-empty">Select a source document and add the lines to include.</p>}
               {sourcing === 'direct' && <div className="doc-entry-footer">
-                <Button type="button" variant="light" disabled={lines.length >= 100} onClick={() => append()}>Add line</Button>
+                <Button type="button" variant="light" disabled={lines.length >= 100} onClick={() => append()}><Plus size={15} aria-hidden="true" /> Add line</Button>
               </div>}
             </section>
           </div>
           <section className="doc-stack doc-entry-settings" aria-labelledby="doc-settings-title">
-            <h2 id="doc-settings-title">Transaction settings</h2>
+            <h2 id="doc-settings-title">Additional details</h2>
             <nav aria-label="Fiscal setup" className="doc-fiscal-links">
               {[
                 ['tax-groups', 'Tax groups'], ['discount-groups', 'Discount groups'], ['withholding-reference', 'Withholding tax'],
@@ -337,8 +348,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   target="_blank" rel="noreferrer">{title}</Link>)}
               {canManageCompany && <Link className="text-link" to={numberingPath} target="_blank" rel="noreferrer">Document numbering</Link>}
             </nav>
-            <p className="doc-note">{credit ? 'Credit Memos use the original invoice’s eligible amounts.' :
-              'Use the line grid for tax and discounts. Withholding rates are available for reference.'}</p>
             <details className="doc-option"><summary>Terms, references and notes</summary><div className="doc-grid">
               {!credit && <>
                 <Field id="doc-currency" label="Currency code"><Input id="doc-currency" maxLength={3} placeholder="Customer default or PHP" value={currency}
@@ -391,8 +400,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             </details>}
           </section>
           <aside className="doc-review" aria-labelledby="doc-review-title">
-            <h2 id="doc-review-title">Review &amp; {order ? 'save' : 'send'}</h2>
-            {!review && <p>Select {credit ? 'the original invoice and the lines to credit' : 'a customer or source and add at least one line'}, then calculate totals.</p>}
+            <h2 id="doc-review-title">Transaction totals</h2>
+            {!review && <dl className="doc-unquoted-total"><div><dt>{order ? 'Order total' : 'Net amount due'}</dt><dd>—</dd></div></dl>}
             {error && <ErrorState>{error}</ErrorState>}
             {!options.canCommit && <p className="doc-warning">Production issuance requires verified authorizations. Preview is available.</p>}
             {review && <div className="doc-stack">
@@ -428,10 +437,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               : <>Pay as you go · <Money amount={billingCharge} /> to post this {documentLabels[type]}</>}</p>}
             {!order && missingCredits && options.canBuyCredits &&
               <a className="text-link" href="/portal/client/credits#buy-credits" target="_blank" rel="noreferrer">Buy Credits in a new tab</a>}
-            <div className="doc-review-actions">
-              {review ? <Button type="button" disabled={!ready} onClick={() => order ? void commit() : setConfirm(true)}>{label}</Button>
-                : <Button type="submit" disabled={!canReview}>{busy === 'totals' ? 'Calculating…' : 'Calculate totals'}</Button>}
-            </div>
             {review && !order && <div className="doc-actions doc-preview-actions">
               <Button type="button" variant="ghost" onClick={() => void preview('pdf')}>Preview PDF</Button>
               <Button type="button" variant="ghost" onClick={() => void preview('email')}>Preview email</Button>
@@ -453,6 +458,21 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               </div>
             </details>}
           </aside>
+          <div className="doc-posting-bar">
+            <div className="doc-posting-status" role="status">
+              {busy === 'commit' ? 'Posting transaction…' : review ? <>
+                <strong>{review.currency} {review.totals.amountDue}</strong>
+                <span>{order ? 'Order total' : 'Net amount due'}</span>
+                {!ready && <a className="text-link" href="#doc-review-title">Review requirements</a>}
+              </> : <span>{canReview ? 'Calculate totals to review the transaction.' :
+                credit ? 'Select an invoice and add lines to credit.' : 'Select a customer and enter at least one line.'}</span>}
+            </div>
+            {review ? options.canCommit && <Button type="button" disabled={!ready} onClick={() => order ? void commit() : setConfirm(true)}>
+              <SaveIcon size={16} aria-hidden="true" /> {label}
+            </Button> : <Button type="submit" disabled={!canReview}>
+              <Calculator size={16} aria-hidden="true" /> {busy === 'totals' ? 'Calculating…' : 'Calculate totals'}
+            </Button>}
+          </div>
         </fieldset>
       </form>
       {uncertain && <div className="doc-actions">
@@ -462,8 +482,9 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     </Card>
     {pdf && <Card className="workspace-card doc-panel">
       <h3>Uncommitted PDF preview</h3>
-      <iframe className="doc-inline-preview" title="Uncommitted PDF preview" src={pdf} />
-      <a className="text-link" href={pdf} target="_blank" rel="noreferrer">Open preview in a new tab</a>
+      <Suspense fallback={<LoadingState label="Loading PDF preview…" />}>
+        <DocumentPdfPreview key={pdf} url={pdf} />
+      </Suspense>
     </Card>}
     {email && <Card className="workspace-card doc-panel">
       <h3>Email preview</h3><p>Recipient {email.recipient ?? 'Select an authorized address'}</p><strong>{email.subject}</strong>

@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import { Download } from 'lucide-react'
 import { Button, Card, Dialog, DialogContent, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
-import { api, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
+import { api, apiBlob, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
 import { documentsRoot, type DocumentType } from '@/lib/document-api'
 
 type AuditRow = { id: number; at: string; actor: string; action: string; branch: string | null;
@@ -17,10 +18,26 @@ export function CompanyAudit({ base, grants }: { base: string; grants: string[] 
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<AuditRow>()
   const [page, setPage] = useState(1)
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
   const path = base + '/reports/audit?' + new URLSearchParams({ ...period, page: String(page),
     ...(activity ? { activity } : {}), ...(search ? { q: search } : {}) })
   const query = useQuery({ queryKey: ['company-audit', path], queryFn: () => api<AuditPage>(path), retry: false })
   const permissions = { SalesOrder: 'SalesOrder.View', SalesInvoice: 'Invoice.View', CreditMemo: 'CreditMemo.View' }
+  async function exportAudit() {
+    setExporting(true)
+    setExportError('')
+    try {
+      const file = await apiBlob(path + '&export=true&all=true', 'GET')
+      const url = URL.createObjectURL(file)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'efiscal-company-audit.xlsx'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error) { setExportError(errorMessage(error)) }
+    finally { setExporting(false) }
+  }
   return <Card className="workspace-card workspace-stack">
     <h2>Company audit trail</h2>
     <div className="form-grid">
@@ -45,7 +62,9 @@ export function CompanyAudit({ base, grants }: { base: string; grants: string[] 
       <Button type="submit">Search</Button>
     </form>
     {query.isPending ? <LoadingState /> : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState> : <>
-      {grants.includes('Documents.Export') && <div><a className="text-link" href={'/api' + path + '&export=true'} download>Export this page as Excel</a></div>}
+      {grants.includes('Documents.Export') && <div><Button type="button" variant="light" disabled={exporting}
+        onClick={() => void exportAudit()}><Download size={16} aria-hidden="true" />{exporting ? 'Exporting…' : 'Export filtered audit to Excel'}</Button></div>}
+      {exportError && <ErrorState>{exportError}</ErrorState>}
       {query.data.items.length ? <Table aria-label="Company audit trail">
         <thead><tr>{['Time · Manila', 'User', 'Action', 'Branch', 'Transaction', 'Details'].map(label =>
           <th key={label} scope="col">{label}</th>)}</tr></thead>

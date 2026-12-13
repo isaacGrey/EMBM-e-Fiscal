@@ -82,7 +82,7 @@ function Register({ base, master, type, options }: { base: string; master: strin
       <div className="doc-actions">
         {options.canWrite && <Button asChild><Link to={documentsRoot + '/' + type + '/new'}>New {documentLabels[type]}</Link></Button>}
         {options.canExport && <>
-          <a className="text-link" href={'/api' + path + '&export=true&format=xlsx'} download>Export Excel</a>
+          <Button asChild variant="light"><a href={'/api' + path + '&export=true&format=xlsx'} download>Export Excel</a></Button>
           <a className="text-link" href={'/api' + path + '&export=true'} download>Export CSV</a>
         </>}
       </div>
@@ -99,10 +99,10 @@ function Register({ base, master, type, options }: { base: string; master: strin
       {text('source', 'Source reference')}
       {type !== 'SalesOrder' && select('delivery', 'Electronic delivery', ['PendingPdf', 'Queued', 'Sending', 'AcceptedByProvider', 'Failed', 'RetryScheduled', 'RequiresReview', 'Delivered', 'Bounced'])}
       {select('accounting', 'Accounting synchronization', ['AwaitingConnection', 'NotConfigured'])}
-      {select('regulator', 'BIR reporting', ['AuthorizationRequired', 'NotApplicable'])}
-      <Field id="register-charged" label="Credit consumption"><Select id="register-charged" value={filters.charged} onChange={e => change('charged', e.target.value)}>
+      {type !== 'SalesOrder' && select('regulator', 'BIR reporting', ['AuthorizationRequired', 'NotApplicable'])}
+      {type !== 'SalesOrder' && <Field id="register-charged" label="Credit consumption"><Select id="register-charged" value={filters.charged} onChange={e => change('charged', e.target.value)}>
         <option value="">All</option><option value="true">One credit</option><option value="false">Zero credits</option>
-      </Select></Field>
+      </Select></Field>}
     </div></details>
     {query.isPending ? <LoadingState /> : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState> :
       query.data.items.length ? <div className="doc-table" role="region" aria-label={documentLabels[type] + ' records'} tabIndex={0}>

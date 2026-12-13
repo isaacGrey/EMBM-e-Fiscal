@@ -65,13 +65,16 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
   const discountOptions = [{ value: 'none', label: 'No discount' }, ...(multiple ? [{ value: 'multiple', label: 'Multiple discounts' }] : [])]
   return <fieldset className="doc-line">
     <legend>Line {index + 1}</legend>
-    {linked && source && <p className="doc-note">{source.itemCode} · {source.description} · {source.remainingQuantity} remaining of {source.quantity}
-      {credit && ' · ' + source.remainingAmount + ' remaining amount · ' + source.usedAmount + ' credited'}</p>}
     <div className={credit ? 'doc-line-grid doc-credit-line' : 'doc-line-grid'}>
-      {!credit && <span className="doc-row-number" aria-hidden="true">{index + 1}</span>}
-      {!credit && linked && source && <span className="doc-line-source">{source.itemCode}</span>}
-      {(!linked || !source && !credit) && <Reference searchable base={master} kind="items" id={id + '-item'} label={'Item for line ' + (index + 1)}
-        value={line.itemId} onChange={itemId => change({ itemId, unitId: '' })} required disabled={linked} />}
+      <span className="doc-row-number" aria-hidden="true">{index + 1}</span>
+      <div className="doc-item-cell">
+        {source ? <div className="doc-line-source">
+          <strong>{source.itemCode}</strong><span>{source.description}</span>
+          <small>{source.remainingQuantity} {source.unitCode} remaining{credit && ' · ' + source.remainingAmount + ' creditable'}</small>
+        </div> : credit ? <span className="doc-line-source">Original invoice line</span> :
+          <Reference searchable base={master} kind="items" id={id + '-item'} label={'Item for line ' + (index + 1)}
+            value={line.itemId} onChange={itemId => change({ itemId, unitId: '' })} required disabled={linked} />}
+      </div>
       {amountOnly ? <Field id={id + '-amount'} label={'Credit amount for line ' + (index + 1)}>
         <Input id={id + '-amount'} value={line.adjustmentAmount} onChange={event => change({ adjustmentAmount: event.target.value })}
           inputMode="decimal" placeholder={source?.remainingAmount ?? ''} required />
@@ -92,9 +95,13 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           </output>}
         </div>
         <div className="doc-line-breakdown">
-          <Reference searchable base={master} kind="tax-groups" id={id + '-tax'} label={'Tax group for line ' + (index + 1)}
+          <Reference searchable base={master} kind="tax-groups" id={id + '-tax'} label={'Tax and WHT group for line ' + (index + 1)}
             value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Default tax" />
-          {calculated && <output aria-label={'Applied VAT for line ' + (index + 1)}>VAT {calculated.vat}</output>}
+          {calculated && <output aria-label={'Applied tax for line ' + (index + 1)}>
+            VAT {calculated.vat}
+            {Number(calculated.incomeWithholding) !== 0 && ' · CWT ' + calculated.incomeWithholding}
+            {Number(calculated.vatWithholding) !== 0 && ' · WHT VAT ' + calculated.vatWithholding}
+          </output>}
         </div>
       </>}
       <div className="doc-line-total"><span>Amount</span><output aria-label={'Amount for line ' + (index + 1)}>{calculated?.total ?? '—'}</output></div>

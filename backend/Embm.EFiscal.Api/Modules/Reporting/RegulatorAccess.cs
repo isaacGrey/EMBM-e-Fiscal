@@ -247,7 +247,7 @@ internal static partial class RegulatorAccess
             : Results.Ok(response);
     }
 
-    internal static IResult Excel(Batch result, string category, int page)
+    internal static IResult Excel(Batch result, string category, int? page)
     {
         var items = System.Text.Json.JsonSerializer.SerializeToElement(result.Items, DocumentRules.Json);
         var columns = items.GetArrayLength() == 0 ? [] : items[0].EnumerateObject().Select(x => x.Name).ToArray();
@@ -255,13 +255,13 @@ internal static partial class RegulatorAccess
         foreach (var item in items.EnumerateArray())
             table.Add(columns.Select(key => item.GetProperty(key).ToString()).ToArray());
         return Results.File(MasterSpreadsheet.Write(table, "xlsx", "Report"), MasterSpreadsheet.ExcelMediaType,
-            $"efiscal-{category}-page-{page}.xlsx");
+            page.HasValue ? $"efiscal-{category}-page-{page}.xlsx" : $"efiscal-{category}.xlsx");
     }
 
     internal static void MapCompanyAudit(this WebApplication app)
     {
         app.MapGet("/api/workspace/{subscriber:guid}/companies/{company:guid}/reports/audit",
-            async (Guid subscriber, Guid company, DateOnly from, DateOnly through, string? activity, string? q, int? page, bool? export,
+            async (Guid subscriber, Guid company, DateOnly from, DateOnly through, string? activity, string? q, int? page, bool? export, bool? all,
                 HttpContext http, EfiscalDbContext db, CancellationToken ct) =>
             {
                 var access = await TenantAccess.ResolveAsync(db, http, subscriber, "Reports.View", ct, existingRecords: true);
@@ -270,8 +270,12 @@ internal static partial class RegulatorAccess
                 if (from.Year < 2000 || through < from || through.DayNumber - from.DayNumber > 366 || page is < 1 or > 10000 ||
                     activity is not (null or "session" or "access" or "action") || !ApiSupport.Optional(q, 120))
                     return ApiSupport.Invalid("scope", "Select up to one year and supported audit filters.");
-                var result = await AuditPage(db, subscriber, company, null, null, from, through, activity, (q ?? "").Trim(), page ?? 1, ct);
-                return export == true ? Excel(result, "company-audit", page ?? 1) : Results.Ok(result);
+                var fullExport = export == true && all == true;
+                var result = await AuditPage(db, subscriber, company, null, null, from, through, activity, (q ?? "").Trim(),
+                    fullExport ? 1 : page ?? 1, ct, fullExport ? 1000 : PageSize);
+                if (fullExport && result.HasMore)
+                    return ApiSupport.Invalid("export", "Narrow your audit filters to 1,000 events or fewer.");
+                return export == true ? Excel(result, "company-audit", fullExport ? null : page ?? 1) : Results.Ok(result);
             }).RequireAuthorization("customer").AddEndpointFilter(ApiSupport.Protect)
             .WithMetadata(new CompanyActivity.TransientOperation());
     }
@@ -304,7 +308,7 @@ internal static partial class RegulatorAccess
     }
 
     internal static Task<Batch> AuditPage(EfiscalDbContext db, Guid subscriber, Guid company, Guid? branch, string? district,
-        DateOnly fromDate, DateOnly through, string? activity, string? search, int page, CancellationToken ct)
+        DateOnly fromDate, DateOnly through, string? activity, string? search, int page, CancellationToken ct, int pageSize = PageSize)
     {
         var documents = db.FiscalDocuments.Where(x => x.SubscriberId == subscriber && x.CompanyId == company &&
             (district == null || x.DevelopmentFixture));
@@ -340,7 +344,7 @@ internal static partial class RegulatorAccess
                 x.Endpoint != null && x.Endpoint.ToUpper().Contains(term) ||
                 x.documentNumber != null && x.documentNumber.ToUpper().Contains(term));
         }
-        return Page(rows.OrderByDescending(x => x.At).ThenByDescending(x => x.Id), page, ct);
+        return Page(rows.OrderByDescending(x => x.At).ThenByDescending(x => x.Id), page, ct, pageSize);
     }
 
     private static async Task<Batch> CompanyPage(EfiscalDbContext db, Guid subscriber, Guid company, Guid? branch,
@@ -363,10 +367,10 @@ internal static partial class RegulatorAccess
             .Select(b => new { company = companyName, taxpayer.Tin, taxpayer.VatStatus, branch = b.Name, branchCode = b.Code, b.rdo }), page, ct);
     }
 
-    private static async Task<Batch> Page<T>(IQueryable<T> rows, int page, CancellationToken ct)
+    private static async Task<Batch> Page<T>(IQueryable<T> rows, int page, CancellationToken ct, int pageSize = PageSize)
     {
-        var items = await rows.Skip((page - 1) * PageSize).Take(PageSize + 1).ToArrayAsync(ct);
-        return new(items[..Math.Min(items.Length, PageSize)], items.Length > PageSize);
+        var items = await rows.Skip((page - 1) * pageSize).Take(pageSize + 1).ToArrayAsync(ct);
+        return new(items[..Math.Min(items.Length, pageSize)], items.Length > pageSize);
     }
 
     [GeneratedRegex(@"\A[0-9]{3}[A-Z]?\z")]

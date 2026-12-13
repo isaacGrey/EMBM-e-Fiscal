@@ -1,6 +1,7 @@
 using System.Net;
 using System.IO.Compression;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml.Linq;
 using Embm.EFiscal.Api.Infrastructure;
@@ -121,7 +122,8 @@ public sealed partial class IdentityTenantTests
                 ["ClientIntake:PublicOrigin"] = "http://127.0.0.1:5173",
             })));
         using var contact = manual.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        using var vendor = await ConnectorVendor(TenantEndpoints.OnboardClients, VendorBillingEndpoints.Manage);
+        using var vendor = await ConnectorVendor(TenantEndpoints.OnboardClients, VendorBillingEndpoints.Manage,
+            Modules.Reporting.VendorRegulatorAccess.Manage);
         using var ungranted = await ConnectorVendor();
         using var onboardingOnly = await ConnectorVendor(TenantEndpoints.OnboardClients);
         using var emailManager = await ConnectorVendor(OfficialEmail.Manage);
@@ -183,6 +185,12 @@ public sealed partial class IdentityTenantTests
         });
 
         var create = $"/api/vendor/onboarding/{tenant}/companies";
+        var shortSeries = Form("MANUAL") with
+        {
+            Numbering = [new("SalesInvoice", "SI-", 5, 1, ManilaToday()), new("SalesOrder", "SO-", 6, 1, ManilaToday()),
+                new("CreditMemo", "CM-", 6, 1, ManilaToday())]
+        };
+        await Expect(Mutate(vendor, create, shortSeries), HttpStatusCode.BadRequest);
         using var created = await Mutate(vendor, create, Form("MANUAL"));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var companyRow = await created.Content.ReadFromJsonAsync<JsonElement>();
@@ -213,6 +221,7 @@ public sealed partial class IdentityTenantTests
         order = order with { Lines = [order.Lines![0] with { DiscountGroupIds = [discount] }] };
         var savedOrder = await CommitDocument(contact, fixture, orderType, order, await DocPreview(contact, fixture, orderType, order));
         var orderId = savedOrder.GetProperty("id").GetGuid();
+        Assert.Equal("SO-000001", savedOrder.GetProperty("number").GetString());
         Assert.Equal(0, savedOrder.GetProperty("credits").GetInt32());
         var otherBuyer = await Add(contact, master, "customers", "OTHER-BUYER", new
         {
@@ -239,6 +248,7 @@ public sealed partial class IdentityTenantTests
         Assert.Equal("10", invoicePreview.GetProperty("totals").GetProperty("commercialDiscount").GetString());
         var invoiceRow = await CommitDocument(contact, fixture, invoiceType, invoice, invoicePreview);
         var invoiceId = invoiceRow.GetProperty("id").GetGuid();
+        Assert.Equal("SI-000001", invoiceRow.GetProperty("number").GetString());
         Assert.Empty((await Json(contact, $"{invoiceSources}?customer={fixture.Customer}")).EnumerateArray());
         var creditSources = fixture.Path + "/CreditMemo/customer-sources";
         Assert.Equal(invoiceId, Assert.Single((await Json(contact, $"{creditSources}?customer={fixture.Customer}&adjustment=Return"))
@@ -250,7 +260,20 @@ public sealed partial class IdentityTenantTests
             Lines = [new(fixture.Item, fixture.Unit, "1", null, null, null, null,
                 SourceLineId: invoiceSource.GetProperty("lines")[0].GetProperty("id").GetGuid())] };
         var memoRow = await CommitDocument(contact, fixture, memoType, memo, await DocPreview(contact, fixture, memoType, memo));
+        Assert.Equal("CM-000001", memoRow.GetProperty("number").GetString());
         Assert.Equal(3, await Balance(contact, tenant));
+        var issuedPath = fixture.Path + "/SalesInvoice/" + invoiceId;
+        var delivered = await WaitForDocument(contact, issuedPath,
+            row => row.GetProperty("electronicDelivery").GetString() == "AcceptedByProvider");
+        var attempt = Assert.Single(delivered.GetProperty("delivery").EnumerateArray());
+        var issuedPdf = await contact.GetByteArrayAsync(issuedPath + "/pdf");
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(issuedPdf)), attempt.GetProperty("attachmentSha256").GetString());
+        var mailReference = attempt.GetProperty("providerReference").GetString();
+        using (var envelope = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(_mail, "issued-documents", mailReference + ".json"))))
+        {
+            Assert.Equal("buyer@example.test", envelope.RootElement.GetProperty("recipient").GetString());
+            Assert.Equal(issuedPdf, envelope.RootElement.GetProperty("attachment").GetBytesFromBase64());
+        }
         foreach (var (type, document) in new[] { (orderType, savedOrder), (invoiceType, invoiceRow), (memoType, memoRow) })
         {
             var registerPath = fixture.Path + "/" + type;
@@ -283,7 +306,33 @@ public sealed partial class IdentityTenantTests
         var accessEvents = (await Json(contact, auditPath + "&activity=access&q=" + memoNumber)).GetProperty("items").EnumerateArray().ToArray();
         Assert.Contains(accessEvents, x => x.GetProperty("documentNumber").GetString() == memoNumber &&
             x.GetProperty("method").GetString() == "GET" && x.GetProperty("statusCode").GetInt32() == 200);
-        using var auditWorkbook = await contact.GetAsync(auditPath + "&export=true");
+        using var auditWorkbook = await contact.GetAsync(auditPath + "&export=true&all=true&page=2");
         Assert.Equal(Modules.MasterData.MasterSpreadsheet.ExcelMediaType, auditWorkbook.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("efiscal-company-audit.xlsx", auditWorkbook.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+        using (var archive = new ZipArchive(await auditWorkbook.Content.ReadAsStreamAsync()))
+        using (var sheet = archive.GetEntry("xl/worksheets/sheet1.xml")!.Open())
+            Assert.Contains(XDocument.Load(sheet).Descendants(), cell => cell.Value == "CM-000001");
+
+        var birAccess = $"/api/vendor/companies/{tenant}/{company}/bir-access";
+        var regulator = new { email = Email("manual-flow-regulator"), fullName = "Synthetic BIR reviewer", password = _password };
+        var regulatorId = (await RequestJson(vendor, birAccess + "/identities", regulator)).GetProperty("userId").GetGuid();
+        var assignment = await RequestJson(vendor, birAccess + "/grants", new
+        {
+            userId = regulatorId, categories = new[] { "company", "documents", "sales-orders", "delivery", "audit" }, canExport = true,
+            reference = "Synthetic workflow review", startsAt = DateTimeOffset.UtcNow.AddMinutes(-1), expiresAt = DateTimeOffset.UtcNow.AddDays(1)
+        });
+        using var reader = Browser();
+        await Expect(Mutate(reader, "/api/auth/bir/login", regulator), HttpStatusCode.NoContent);
+        var scope = $"?grantId={assignment.GetProperty("id").GetGuid()}&subscriberId={tenant}&companyId={company}" +
+            $"&rdo=001&from={order.Date:yyyy-MM-dd}&through={order.Date:yyyy-MM-dd}";
+        var fiscal = (await Json(reader, "/api/bir/records/documents" + scope)).GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(2, fiscal.Length);
+        Assert.Contains(fiscal, row => row.GetProperty("id").GetGuid() == invoiceId);
+        Assert.Equal(orderId, Assert.Single((await Json(reader, "/api/bir/records/sales-orders" + scope))
+            .GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        await Expect(reader.GetAsync("/api/bir/records/documents" + scope.Replace("rdo=001", "rdo=009")), HttpStatusCode.NotFound);
+        await Expect(Mutate(reader, fixture.Path + "/SalesInvoice/commit", new { }), HttpStatusCode.Forbidden);
+        using var birWorkbook = await reader.GetAsync("/api/bir/records/audit" + scope + "&export=true&format=xlsx");
+        Assert.Equal(Modules.MasterData.MasterSpreadsheet.ExcelMediaType, birWorkbook.Content.Headers.ContentType?.MediaType);
     }
 }
