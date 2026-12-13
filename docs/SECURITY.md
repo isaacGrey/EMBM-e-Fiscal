@@ -43,6 +43,8 @@ Treat specifications as untrusted data. Limit upload sizes, path and schema comp
 
 Separate vendor application secrets from company authorization tokens. Enforce scoped access, tenant isolation, secret rotation, connection revocation, rate limits, idempotency and safe retries. Redact credentials and confidential data from diagnostics. Vendor testing runs against synthetic fixtures or authorized sandboxes, with production writes disabled. Publish only reviewed versions. Audit approval, connection and execution decisions and support immediate disablement.
 
+The AccountingSuite Development bridge signs the exact UTF-8 payload with its enrolled P-256 key. The signature covers the protocol operation, registration, UTC time, sequence, versions and resource observation. A time-limited challenge is consumed when the enrolled key is stored. The subscriber lock serializes sequence updates, owner binding and revocation. The Windows process holds the private key in CNG and protects its local settings with user-scoped DPAPI. The test provider client permits loopback only, disables redirects and proxies, and issues fixed metadata and synthetic invoice reads. [Bridge setup](ACCOUNTINGSUITE_LOCAL_SETUP.md#enroll-the-read-only-development-bridge)
+
 
 ### Phase 7 controls
 

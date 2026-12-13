@@ -1,5 +1,8 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
+using Embm.EFiscal.AccountingSuite;
 using Embm.EFiscal.Api.Modules.Connect;
 using Embm.EFiscal.Api.Modules.Documents;
 using Embm.EFiscal.Api.Modules.Tenants;
@@ -93,6 +96,73 @@ public sealed class AccountingSuiteTests
 
 public sealed partial class IdentityTenantTests
 {
+    [PostgresFact]
+    public async Task AccountingSuiteBridgeProofBindsOneResourceAndRejectsReplayAndRevocation()
+    {
+        using var owner = await BillingBuyer();
+        var company = await PaidCompany(owner, "ACS-AGENT");
+        var sibling = await CreateCompany(owner, company.Subscriber, "ACS-AGENT-SIBLING");
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var wrongKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var registrationPath = ConnectPath(company) + "/bridge/registrations";
+        using var registered = await Mutate(owner, registrationPath, new
+        {
+            publicKeyFingerprint = BridgeProtocol.Fingerprint(key.ExportSubjectPublicKeyInfo()),
+            agentVersion = BridgeProtocol.AgentVersion,
+            installedAdapters = new[] { new { code = "accountingsuite", version = BridgeProtocol.AdapterVersion } }
+        });
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+        using var entry = JsonDocument.Parse(await registered.Content.ReadAsStringAsync());
+        var id = entry.RootElement.GetProperty("id").GetGuid();
+        using var agent = _app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var transport = $"{BridgeProtocol.Route}/{id:D}";
+        var bind = $"{registrationPath}/{id:D}/bind-resource";
+        var resource = new BridgeResource(Guid.NewGuid(), new string('A', 64));
+        var changed = resource with { Schema = new string('B', 64) };
+        BridgeMessage Message(string operation, long sequence, BridgeResource? observation = null) =>
+            new(id, operation, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), sequence,
+                BridgeProtocol.AgentVersion, BridgeProtocol.AdapterVersion, null, null, observation);
+        Task<HttpResponseMessage> Send(string route, BridgeMessage message, ECDsa signer) =>
+            agent.PostAsJsonAsync(transport + route, BridgeProtocol.Sign(signer, message));
+        async Task<string?> Status()
+        {
+            var view = await Json(owner, registrationPath);
+            return view.GetProperty("items").EnumerateArray().Single().GetProperty("status").GetString();
+        }
+
+        await Expect(Send("/heartbeat", Message(BridgeProtocol.Heartbeat, 1, resource), key), HttpStatusCode.Unauthorized);
+        using var challenge = await agent.PostAsync(transport + "/challenge", null);
+        Assert.Equal(HttpStatusCode.OK, challenge.StatusCode);
+        var token = (await challenge.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challenge").GetString();
+        var enrollment = Message(BridgeProtocol.Enroll, 1) with
+        {
+            Challenge = token, PublicKey = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo())
+        };
+        await Expect(Send("/enroll", enrollment, wrongKey), HttpStatusCode.Unauthorized);
+        await Expect(Send("/enroll", enrollment, key), HttpStatusCode.OK);
+        await Expect(Send("/enroll", enrollment, key), HttpStatusCode.Unauthorized);
+        await Expect(Mutate(owner, bind, resource), HttpStatusCode.Conflict);
+        await Expect(Send("/heartbeat", Message(BridgeProtocol.Heartbeat, 2, resource) with { Timestamp = 0 }, key),
+            HttpStatusCode.Unauthorized);
+        var heartbeat = Message(BridgeProtocol.Heartbeat, 2, resource);
+        var attempts = await Task.WhenAll(Send("/heartbeat", heartbeat, key), Send("/heartbeat", heartbeat, key));
+        Assert.Single(attempts, x => x.StatusCode == HttpStatusCode.OK);
+        Assert.Single(attempts, x => x.StatusCode == HttpStatusCode.Unauthorized);
+        foreach (var result in attempts) result.Dispose();
+        Assert.Equal("Awaiting Binding", await Status());
+        var foreignBind = $"/api/workspace/{company.Subscriber}/companies/{sibling}/connect/bridge/registrations/{id:D}/bind-resource";
+        await Expect(Mutate(owner, foreignBind, resource), HttpStatusCode.NotFound);
+        await Expect(Mutate(owner, bind, changed), HttpStatusCode.Conflict);
+        await Expect(Mutate(owner, bind, resource), HttpStatusCode.OK);
+        Assert.Equal("Bound Read Only", await Status());
+        await Expect(Send("/heartbeat", Message(BridgeProtocol.Heartbeat, 3, changed), key), HttpStatusCode.OK);
+        Assert.Equal("Resource Changed", await Status());
+        await Expect(Mutate(owner, bind, changed), HttpStatusCode.Conflict);
+        await Expect(Mutate(owner, $"{registrationPath}/{id:D}/revoke"), HttpStatusCode.OK);
+        await Expect(Send("/heartbeat", Message(BridgeProtocol.Heartbeat, 4, resource), key), HttpStatusCode.Unauthorized);
+        Assert.Equal("Revoked", await Status());
+    }
+
     [PostgresFact]
     public async Task AccountingSuiteMarketplaceAndBridgeEnforceOneRegistrationPerSubscriber()
     {

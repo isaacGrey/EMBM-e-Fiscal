@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Embm.EFiscal.AccountingSuite;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.EntityFrameworkCore;
@@ -38,6 +39,7 @@ internal static partial class ClientConnectEndpoints
         group.MapGet("/bridge/registrations", ListBridges).AddEndpointFilter(Access(Manage));
         group.MapPost("/bridge/registrations", RegisterBridge).AddEndpointFilter(Access(Manage, true));
         group.MapPost("/bridge/registrations/{id:guid}/revoke", RevokeBridge).AddEndpointFilter(Access(Manage, true));
+        group.MapPost("/bridge/registrations/{id:guid}/bind-resource", BindBridgeResource).AddEndpointFilter(Access(Manage, true));
     }
 
     private static IQueryable<DesktopAgentRegistration> BridgeScope(EfiscalDbContext db, Guid subscriber, Guid company) =>
@@ -48,7 +50,7 @@ internal static partial class ClientConnectEndpoints
         if (!MockAccess(http)) return TenantAccess.Missing();
         var registrations = await BridgeScope(db, subscriber, company).AsNoTracking()
             .OrderByDescending(x => x.RegisteredAt).Take(100).ToArrayAsync(ct);
-        return Results.Ok(new { items = registrations.Select(BridgeView), runtimeAvailable = false });
+        return Results.Ok(new { items = registrations.Select(BridgeView), runtimeAvailable = false, readOnlyBridgeAvailable = true });
     }
 
     private static async Task<IResult> RegisterBridge(Guid subscriber, Guid company, BridgeRegistrationInput input, HttpContext http,
@@ -101,10 +103,32 @@ internal static partial class ClientConnectEndpoints
         return Results.Ok(BridgeView(row));
     }
 
+    private static async Task<IResult> BindBridgeResource(Guid subscriber, Guid company, Guid id, BridgeResource input,
+        HttpContext http, EfiscalDbContext db, ConnectionRuntime runtime, CancellationToken ct)
+    {
+        if (!MockAccess(http) || !Grant(http).IsOwner ||
+            !await runtime.AccountingSuiteAllowed(Grant(http).Subscriber, await runtime.Plan(subscriber, ct), ct))
+            return TenantAccess.Missing();
+        var row = await BridgeScope(db, subscriber, company).SingleOrDefaultAsync(x => x.Id == id && x.RevokedAt == null, ct);
+        if (row is null || !AccountingSuiteBridge.Installed(row)) return TenantAccess.Missing();
+        if (!AccountingSuiteBridge.Fresh(row) || input.ResourceId == Guid.Empty ||
+            input.ResourceId != row.ObservedResourceId || input.Schema != row.ObservedSchema)
+            return Conflict("The agent must report the selected resource and schema before binding.");
+        if (row.BoundAt is not null)
+            return row.BoundResourceId == input.ResourceId && row.BoundSchema == input.Schema
+                ? Results.Ok(BridgeView(row)) : Conflict("Revoke and re-enroll the bridge to replace its binding.");
+        row.BoundResourceId = input.ResourceId;
+        row.BoundSchema = input.Schema;
+        row.BoundAt = DateTimeOffset.UtcNow;
+        db.Audit("Connections.BridgeResourceBound", http.UserId(), subscriber, row.Id, company);
+        return Results.Ok(BridgeView(row));
+    }
+
     private static object BridgeView(DesktopAgentRegistration row) => new
     {
         row.Id, row.PublicKeyFingerprint, row.AgentVersion, row.InstalledAdapters, row.RegisteredAt, row.LastHeartbeatAt,
-        row.RevokedAt, status = row.RevokedAt is null ? "Pending Agent Approval" : "Revoked"
+        row.RevokedAt, row.ObservedResourceId, row.ObservedSchema, row.BoundResourceId, row.BoundSchema, row.BoundAt,
+        status = AccountingSuiteBridge.Status(row)
     };
 }
 

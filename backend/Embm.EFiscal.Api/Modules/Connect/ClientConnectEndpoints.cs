@@ -32,6 +32,7 @@ internal static partial class ClientConnectEndpoints
         MapAccountingSuite(connectors);
         if (!app.Environment.IsDevelopment()) return;
         MapBridge(connectors);
+        AccountingSuiteBridge.Map(app);
         MapFieldMapping(connectors);
         MapAccounting(connectors);
         MapReconciliation(connectors);

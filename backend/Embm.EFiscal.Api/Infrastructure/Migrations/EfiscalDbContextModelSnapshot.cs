@@ -1127,14 +1127,35 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<DateTimeOffset?>("BoundAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("BoundResourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BoundSchema")
+                        .HasColumnType("text");
+
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid");
+
+                    b.Property<byte[]>("EnrolledPublicKey")
+                        .HasColumnType("bytea");
 
                     b.Property<JsonElement>("InstalledAdapters")
                         .HasColumnType("jsonb");
 
                     b.Property<DateTimeOffset?>("LastHeartbeatAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("LastSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("ObservedResourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ObservedSchema")
+                        .HasColumnType("text");
 
                     b.Property<string>("PublicKeyFingerprint")
                         .IsRequired()

@@ -6,14 +6,40 @@ Start with the AccountingSuite installation on Windows. A local directory identi
 
 ## Connect from the eFiscal marketplace
 
-Enter Sales Orders, Sales Invoices and Credit Memos in eFiscal. The committed accounting handoff travels from eFiscal to the approved destination company. Review and map reference data such as accounts, customers and items separately. In standalone mode, use the company master-data workspace and its reviewed imports. A reference-data sync does not create transactions. The signed bridge transport, live AccountingSuite master-data retrieval and Sales Order and Credit Memo provider posting are pending verification.
+Enter Sales Orders, Sales Invoices and Credit Memos in eFiscal. Review and map reference data such as accounts, customers and items separately. In standalone mode, use the company master-data workspace and its reviewed imports. The Development bridge verifies enrollment and binds one read-only resource. Master-data retrieval and application-driven posting are later checkpoints.
 
 1. Ask the EMBM eFiscal team for AccountingSuite access when submitting your connection request. After onboarding, select the company in **Company File**, then open **Integrations → Integration Marketplace → AccountingSuite / 1C** to review access and bridge setup.
 2. Ask the AccountingSuite administrator to confirm the intended infobase and publish its test copy through 1C. Keep it on Windows loopback or an approved private network. Use HTTPS away from loopback. Create a dedicated service account with only the permissions needed for the operations being tested. Run the metadata check below from the Windows host and enter its credentials in the local prompt.
 3. Once live setup is available, the eFiscal Account Owner registers the approved Windows bridge. Select the database discovered and authorized through that bridge for the matching Company File. Confirm the branch, customer, product, unit, currency, tax and document references before testing. Enter service credentials locally on the bridge host.
 4. Verify posting and readback for each enabled document type, including line discounts and source links. Activate synchronization after these checks pass. AccountingSuite permissions govern its copy.
 
-One AccountingSuite bridge registration can be pending or active per eFiscal subscriber. The pending registration is scoped to a company, and a public-key fingerprint cannot be reused by another active AccountingSuite registration. Revoke the old registration and enroll an available key when replacing it. The current registration API accepts bridge metadata only. It rejects database URLs and credentials and does not establish provider access. Direct purchase and live setup remain unavailable pending approved commercial terms, verified payments, Windows transport and AccountingSuite posting/configuration. [1C REST publication and metadata](https://1c-dn.com/1c_enterprise/rest_interface/)
+One AccountingSuite bridge registration can be pending or active per eFiscal subscriber. The pending registration is scoped to a company, and a public-key fingerprint cannot be reused by another active AccountingSuite registration. Revoke the old registration and enroll an available key when replacing it. The registration API accepts bridge metadata. The agent reads the configured service locally using credentials protected by Windows. Direct purchase and production setup remain gated. [1C REST publication and metadata](https://1c-dn.com/1c_enterprise/rest_interface/)
+
+## Enroll the read-only Development bridge
+
+Run the bridge under its intended Windows account with the user profile loaded. Reserve a private state directory on a local drive for that account. Use a synthetic eFiscal subscriber entitled to AccountingSuite, a loopback test publication and the provider `Ref_Key` of an existing synthetic Sales Invoice. The provider key can be read with the OData account through a lookup of that invoice's number or the pilot's stable marker. Keep that key and provider credentials in the local test environment.
+
+From the repository root, build the bridge and set `$agent` to the compiled executable. Set the remaining variables locally and run the commands under the same Windows account.
+
+```powershell
+dotnet build desktop-agents/accountingsuite/Embm.EFiscal.AccountingSuite.Bridge.csproj -c Release
+$agent = Resolve-Path 'desktop-agents/accountingsuite/bin/Release/net10.0-windows/Embm.EFiscal.AccountingSuite.Bridge.exe'
+& $agent key $state
+```
+
+1. As the Account Owner, call `POST /api/workspace/{subscriber}/companies/{company}/connect/bridge/registrations` with the returned fingerprint in `publicKeyFingerprint`, `agentVersion: "1.0"`, and `installedAdapters: [{ "code": "accountingsuite", "version": "1" }]`. Use the standard authenticated company request and CSRF token. Capture the returned registration ID.
+2. Configure, enroll and run one heartbeat. `configure` prompts for the provider credentials in the local console. The executable uses a Windows CNG key with export disabled and DPAPI current-user protection for local settings. [CNG key creation](https://learn.microsoft.com/dotnet/api/system.security.cryptography.cngkey.create?view=net-10.0) · [Windows data protection for .NET](https://learn.microsoft.com/dotnet/standard/security/how-to-use-data-protection)
+
+   ```powershell
+   & $agent configure $state $efiscalOrigin $registrationId $serviceRoot $providerInvoiceKey
+   & $agent enroll $state
+   & $agent once $state
+   ```
+
+3. Call the company `GET /bridge/registrations` route. Confirm that status is `Awaiting Binding` and that the reported resource is from the intended publication. Call `POST /bridge/registrations/{id}/bind-resource` with `resourceId` and `schema` copied from `observedResourceId` and `observedSchema`. Expect `Bound Read Only`. Run `& $agent run $state` for periodic heartbeats. The executable supports Windows Service hosting under the configured account.
+4. Check the status after stopping the publication or restarting the agent. The API reports unavailable resources, changed schema and stale heartbeats separately. Restore the publication and confirm that read-only readiness returns. To replace a binding, revoke the old registration and provision a new state directory and key.
+
+The bridge sends an opaque resource ID and metadata digest. It validates the configured provider invoice using a fixed read-only query. The digest identifies the observed schema. A clone containing the same synthetic invoice and schema can pass the probe, so the owner must verify the actual publication before binding. This checkpoint grants no document transfer capability.
 
 ## Read the metadata on Windows
 
@@ -42,7 +68,7 @@ Find the Sales Invoice entity set and line type. Confirm the customer and item k
 
 Next, create and post one synthetic Sales Invoice using a single commercial line discount, such as 5%. Read it back by the stable reference. Verify the external ID, status, quantity, rate, discount percentage and amount, VAT and total. Confirm the discount scale, permissions, and behavior after an uncertain write. A committed eFiscal line discount is eligible for export as a single rate when it reproduces the committed discount. Complex and statutory discounts require separate validation of their accounting treatment.
 
-Use OData if it supports the full verified workflow. If the service can expose records but cannot create, post or preserve the line discount, use an approved AccountingSuite/1C adapter for the missing operations. A Windows bridge must use a registered company binding and outbound-only communication with eFiscal before a Cloud workflow can use the local endpoint. The current product has bridge registration and revocation records. An authenticated Windows transport and a live AccountingSuite adapter still require implementation and verification.
+Use OData for the verified workflow. If the service can expose records but cannot create, post or preserve the line discount, use an approved AccountingSuite/1C adapter for the missing operations. The Development bridge authenticates and binds a local resource. Application-driven posting requires job claims, a verified mapping and recovery handling.
 
 ## Sales Invoice metadata observed in InfoBase33
 
@@ -85,7 +111,7 @@ eFiscal owns the Sales Order, Sales Invoice and Credit Memo. Saving a Sales Orde
 
 `GET /api/workspace/{subscriber}/companies/{company}/connect/accountingsuite/documents/{type}/{id}/handoff` reads one committed document and its original accounting job. It requires an active subscriber, company access, the Integration Manage grant and the document-type view grant. The packet carries the stable eFiscal reference and job ID, committed outbound fields, source document and line links, and the Credit Memo reversal direction. Sales Invoice and Credit Memo packets link to the internal structured record. Sales Order packets contain no reporting link. Responses use private, no-store caching. The handoff excludes arbitrary custom field payloads and does not select connection credentials or change the job.
 
-The AccountingSuite adapter must create a linked copy once, read it back before retrying any uncertain write, and preserve eFiscal as the source of the exported financial fields. Posted eFiscal records are read-only. AccountingSuite users can edit their copy as allowed by their AccountingSuite roles. Changes there do not update the source eFiscal record. The handoff reports `destinationEditLock: NotRequired`. Live bridge transport remains pending, so the handoff reports `transferAvailable: false`.
+The AccountingSuite adapter must create a linked copy once, read it back before retrying any uncertain write, and preserve eFiscal as the source of the exported financial fields. Posted eFiscal records are read-only. AccountingSuite users can edit their copy as allowed by their AccountingSuite roles. Changes there become reconciliation evidence. The handoff reports `destinationEditLock: NotRequired`. It reports `transferAvailable: false` while application-driven posting is pending.
 
 ## Fiscal and accounting field coverage
 

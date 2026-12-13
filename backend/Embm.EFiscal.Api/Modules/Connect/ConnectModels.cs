@@ -113,5 +113,12 @@ internal sealed class DesktopAgentRegistration
     public DateTimeOffset RegisteredAt { get; set; }
     public DateTimeOffset? LastHeartbeatAt { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }
+    public byte[]? EnrolledPublicKey { get; set; }
+    public long LastSequence { get; set; }
+    public Guid? ObservedResourceId { get; set; }
+    public string? ObservedSchema { get; set; }
+    public Guid? BoundResourceId { get; set; }
+    public string? BoundSchema { get; set; }
+    public DateTimeOffset? BoundAt { get; set; }
 }
 

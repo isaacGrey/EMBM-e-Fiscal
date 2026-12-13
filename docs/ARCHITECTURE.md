@@ -44,7 +44,7 @@ Connect stores connector definitions and versioned normalized configuration in P
 
 Swagger 2.0, OpenAPI 3.x, Postman 2.x, and eFiscal v1 imports normalize to reviewable operations. Plain OpenAPI JSON and a bounded YAML subset are supported. Unresolved pointers, external references, executable content and unsupported features are handled at the import boundary. No spec-supplied endpoint is executed. [OpenAPI specifications](https://spec.openapis.org/oas/) · [Postman Collection format](https://schema.postman.com/)
 
-The Windows bridge registration API records company scope, a SHA-256 public-key fingerprint, adapter metadata, agent version and revocation. The heartbeat time is reserved for authenticated traffic. An operational agent requires proof of possession of its registered key and outbound-only TLS to an authorized eFiscal destination. Future heartbeats carry an authenticated registration ID, monotonic sequence, UTC timestamp and installed adapter metadata. Check company scope and revocation before accepting traffic. Local accounting APIs remain inside the customer network.
+The Development AccountingSuite Windows bridge uses an outbound connection to enroll a company-scoped signing key and send authenticated heartbeats. The server validates the registration, adapter version, UTC timestamp, increasing sequence, entitlement and revocation. The owner can bind a fresh report of a locally configured loopback resource and its OData schema. Protocol v1 supports enrollment and read-only readiness. Accounting job claims and provider writes require later capabilities. [Bridge setup](ACCOUNTINGSUITE_LOCAL_SETUP.md#enroll-the-read-only-development-bridge)
 
 
 ### Phase 8 mapping and accounting execution

@@ -636,3 +636,13 @@ All nine AccountingSuite API tests passed against the isolated PostgreSQL cluste
 ## AccountingSuite engineering handoff
 
 The [integration engineering plan](docs/ACCOUNTINGSUITE_INTEGRATION_PLAN.md) traces the verified Sales Invoice pilot to the existing accounting outbox, mapping, registration and reconciliation code. It specifies the proposed bridge contracts, company binding, per-step write recovery, three-document acceptance matrix and production approval criteria. The next implementation checkpoint is read-only enrollment and binding of the authorized Windows test infobase. Application-driven posting remains pending.
+
+## AccountingSuite Windows bridge enrollment and read-only binding
+
+The Development bridge enrolls a company-scoped Windows signing key and validates signed heartbeats under the subscriber lock. The Account Owner binds one recently observed resource and schema. The Windows agent stores its key in CNG and protects local settings with Windows DPAPI. The initial adapter reads OData metadata and one approved synthetic invoice on loopback. It reports readiness, unavailability and schema changes without sending provider addresses, credentials or invoice records to eFiscal.
+
+The Windows executable enrolled against a local eFiscal server, verified the authorized AccountingSuite 2.26 test publication, reached `Bound Read Only` on a subsequent invocation and the owner revoked the registration. The PostgreSQL bridge tests cover incorrect proof, stale and replayed messages, concurrent heartbeat acceptance, sibling company isolation, changed schemas and revocation. The frontend build and desktop, tablet and mobile Playwright catalog checks passed. The setup instructions describe the company API workflow and the limit of the synthetic invoice as a resource check. Windows Service installation was outside the local process verification.
+
+The full PostgreSQL API regression passed 82 tests and skipped the separate-company database provisioning test. The migration applied to the isolated test database. Refreshed the code-only Graphify graph.
+
+The next checkpoint is company-specific reference retrieval and versioned mapping validation. Job claims, draft creation and posting through eFiscal are pending.

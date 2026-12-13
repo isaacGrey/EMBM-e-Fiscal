@@ -1,0 +1,146 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Embm.EFiscal.AccountingSuite;
+using Embm.EFiscal.Api.Infrastructure;
+using Embm.EFiscal.Api.Modules.Tenants;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Embm.EFiscal.Api.Modules.Connect;
+
+internal static class AccountingSuiteBridge
+{
+    private static readonly TimeSpan Freshness = TimeSpan.FromMinutes(2);
+
+    public static void Map(WebApplication app)
+    {
+        var api = app.MapGroup(BridgeProtocol.Route + "/{id:guid}").WithTags("AccountingSuite Bridge")
+            .AllowAnonymous()
+            .RequireRateLimiting("connector-operation").WithMetadata(new RequestSizeLimitAttribute(4096))
+            .AddEndpointFilter((context, next) =>
+            {
+                var http = context.HttpContext;
+                http.Response.Headers.CacheControl = "no-store";
+                if (!http.Request.IsHttps &&
+                    !(http.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote)
+                      && http.Connection.LocalIpAddress is { } local && IPAddress.IsLoopback(local)))
+                    return ValueTask.FromResult<object?>(TenantAccess.Missing());
+                if (string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString("Efiscal")))
+                    return ValueTask.FromResult<object?>(ApiSupport.Problem(503, "Account database is unavailable"));
+                return next(context);
+            });
+        api.MapPost("/challenge", Challenge);
+        api.MapPost("/enroll", (Guid id, BridgeProof input, EfiscalDbContext db, ConnectionRuntime runtime,
+            IDataProtectionProvider protection, CancellationToken ct) => Accept(id, input, db, runtime, protection, true, ct));
+        api.MapPost("/heartbeat", (Guid id, BridgeProof input, EfiscalDbContext db, ConnectionRuntime runtime,
+            IDataProtectionProvider protection, CancellationToken ct) => Accept(id, input, db, runtime, protection, false, ct));
+    }
+
+    public static bool Installed(DesktopAgentRegistration row) => row.InstalledAdapters.EnumerateArray()
+        .Any(x => SpecImport.Str(x, "code") == AccountingSuiteRegistration.Code);
+
+    public static bool Fresh(DesktopAgentRegistration row) => row.LastHeartbeatAt >= DateTimeOffset.UtcNow - Freshness;
+
+    public static string Status(DesktopAgentRegistration row)
+    {
+        if (row.RevokedAt is not null) return "Revoked";
+        if (row.EnrolledPublicKey is null) return "Pending Agent Approval";
+        if (row.LastHeartbeatAt is null) return "Awaiting Heartbeat";
+        if (!Fresh(row)) return "Agent Offline";
+        if (row.BoundAt is null) return row.ObservedResourceId is null ? "Awaiting Resource" : "Awaiting Binding";
+        if (row.ObservedResourceId is null) return "Resource Unavailable";
+        return row.BoundResourceId == row.ObservedResourceId && row.BoundSchema == row.ObservedSchema
+            ? "Bound Read Only" : "Resource Changed";
+    }
+
+    private static async Task<IResult> Challenge(Guid id, EfiscalDbContext db, ConnectionRuntime runtime,
+        IDataProtectionProvider protection, CancellationToken ct)
+    {
+        var row = await db.DesktopAgentRegistrations.AsNoTracking().SingleOrDefaultAsync(
+            x => x.Id == id && x.RevokedAt == null && x.EnrolledPublicKey == null, ct);
+        if (row is null || !Installed(row) || !await Allowed(row, db, runtime, ct)) return TenantAccess.Missing();
+        return Results.Ok(new { challenge = Protector(protection, id).Protect(id.ToString("N"), Freshness) });
+    }
+
+    private static async Task<IResult> Accept(Guid id, BridgeProof input, EfiscalDbContext db, ConnectionRuntime runtime,
+        IDataProtectionProvider protection, bool enroll, CancellationToken ct)
+    {
+        if (input.Payload is not { Length: > 0 and <= 3000 } || input.Signature is not { Length: 88 })
+            return Results.Unauthorized();
+        try
+        {
+            var data = Convert.FromBase64String(input.Payload);
+            var message = JsonSerializer.Deserialize<BridgeMessage>(data, BridgeProtocol.Json);
+            var now = DateTimeOffset.UtcNow;
+            var timestamp = now.ToUnixTimeSeconds();
+            if (message is null || message.RegistrationId != id || message.Sequence < 1 ||
+                message.AgentVersion != BridgeProtocol.AgentVersion || message.AdapterVersion != BridgeProtocol.AdapterVersion ||
+                message.Timestamp < timestamp - (long)Freshness.TotalSeconds || message.Timestamp > timestamp + 30 ||
+                message.Operation != (enroll ? BridgeProtocol.Enroll : BridgeProtocol.Heartbeat) ||
+                (enroll ? message.Resource is not null : message.Challenge is not null || message.PublicKey is not null) ||
+                (message.Resource is { } resource && (resource.ResourceId == Guid.Empty ||
+                    resource.Schema is not { Length: 64 } || !resource.Schema.All(char.IsAsciiHexDigit))))
+                return Results.Unauthorized();
+
+            var registration = await db.DesktopAgentRegistrations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.RevokedAt == null, ct);
+            if (registration is null || !Installed(registration) || registration.AgentVersion != message.AgentVersion ||
+                !registration.InstalledAdapters.EnumerateArray().Any(x => SpecImport.Str(x, "code") == AccountingSuiteRegistration.Code &&
+                    SpecImport.Str(x, "version") == message.AdapterVersion))
+                return Results.Unauthorized();
+
+            var key = registration.EnrolledPublicKey;
+            if (enroll)
+            {
+                if (key is not null || message.PublicKey is not { Length: <= 200 } ||
+                    message.Challenge is not { Length: > 0 and <= 512 } ||
+                    Protector(protection, id).Unprotect(message.Challenge) != id.ToString("N"))
+                    return Results.Unauthorized();
+                key = Convert.FromBase64String(message.PublicKey);
+                if (BridgeProtocol.Fingerprint(key) != registration.PublicKeyFingerprint) return Results.Unauthorized();
+            }
+            if (key is null) return Results.Unauthorized();
+            using var signer = ECDsa.Create();
+            signer.ImportSubjectPublicKeyInfo(key, out var read);
+            if (read != key.Length || signer.ExportParameters(false).Curve.Oid.Value != "1.2.840.10045.3.1.7" ||
+                !signer.VerifyData(data, Convert.FromBase64String(input.Signature), HashAlgorithmName.SHA256,
+                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation)) return Results.Unauthorized();
+
+            await using var tx = await db.LockSubscriberAsync(registration.SubscriberId, ct);
+            var row = await db.DesktopAgentRegistrations.SingleOrDefaultAsync(x => x.Id == id && x.RevokedAt == null, ct);
+            if (row is null || enroll != (row.EnrolledPublicKey is null) ||
+                message.Sequence <= row.LastSequence || !await Allowed(row, db, runtime, ct))
+                return Results.Unauthorized();
+            row.LastSequence = message.Sequence;
+            if (enroll)
+            {
+                row.EnrolledPublicKey = key;
+                db.Audit("Connections.BridgeEnrolled", subscriber: row.SubscriberId, target: row.Id, company: row.CompanyId);
+            }
+            else
+            {
+                row.LastHeartbeatAt = now;
+                row.ObservedResourceId = message.Resource?.ResourceId;
+                row.ObservedSchema = message.Resource?.Schema.ToUpperInvariant();
+            }
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return Results.Ok(new { status = Status(row), row.LastHeartbeatAt });
+        }
+        catch (Exception error) when (error is CryptographicException or JsonException or FormatException)
+        {
+            return Results.Unauthorized();
+        }
+    }
+
+    private static ITimeLimitedDataProtector Protector(IDataProtectionProvider protection, Guid registration) =>
+        protection.CreateProtector("EMBM.Connect.AccountingSuite.Enrollment.v1", registration.ToString("N")).ToTimeLimitedDataProtector();
+
+    private static async Task<bool> Allowed(DesktopAgentRegistration row, EfiscalDbContext db, ConnectionRuntime runtime, CancellationToken ct)
+    {
+        var subscriber = await db.Subscribers.AsNoTracking().SingleOrDefaultAsync(x =>
+            x.Id == row.SubscriberId && x.DevelopmentFixture && x.Status == CommercialStatus.Active, ct);
+        return subscriber is not null && await runtime.AccountingSuiteAllowed(subscriber, await runtime.Plan(row.SubscriberId, ct), ct);
+    }
+}
