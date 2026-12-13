@@ -1,5 +1,7 @@
 # AccountingSuite local infobase assessment
 
+For the implementation sequence, bridge contracts, recovery rules and release acceptance criteria, see the [AccountingSuite integration engineering plan](ACCOUNTINGSUITE_INTEGRATION_PLAN.md).
+
 Start with the AccountingSuite installation on Windows. A local directory identifies the infobase in the installed accounting software. The OData service root is a separate URL and comes from the web publication of that infobase. Check **About** or the installation information for the AccountingSuite or 1C version and edition. Use a test copy of the intended infobase for write validation.
 
 ## Connect from the eFiscal marketplace
