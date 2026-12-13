@@ -23,7 +23,7 @@ internal static partial class DocumentEndpoints
         var group = app.MapGroup("/api/workspace/{subscriber:guid}/companies/{company:guid}/documents")
             .RequireAuthorization("customer").AddEndpointFilter(ApiSupport.Protect).WithTags("Committed documents");
         group.MapGet("/numbering", Numbering);
-        group.MapPost("/numbering/{type}", PublishNumbering);
+        group.MapPost("/numbering/{type}", RejectClientNumbering);
         group.MapGet("/external-order/{key}", ExternalSource).WithMetadata(new CompanyActivity.TransientOperation());
         group.MapGet("/historical-credit/{reference:guid}", HistoricalSource).WithMetadata(new CompanyActivity.TransientOperation());
         group.MapGet("/commit-result/{key}", RecoverCommit);
@@ -149,20 +149,45 @@ internal static partial class DocumentEndpoints
     private static async Task<IResult> Numbering(Guid subscriber, Guid company, HttpContext http, EfiscalDbContext db,
         DocumentSettings settings, CancellationToken ct)
     {
-        if (await Access(subscriber, company, Permissions.CompanyManage, http, db, ct) is null) return TenantAccess.Missing();
+        if (await Access(subscriber, company, Permissions.CompanyManage, http, db, ct, existingRecords: true) is null) return TenantAccess.Missing();
+        return await ReadNumbering(subscriber, company, db, settings, ct);
+    }
+
+    private static async Task<IResult> ReadNumbering(Guid subscriber, Guid company, EfiscalDbContext db,
+        DocumentSettings settings, CancellationToken ct, string? registeredName = null)
+    {
         var series = await settings.Series(subscriber, company).AsNoTracking().OrderBy(x => x.Type).ThenByDescending(x => x.Revision).Take(250)
             .Select(x => new { x.Id, x.Type, x.BranchId, x.EffectiveFrom, x.Prefix, x.Digits, x.Revision, x.NextNumber, x.InitialNumber }).ToArrayAsync(ct);
         var branches = await db.Branches.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company)
             .Select(x => new { x.Id, x.Code, x.Name }).ToArrayAsync(ct);
-        return Results.Ok(new { series, branches });
+        return Results.Ok(new { series, branches, registeredName });
     }
 
-    private static async Task<IResult> PublishNumbering(Guid subscriber, Guid company, string type, SeriesInput input, HttpContext http,
-        EfiscalDbContext db, DocumentSettings settings, CancellationToken ct)
+    private static async Task<IResult> RejectClientNumbering(Guid subscriber, Guid company, string type, HttpContext http,
+        EfiscalDbContext db, CancellationToken ct)
     {
-        if (!Types.Contains(type) || await Access(subscriber, company, Permissions.CompanyManage, http, db, ct) is null) return TenantAccess.Missing();
+        if (!Types.Contains(type) || await Access(subscriber, company, Permissions.CompanyManage, http, db, ct, existingRecords: true) is null)
+            return TenantAccess.Missing();
+        return ApiSupport.Problem(403, "Only an authorized EMBM vendor can publish document numbering.");
+    }
+
+    public static void MapVendorNumbering(RouteGroupBuilder onboarding)
+    {
+        const string path = "/{subscriber:guid}/companies/{company:guid}/documents/numbering";
+        onboarding.MapGet(path, async (Guid subscriber, Guid company, EfiscalDbContext db, DocumentSettings settings,
+            IWebHostEnvironment env, CancellationToken ct) =>
+            await InvoicePermits.VendorCompany(db, subscriber, company, env, ct) is { } file
+                ? await ReadNumbering(file.SubscriberId, file.Id, db, settings, ct, file.RegisteredName)
+                : TenantAccess.Missing());
+        onboarding.MapPost(path + "/{type}", PublishVendorNumbering);
+    }
+
+    private static async Task<IResult> PublishVendorNumbering(Guid subscriber, Guid company, string type, SeriesInput input,
+        HttpContext http, EfiscalDbContext db, DocumentSettings settings, IWebHostEnvironment env, CancellationToken ct)
+    {
+        if (!Types.Contains(type) || await InvoicePermits.VendorCompany(db, subscriber, company, env, ct) is null)
+            return TenantAccess.Missing();
         await using var tx = await db.LockSubscriberAsync(subscriber, ct);
-        if (await Access(subscriber, company, Permissions.CompanyManage, http, db, ct) is null) return TenantAccess.Missing();
         try
         {
             var row = await settings.AddSeries(subscriber, company, http.UserId(), type, input, ct);

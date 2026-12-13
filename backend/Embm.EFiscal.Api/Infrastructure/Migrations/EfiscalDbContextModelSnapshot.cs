@@ -4894,6 +4894,9 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<JsonElement?>("Profile")
+                        .HasColumnType("jsonb");
+
                     b.Property<Guid?>("SubscriberId")
                         .HasColumnType("uuid");
 

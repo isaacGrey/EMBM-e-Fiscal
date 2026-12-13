@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { CompanyWizard, type CreatedCompany } from '@/components/company-forms'
-import { api, errorMessage, manilaTimestamp, type RdoReference } from '@/lib/account-api'
+import { api, errorMessage, manilaTimestamp, type RdoReference, type SubmittedCompanyProfile } from '@/lib/account-api'
 
 type OnboardingLookup = {
   subscribers: { id: string; name: string; companyLimit: number; companies: CreatedCompany[] }[]
@@ -107,13 +107,14 @@ function ManualCompanySetup({ request, canManageCredits }: { request: string; ca
   const cache = useQueryClient()
   const setup = useQuery({
     queryKey: ['manual-company-setup', request],
-    queryFn: () => api<{ id: string; name: string; email: string; phone: string; ownerAssigned: boolean; companies: CreatedCompany[]; rdos: RdoReference[] }>(
+    queryFn: () => api<{ id: string; name: string; email: string; phone: string; profile: SubmittedCompanyProfile | null
+      ownerAssigned: boolean; companies: CreatedCompany[]; rdos: RdoReference[] }>(
       '/vendor/onboarding/requests/' + encodeURIComponent(request) + '/setup'),
     retry: false,
   })
   if (setup.isPending) return <LoadingState />
   if (setup.isError) return <ErrorState>{errorMessage(setup.error)}</ErrorState>
-  const { id, name, email, phone, companies, rdos, ownerAssigned } = setup.data
+  const { id, name, email, phone, profile, companies, rdos, ownerAssigned } = setup.data
   const company = companies[0]
   return <>
     <Card className="workspace-card">
@@ -125,13 +126,18 @@ function ManualCompanySetup({ request, canManageCredits }: { request: string; ca
         <div className="access-actions">
           <Link className="text-link" to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber: id, company: company.id })}>Manage client users</Link>
           <Link className="text-link" to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: id, invoicePermit: company.id })}>Invoice permit</Link>
+          <Link className="text-link" to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: id, numbering: company.id })}>Document numbering</Link>
           {canManageCredits && <Link className="text-link" to={'/portal/vendor/credits?' + new URLSearchParams({ subscriber: id })}>Allocate client credits</Link>}
         </div>
       </> : <p>Confirm the business details before creating the company file.</p>}
     </Card>
     {company ? <InviteAdministrator subscriber={id} companies={companies} companyId={company.id} selectCompany={() => {}}
       showHistory fixedCompany initialRole="company-admin" ownerEmail={ownerAssigned ? undefined : email} />
-      : <CompanyWizard path={'/vendor/onboarding/' + id} rdos={rdos} suggestedCompany={{ registeredName: name, email, phone }}
+      : <CompanyWizard path={'/vendor/onboarding/' + id} rdos={rdos} suggestedCompany={{
+        registeredName: name, email, phone, address: profile?.address ?? '', businessClassification: profile?.businessClassification ?? '',
+        tradeName: profile?.tradeName ?? '',
+      }} suggestedTaxpayer={profile ? { tin: profile.tin, vatStatus: profile.vatStatus, rdoCode: profile.rdoCode,
+        registrationDetails: profile.registrationDetails } : undefined}
         complete={() => {
           void setup.refetch()
           void cache.invalidateQueries({ queryKey: ['connection-requests'] })

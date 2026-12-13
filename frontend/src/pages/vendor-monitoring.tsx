@@ -101,6 +101,8 @@ export function VendorDirectory({ type, canAssignBir, canOnboard }: { type: Dire
                 to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>Client users</Link>}
               {canOnboard && <Link className="text-link"
                 to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: item.subscriberId!, invoicePermit: item.id })}>Invoice permit</Link>}
+              {canOnboard && <Link className="text-link"
+                to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: item.subscriberId!, numbering: item.id })}>Document numbering</Link>}
               {item.developmentFixture && canAssignBir && <Link className="text-link"
                 to={'/portal/vendor/bir-access?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>BIR Access</Link>}
             </div></td>

@@ -3,6 +3,7 @@ import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button, Card, ErrorState, Field, Input, Select } from './ui'
 import { api, errorMessage, manilaDate, type BranchInput, type CompanyInput, type RdoReference, type TaxpayerInput } from '@/lib/account-api'
 import { invoiceLogoSize, logoUploadLimit, readCompanyLogo } from '@/lib/company-logo'
+import { InvoicePermitFields, permitValues } from './invoice-permit-fields'
 
 const emptyCompany: CompanyInput = { code: '', registeredName: '', tradeName: '', businessClassification: '', address: '', email: '', phone: '' }
 const emptyTaxpayer: TaxpayerInput = { tin: '', vatStatus: '', rdoCode: '', effectiveFrom: '', registrationDetails: '', permitReference: '' }
@@ -14,7 +15,7 @@ const companyFields: Spec<CompanyInput>[] = [
   { name: 'registeredName', label: 'Registered Business Name', maxLength: 150, required: true },
   { name: 'tradeName', label: 'Trade Name', maxLength: 150 },
   { name: 'businessClassification', label: 'Business Classification', maxLength: 60, required: true },
-  { name: 'address', label: 'Registered Address', maxLength: 300, required: true },
+  { name: 'address', label: 'Registered Address', maxLength: 300, required: true, type: 'textarea' },
   { name: 'email', label: 'Business Email', maxLength: 254, type: 'email', required: true },
   { name: 'phone', label: 'Contact Number', maxLength: 30, type: 'tel', required: true },
 ]
@@ -28,12 +29,14 @@ const branchFields: Spec<BranchInput>[] = [
 const taxFields: Spec<TaxpayerInput>[] = [
   { name: 'tin', label: 'Registered TIN', maxLength: 16, required: true, pattern: '[0-9]{3}-?[0-9]{3}-?[0-9]{3}(-?[0-9]{3})?' },
   { name: 'registrationDetails', label: 'Registration Details', maxLength: 500 },
-  { name: 'permitReference', label: 'Permit Reference', maxLength: 120 },
 ]
 
 function Fields<T extends Record<string, string>>({ prefix, specs, value, change }: { prefix: string; specs: Spec<T>[]; value: T; change: (value: T) => void }) {
   return <>{specs.map(({ name, label, ...input }) => <Field key={name} id={prefix + '-' + name} label={label}>
-    <Input id={prefix + '-' + name} value={value[name] ?? ''} onChange={event => change({ ...value, [name]: event.target.value })} {...input} />
+    {input.type === 'textarea'
+      ? <textarea className="control" id={prefix + '-' + name} rows={3} maxLength={input.maxLength} required={input.required}
+        value={value[name] ?? ''} onChange={event => change({ ...value, [name]: event.target.value })} />
+      : <Input id={prefix + '-' + name} value={value[name] ?? ''} onChange={event => change({ ...value, [name]: event.target.value })} {...input} />}
   </Field>)}</>
 }
 
@@ -85,22 +88,25 @@ const initialSeries = [
 
 export type CreatedCompany = { id: string; code: string; registeredName: string; databaseProvisioned?: boolean }
 
-export function CompanyWizard({ path, rdos, complete, suggestedCompany }: {
+export function CompanyWizard({ path, rdos, complete, suggestedCompany, suggestedTaxpayer }: {
   path: string; rdos: RdoReference[]; complete: (company: CreatedCompany) => void
-  suggestedCompany?: Pick<CompanyInput, 'registeredName' | 'email' | 'phone'>
+  suggestedCompany?: Partial<Omit<CompanyInput, 'code'>>
+  suggestedTaxpayer?: Partial<Pick<TaxpayerInput, 'tin' | 'vatStatus' | 'rdoCode' | 'registrationDetails'>>
 }) {
   const [index, setIndex] = useState(0)
   const [operationId] = useState(() => crypto.randomUUID())
   const [company, setCompany] = useState({ ...emptyCompany, ...suggestedCompany })
-  const [taxpayer, setTaxpayer] = useState({ ...emptyTaxpayer, effectiveFrom: manilaDate() })
-  const [branch, setBranch] = useState(emptyBranch)
+  const [taxpayer, setTaxpayer] = useState({ ...emptyTaxpayer, effectiveFrom: manilaDate(), ...suggestedTaxpayer })
+  const [branch, setBranch] = useState({ ...emptyBranch, address: suggestedCompany?.address ?? '' })
   const [logo, setLogo] = useState<Awaited<ReturnType<typeof readCompanyLogo>> | null>(null)
   const logoInput = useRef<HTMLInputElement>(null)
   const [logoError, setLogoError] = useState('')
   const [loadingLogo, setLoadingLogo] = useState(false)
-  const [configureSeries, setConfigureSeries] = useState(true)
   const [series, setSeries] = useState(initialSeries)
   const [startDate, setStartDate] = useState(manilaDate())
+  const [recordPermit, setRecordPermit] = useState(false)
+  const [permit, setPermit] = useState<ReturnType<typeof permitValues> | null>(null)
+  const invoiceSeries = { prefix: series[0].prefix, digits: series[0].digits, firstSerial: series[0].initialNumber }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const review = [
@@ -129,14 +135,26 @@ export function CompanyWizard({ path, rdos, complete, suggestedCompany }: {
     event.preventDefault()
     if (loadingLogo || logoError) return
     if (index < steps.length - 1) {
+      setError('')
+      if (index === 3 && recordPermit) {
+        const approved = permitValues(new FormData(event.currentTarget), invoiceSeries)
+        if (startDate < approved.validFrom || startDate > approved.validThrough || approved.lastSerial < approved.firstSerial) {
+          setError('The numbering date and first invoice number must fall within the approved PTI dates and serial range.')
+          return
+        }
+        setPermit(approved)
+      }
       setIndex(index + 1)
       return
     }
     setBusy(true)
     setError('')
     try {
-      const numbering = configureSeries ? series.map(({ type, prefix, digits, initialNumber }) => ({ type, prefix, digits, initialNumber, effectiveFrom: startDate })) : []
-      const created = await api<CreatedCompany>(path + '/companies', 'POST', { company, taxpayer, branch, logo: logo?.dataUrl ?? null, numbering, operationId })
+      const numbering = series.map(({ type, prefix, digits, initialNumber }) => ({ type, prefix, digits, initialNumber, effectiveFrom: startDate }))
+      const created = await api<CreatedCompany>(path + '/companies', 'POST', {
+        company, taxpayer, branch, logo: logo?.dataUrl ?? null, numbering, operationId,
+        invoicePermit: recordPermit && permit ? { ...permit, expectedRevision: 0 } : null,
+      })
       complete(created)
     } catch (failure) {
       setError(errorMessage(failure))
@@ -165,9 +183,7 @@ export function CompanyWizard({ path, rdos, complete, suggestedCompany }: {
       {index === 2 && <BranchFields value={branch} change={setBranch} rdos={rdos} />}
       {index === 3 && <><dl className="workspace-definitions">{review.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         <h3>Document numbering</h3>
-        <label className="master-check"><input type="checkbox" checked={configureSeries}
-          onChange={event => setConfigureSeries(event.target.checked)} /> Set up document numbering now</label>
-        {configureSeries && <>
+        <p>Set the initial series for each document type. Only EMBM vendor users can publish later revisions.</p>
           <Field id="series-start" label="Numbering effective date"><Input id="series-start" value={startDate} type="date" required
             onChange={event => setStartDate(event.target.value)} /></Field>
           {series.map((row, i) => <fieldset key={row.type} className="form-grid onboarding-numbering"><legend>{row.label}</legend>
@@ -184,9 +200,18 @@ export function CompanyWizard({ path, rdos, complete, suggestedCompany }: {
               </Field>
             })}
           </fieldset>)}
-        </>}
+        <h3>Approved Sales Invoice PTI</h3>
+        <label className="master-check"><input type="checkbox" checked={recordPermit}
+          onChange={event => setRecordPermit(event.target.checked)} /> Enter approved PTI during setup</label>
+        {recordPermit ? <>
+          <p>The approved prefix, digit count and first serial come from the Sales Invoice series above.</p>
+          <InvoicePermitFields permit={permit} series={invoiceSeries} />
+        </> : <p>You can enter the approved PTI later from the vendor company register.</p>}
       </>}
-      {index === 4 && <p>Company setup creates the company file, first branch, and any selected numbering series. The next step is to grant company access.</p>}
+      {index === 4 && <>
+        <p>Company setup saves the company profile, first branch, and the three numbering series. The next step is to grant company access.</p>
+        {recordPermit && permit && <p>Approved PTI {permit.permitNumber} · Valid {permit.validFrom} to {permit.validThrough}</p>}
+      </>}
       {error && <ErrorState>{error}</ErrorState>}
       <div className="access-actions">
         {index > 0 && <Button type="button" variant="light" disabled={busy} onClick={() => { setError(''); setIndex(index - 1) }}><ChevronLeft size={16} /> Back</Button>}

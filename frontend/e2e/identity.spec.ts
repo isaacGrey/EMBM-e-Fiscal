@@ -158,7 +158,7 @@ async function createCompany(client: Page, code: string, name: string, screensho
     await page.getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 2 })).toBeVisible()
     await expect(page.getByLabel('Sales Invoice prefix')).toHaveValue('SI-')
-    if (!screenshot) await page.getByRole('checkbox', { name: 'Set up document numbering now' }).uncheck()
+    await page.getByLabel('Numbering effective date').fill('2026-01-01')
     await page.getByRole('button', { name: 'Continue' }).click()
     await page.getByRole('button', { name: 'Complete Company Setup' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Company file created.' })).toBeVisible()
@@ -743,8 +743,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(page.getByLabel('Document type', { exact: true })).toHaveValue('SalesInvoice')
     for (const [type, prefix] of [['SalesInvoice', 'SI-'], ['CreditMemo', 'CM-']]) {
       await page.getByLabel('Document type', { exact: true }).selectOption(type)
-      await expect(page.getByLabel('Example document number')).toHaveText(prefix + '000001')
-      await page.getByRole('button', { name: 'Publish numbering revision' }).click()
+      await expect(page.getByRole('button', { name: 'Publish numbering revision' })).toHaveCount(0)
       await expect(page.getByRole('region', { name: 'Series revisions' })).toContainText(prefix + '000001')
     }
     async function balance() {
@@ -782,18 +781,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(page.getByRole('heading', { name: 'Calculated document totals' })).toBeVisible()
     await expect(page.getByLabel('Financial totals')).toContainText('319.2')
     await expect(page.getByRole('button', { name: 'Save & Send', exact: true })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-    const popup = page.waitForEvent('popup')
-    await page.getByRole('link', { name: 'Open numbering in a new tab' }).click()
-    const numbering = await popup
-    await expect(numbering.getByLabel('Document type', { exact: true })).toHaveValue('SalesOrder')
-    await expect(numbering.getByLabel('Branch scope')).not.toHaveValue('')
-    await numbering.getByLabel('Branch scope').selectOption('')
-    await expect(numbering.getByLabel('Example document number')).toHaveText('SO-000001')
-    await numbering.getByRole('button', { name: 'Publish numbering revision' }).click()
-    await expect(numbering.getByRole('region', { name: 'Series revisions' })).toContainText('SO-000001')
-    await numbering.close()
-    await page.getByRole('button', { name: 'Recheck numbering' }).click()
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'SO-000001', exact: true })).toBeVisible()
     await expect(page.getByText('Committed · Read-only')).toBeVisible()
@@ -1286,8 +1274,6 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await mutate(company + '/configuration/sender', { expectedRevision: 0, profile: {
       senderName: 'Sandbox sender', senderEmail: 'sender@example.test', provider: 'platform', cc: [], bcc: [],
     } }, 'PUT')
-    for (const [kind, prefix] of [['SalesOrder', 'SO-'], ['SalesInvoice', 'SI-'], ['CreditMemo', 'CM-']])
-      await mutate(company + '/documents/numbering/' + kind, { effectiveFrom: '2026-01-01', prefix, digits: 6, initialNumber: 1, expectedRevision: 0 })
 
     const connect = company + '/connect'
     const declared = await mutate(connect + '/catalog/development-accounting/authorize')
@@ -1548,8 +1534,6 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await mutate(company + '/configuration/sender', { expectedRevision: 0, profile: {
       senderName: 'Synthetic Seller', senderEmail: 'seller@example.test', provider: 'platform', cc: [], bcc: [],
     } }, 'PUT')
-    for (const [kind, prefix] of [['SalesInvoice', 'SI-'], ['CreditMemo', 'CM-']])
-      await mutate(company + '/documents/numbering/' + kind, { effectiveFrom: '2026-01-01', prefix, digits: 6, initialNumber: 1, expectedRevision: 0 })
 
     const connect = company + '/connect'
     const reconciliation = connect + '/reconciliation'

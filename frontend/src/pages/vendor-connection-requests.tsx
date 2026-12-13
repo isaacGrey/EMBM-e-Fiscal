@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui'
-import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
+import { api, errorMessage, manilaTimestamp, type SubmittedCompanyProfile } from '@/lib/account-api'
 
 type Request = {
   id: string; companyName: string; contactName: string; email: string; phone: string
   connection: string; notes: string | null; createdAt: string; contactedAt: string | null
-  notifiedAt: string | null; subscriberId: string | null; company: { id: string; registeredName: string } | null
+  notifiedAt: string | null; subscriberId: string | null; company: { id: string; registeredName: string } | null; hasProfile: boolean
 }
 type Inbox = { total: number; pageSize: number; mailbox: string | null; notificationReady: boolean; items: Request[] }
 
@@ -50,6 +50,9 @@ export function VendorConnectionRequests({ canManageEmail }: { canManageEmail: b
 function RequestCard({ item, refresh }: { item: Request; refresh: () => Promise<unknown> }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [showProfile, setShowProfile] = useState(false)
+  const profile = useQuery({ queryKey: ['connection-request-profile', item.id],
+    queryFn: () => api<SubmittedCompanyProfile>(base + '/' + item.id + '/profile'), enabled: showProfile, retry: false })
   const subject = encodeURIComponent('Your EMBM eFiscal connection request ' + item.id)
   const email = encodeURIComponent(item.email).replace('%40', '@')
 
@@ -80,6 +83,15 @@ function RequestCard({ item, refresh }: { item: Request; refresh: () => Promise<
       {item.notifiedAt && <div><dt>Mailbox notification</dt><dd>{manilaTimestamp.format(new Date(item.notifiedAt))}</dd></div>}
       {item.notes && <div><dt>Setup notes</dt><dd className="request-notes">{item.notes}</dd></div>}
     </dl>
+    {item.hasProfile && <details onToggle={event => setShowProfile(event.currentTarget.open)}>
+      <summary>Submitted company profile</summary>
+      {showProfile && (profile.isPending ? <LoadingState /> : profile.isError ? <ErrorState>{errorMessage(profile.error)}</ErrorState> :
+        <dl className="workspace-definitions">{[
+          ['Registered address', profile.data.address], ['TIN', profile.data.tin], ['Registered RDO', profile.data.rdoCode],
+          ['VAT registration', profile.data.vatStatus], ['BIR registration details', profile.data.registrationDetails],
+          ['Business classification', profile.data.businessClassification], ['Trade name', profile.data.tradeName],
+        ].filter(([, value]) => value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>)}
+    </details>}
     {error && <ErrorState>{error}</ErrorState>}
     <div className="access-actions">
       <Button variant="light" asChild><a href={'mailto:' + email + '?subject=' + subject}>Reply by email</a></Button>

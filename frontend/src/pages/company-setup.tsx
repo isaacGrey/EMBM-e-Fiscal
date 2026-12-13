@@ -30,7 +30,7 @@ export function CompanySetup({ base, details, grants, branch }: { base: string; 
       description: 'Set the company sender address and SMTP settings. Use the available email test to check delivery.' },
     { title: 'Automatic numbering', path: 'documents/numbering', status: numbering.isError ? 'Status unavailable' :
       numbering.isPending ? 'Checking' : missing.length ? 'Series needed' : 'Series recorded',
-      description: numbering.isSuccess && missing.length ? 'Publish an effective series for ' + missing.join(', ') + ' for the entry branch.' :
+      description: numbering.isSuccess && missing.length ? 'Ask EMBM to set an effective series for ' + missing.join(', ') + ' for the entry branch.' :
         'Review the effective dates and branches for all three document types.' },
     { title: 'Customers', path: 'master-data/customers', status: 'Set up',
       description: 'Upload customer records and the email addresses that receive invoices.', permission: 'Customers.View' },

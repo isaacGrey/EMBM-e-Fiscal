@@ -16,6 +16,7 @@ import { VendorBirConnector } from './vendor-bir-connector'
 import { VendorConnect } from './vendor-connect'
 import { VendorFiscalDefaults } from './vendor-fiscal-defaults'
 import { VendorInvoicePermit } from './vendor-invoice-permit'
+import { Numbering } from './documents'
 import { VendorBirAccess, VendorDirectory, VendorOverview } from './vendor-monitoring'
 import { VendorOnboarding } from './vendor-onboarding'
 import { VendorConnectionRequests } from './vendor-connection-requests'
@@ -117,6 +118,16 @@ function VendorConsole({ user }: { user: Session }) {
       content = canOnboard ? <VendorConnectionRequests canManageEmail={canManageEmail} /> : <ErrorState>Company onboarding permission is required.</ErrorState>
       break
     case 'companies':
+      if (params.has('numbering')) {
+        const subscriber = params.get('subscriber') ?? ''
+        const company = params.get('numbering') ?? ''
+        const base = '/vendor/onboarding/' + encodeURIComponent(subscriber) + '/companies/' + encodeURIComponent(company) + '/documents'
+        content = canOnboard ? <>
+          <Link className="text-link" to={root + '/companies'}>Back to Companies</Link>
+          <Numbering key={base} base={base} initialBranch="" initialDate="" canPublish />
+        </> : <ErrorState>Company onboarding permission is required.</ErrorState>
+        break
+      }
       if (params.has('invoicePermit')) {
         content = canOnboard ? <VendorInvoicePermit /> : <ErrorState>Company onboarding permission is required.</ErrorState>
         break

@@ -1,4 +1,5 @@
 using System.Net.Mail;
+using System.Text.Json;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Billing;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,7 @@ internal sealed class ConnectionRequest
     public string Phone { get; set; } = "";
     public string Connection { get; set; } = "";
     public string? Notes { get; set; }
+    public JsonElement? Profile { get; set; }
     public bool DevelopmentFixture { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? ContactedAt { get; set; }
@@ -28,7 +30,9 @@ internal static class ConnectionRequests
     internal const string AccountingSuite = "AccountingSuite / 1C";
     private static readonly string[] Connections = [AccountingSuite, "Other accounting software", "E-commerce", "Standalone eFiscal"];
     private sealed record Intake(string? CompanyName, string? ContactName, string? Email, string? Phone,
-        string? Connection, string? Notes, bool ContactConsent);
+        string? Connection, string? Notes, bool ContactConsent, SubmittedCompanyProfile? Profile);
+    private sealed record SubmittedCompanyProfile(string? Address, string? Tin, string? VatStatus, string? RdoCode,
+        string? RegistrationDetails, string? BusinessClassification, string? TradeName);
     private sealed record Approval(int UserLimit);
 
     internal static void Configure(ModelBuilder model)
@@ -40,6 +44,7 @@ internal static class ConnectionRequests
         request.Property(x => x.Phone).HasMaxLength(30);
         request.Property(x => x.Connection).HasMaxLength(60);
         request.Property(x => x.Notes).HasMaxLength(1000);
+        request.Property(x => x.Profile).HasColumnType("jsonb");
         request.HasIndex(x => x.CreatedAt);
         request.HasIndex(x => x.NextNotificationAt).HasFilter("\"NotifiedAt\" IS NULL");
         request.HasOne<Subscriber>().WithOne().HasForeignKey<ConnectionRequest>(x => x.SubscriberId).OnDelete(DeleteBehavior.Restrict);
@@ -54,6 +59,7 @@ internal static class ConnectionRequests
     internal static void MapVendor(RouteGroupBuilder onboarding)
     {
         onboarding.MapGet("/requests", List);
+        onboarding.MapGet("/requests/{id:guid}/profile", Profile);
         onboarding.MapPut("/requests/{id:guid}/contacted", MarkContacted);
         onboarding.MapPost("/requests/{id:guid}/prepare", Prepare);
     }
@@ -74,11 +80,29 @@ internal static class ConnectionRequests
         if (!Connections.Contains(input.Connection)) return ApiSupport.Invalid("connection", "Choose a connection type.");
         if (!ApiSupport.Optional(input.Notes, 1000)) return ApiSupport.Invalid("notes", "Keep the notes within 1,000 characters.");
         if (!input.ContactConsent) return ApiSupport.Invalid("contactConsent", "Allow EMBM Services OPC to contact you about this request.");
+        var profile = input.Profile;
+        if (profile is null || !ApiSupport.Text(profile.Address, 300))
+            return ApiSupport.Invalid("address", "Enter the full registered business address.");
+        if (!TenantEndpoints.ValidTin(profile.Tin))
+            return ApiSupport.Invalid("tin", "Enter a 9- or 12-digit TIN, with optional hyphens.");
+        var rdo = profile.RdoCode?.Trim().ToUpperInvariant();
+        if (rdo is not { Length: 3 or 4 } || !rdo[..3].All(char.IsAsciiDigit) ||
+            (rdo.Length == 4 && !char.IsAsciiLetterUpper(rdo[3])) || profile.VatStatus is not ("VAT" or "NonVAT" or "Exempt"))
+            return ApiSupport.Invalid("rdoCode", "Enter the registered RDO code and VAT status.");
+        if (!ApiSupport.Text(profile.RegistrationDetails, 500) || !ApiSupport.Text(profile.BusinessClassification, 60) ||
+            !ApiSupport.Optional(profile.TradeName, 150))
+            return ApiSupport.Invalid("registrationDetails", "Enter the business classification and BIR registration details.");
         var now = DateTimeOffset.UtcNow;
         var request = new ConnectionRequest
         {
             CompanyName = input.CompanyName!.Trim(), ContactName = input.ContactName!.Trim(), Email = email!,
             Phone = phone, Connection = input.Connection!, Notes = input.Notes?.Trim(),
+            Profile = Modules.Documents.DocumentRules.Freeze(profile with
+            {
+                Address = profile.Address!.Trim(), Tin = profile.Tin!.Trim(), RdoCode = rdo,
+                RegistrationDetails = profile.RegistrationDetails!.Trim(), BusinessClassification = profile.BusinessClassification!.Trim(),
+                TradeName = profile.TradeName?.Trim()
+            }),
             DevelopmentFixture = env.IsDevelopment(), CreatedAt = now, NextNotificationAt = now,
         };
         db.Set<ConnectionRequest>().Add(request);
@@ -104,11 +128,20 @@ internal static class ConnectionRequests
         var items = await requests.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
             .Skip((number - 1) * size).Take(size)
             .Select(x => new { x.Id, x.CompanyName, x.ContactName, x.Email, x.Phone, x.Connection, x.Notes, x.CreatedAt,
-                x.ContactedAt, x.SubscriberId, x.NotifiedAt,
+                x.ContactedAt, x.SubscriberId, x.NotifiedAt, hasProfile = x.Profile != null,
                 company = db.Companies.Where(c => c.SubscriberId == x.SubscriberId).Select(c => new { c.Id, c.RegisteredName }).FirstOrDefault() })
             .ToArrayAsync(ct);
         var mailbox = await notifier.Settings(ct);
         return Results.Ok(new { items, total, page = number, pageSize = size, mailbox = mailbox.Email, mailbox.NotificationReady });
+    }
+
+    private static async Task<IResult> Profile(Guid id, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
+    {
+        var development = env.IsDevelopment();
+        var request = await db.Set<ConnectionRequest>().AsNoTracking()
+            .Where(x => x.Id == id && x.DevelopmentFixture == development)
+            .Select(x => new { x.Profile }).SingleOrDefaultAsync(ct);
+        return request?.Profile is { } profile ? Results.Ok(profile) : TenantAccess.Missing();
     }
 
     private static async Task<IResult> MarkContacted(Guid id, HttpContext http, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
@@ -161,7 +194,7 @@ internal static class ConnectionRequests
                 databaseProvisioned = db.Set<CompanyDatabaseBinding>().Any(binding => binding.SubscriberId == c.SubscriberId && binding.CompanyId == c.Id)
             }).ToArrayAsync(ct);
         var ownerAssigned = await db.SubscriberMemberships.AnyAsync(x => x.SubscriberId == subscriber.Id && x.RoleId == Permissions.Owner, ct);
-        return Results.Ok(new { subscriber.Id, subscriber.Name, request.Email, request.Phone, companies, ownerAssigned,
+        return Results.Ok(new { subscriber.Id, subscriber.Name, request.Email, request.Phone, request.Profile, companies, ownerAssigned,
             rdos = await TenantEndpoints.OnboardingRdos(db, development, ct) });
     }
 

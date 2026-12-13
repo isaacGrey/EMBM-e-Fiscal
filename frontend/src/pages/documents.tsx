@@ -35,7 +35,7 @@ export function DocumentsWorkspace({ base, companyPath, section, branch, grants,
   if (view === 'numbering') return grants.includes('Company.Manage')
     ? <Numbering key={base + params.toString()} base={base} initialType={documentTypes.find(value => value === params.get('type'))}
       initialBranch={params.get('branch') ?? ''} initialDate={params.get('date') ?? ''} />
-    : <ErrorState>Ask a company administrator to configure document numbering.</ErrorState>
+    : <ErrorState>Ask your EMBM vendor administrator about document numbering.</ErrorState>
   if (view === 'delivery') return <DeliveryHistory base={base} />
   if (!type) {
     const choices = transactionChoices.filter(choice => grants.includes(choice.permission + '.View'))
@@ -130,12 +130,12 @@ export function Pages({ page, total, size, change }: { page: number; total: numb
 }
 
 type Series = { id: string; type: DocumentType; branchId: string | null; effectiveFrom: string; prefix: string; digits: number; revision: number; nextNumber: number; initialNumber: number }
-type SeriesList = { series: Series[]; branches: Choice[] }
+type SeriesList = { series: Series[]; branches: Choice[]; registeredName?: string }
 const seriesPrefixes = { SalesInvoice: 'SI-', CreditMemo: 'CM-', SalesOrder: 'SO-' }
 const formatSequence = (prefix: string, digits: number, number: number) => prefix + String(number).padStart(digits, '0')
 
-function Numbering({ base, initialType, initialBranch, initialDate }: {
-  base: string; initialType?: DocumentType; initialBranch: string; initialDate: string
+export function Numbering({ base, initialType, initialBranch, initialDate, canPublish = false }: {
+  base: string; initialType?: DocumentType; initialBranch: string; initialDate: string; canPublish?: boolean
 }) {
   const client = useQueryClient()
   const [type, setType] = useState<DocumentType>(initialType ?? 'SalesInvoice')
@@ -151,6 +151,8 @@ function Numbering({ base, initialType, initialBranch, initialDate }: {
   const latest = query.data.series.find(x => x.type === type && (x.branchId ?? '') === branch)
   const suggestedPrefix = (branchChoice ? branchChoice.code + '-' : '') + seriesPrefixes[type]
   const date = /^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? initialDate : manilaDate()
+  const effective = query.data.series.find(x => x.type === type && (x.branchId ?? '') === branch && x.effectiveFrom <= date) ??
+    query.data.series.find(x => x.type === type && !x.branchId && x.effectiveFrom <= date)
   const effectiveFrom = latest && latest.effectiveFrom > date ? latest.effectiveFrom : date
   const sequence = latest ? Math.max(latest.nextNumber, ...query.data.series
     .filter(row => row.type === type && row.prefix === latest.prefix).map(row => row.nextNumber)) : 1
@@ -166,20 +168,25 @@ function Numbering({ base, initialType, initialBranch, initialDate }: {
   }
   return <Card className="workspace-card doc-panel">
     <h2>Automatic document numbering</h2>
-    <p>Set a sequence for each document type. eFiscal assigns the number when you save a Sales Order or confirm Save &amp; Send.</p>
-    <form className="doc-form" onSubmit={e => { e.preventDefault(); void save(new FormData(e.currentTarget)) }}>
+    {query.data.registeredName && <p>{query.data.registeredName}</p>}
+    <p>{canPublish ? 'Publish an approved sequence for each document type.' : 'EMBM vendor administrators manage these series.'}
+      {' '}eFiscal assigns the number when you save a Sales Order or confirm Save &amp; Send.</p>
+    <form className="doc-form" onSubmit={e => { e.preventDefault(); if (canPublish) void save(new FormData(e.currentTarget)) }}>
       <fieldset className="doc-grid" disabled={busy}>
         <Field id="series-type" label="Document type"><Select id="series-type" value={type} onChange={e => setType(e.target.value as DocumentType)}>
           {documentTypes.map(x => <option key={x} value={x}>{documentLabels[x]}</option>)}</Select></Field>
         <Field id="series-branch" label="Branch scope"><Select id="series-branch" value={branch} onChange={e => setBranch(e.target.value)}>
           <option value="">Company-wide</option>{query.data.branches.map(x => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}</Select></Field>
-        <SeriesFields key={type + ':' + branch + ':' + (latest?.revision ?? 0)} prefix={latest?.prefix ?? suggestedPrefix}
-          digits={latest?.digits ?? 6} number={sequence} effectiveFrom={effectiveFrom} />
+        {canPublish ? <SeriesFields key={type + ':' + branch + ':' + (latest?.revision ?? 0)} prefix={latest?.prefix ?? suggestedPrefix}
+          digits={latest?.digits ?? 6} number={sequence} effectiveFrom={effectiveFrom} /> :
+          <p>{effective ? <>Effective {effective.effectiveFrom} · Next on this revision{' '}
+            <strong>{effective.nextNumber >= 10 ** effective.digits ? 'Exhausted' :
+              formatSequence(effective.prefix, effective.digits, effective.nextNumber)}</strong></> : 'No series is effective for the selected date.'}</p>}
       </fieldset>
-      <p className="doc-note">An effective branch sequence takes priority over the company-wide sequence. Publish only series authorized for your company.</p>
+      {canPublish && <p className="doc-note">An effective branch sequence takes priority over the company-wide sequence.</p>}
       {error && <ErrorState>{error}</ErrorState>}
       {message && <p role="status">{message}</p>}
-      <div><Button type="submit" disabled={busy}>Publish numbering revision</Button></div>
+      {canPublish && <div><Button type="submit" disabled={busy}>Publish numbering revision</Button></div>}
     </form>
     <h3>Numbering history</h3>
     <div className="doc-table" role="region" aria-label="Series revisions" tabIndex={0}><Table>

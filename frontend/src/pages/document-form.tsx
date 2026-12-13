@@ -436,7 +436,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 <p>This transaction needs an effective numbering series.</p>
                 {canManageCompany
                   ? <Link className="text-link" to={numberingPath} target="_blank" rel="noreferrer">Open numbering in a new tab</Link>
-                  : <p>Ask a company administrator to set up document numbering.</p>}
+                  : <p>Ask EMBM to set up document numbering.</p>}
                 <Button type="button" variant="light" onClick={() => void preview('totals')}>Recheck numbering</Button>
               </div>}
               {!order && <p><strong>Recipient</strong> · {review.recipient ?? 'No authorized customer email'}</p>}

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Text.Json.Serialization;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
@@ -15,7 +16,8 @@ public sealed record TaxpayerInput(string Tin, string VatStatus, string RdoCode,
 public sealed record BranchInput(string Type, string Code, string Name, string Address, string? TaxRegistration, string? RdoCode, string? Contact);
 public sealed record FirstDocumentSeries(string Type, string Prefix, int Digits, long InitialNumber, DateOnly EffectiveFrom);
 public sealed record CreateCompanyRequest(CompanyInput Company, TaxpayerInput Taxpayer, BranchInput Branch,
-    string? Logo = null, FirstDocumentSeries[]? Numbering = null, Guid? OperationId = null);
+    string? Logo = null, FirstDocumentSeries[]? Numbering = null, Guid? OperationId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InvoicePermitInput? InvoicePermit = null);
 public sealed record CompanyBrandingInput(string? Logo);
 public sealed record ContextRequest(Guid CompanyId, Guid? BranchId);
 public sealed record SubscriberInput(string Name);
@@ -62,6 +64,7 @@ public static partial class TenantEndpoints
         onboarding.MapGet("/requests/{id:guid}/setup", ConnectionRequests.Setup);
         ConnectionRequests.MapVendor(onboarding);
         InvoicePermits.Map(onboarding);
+        Modules.Documents.DocumentEndpoints.MapVendorNumbering(onboarding);
         onboarding.MapPost("/{subscriberId:guid}/companies", CreateCompany);
         onboarding.MapGet("/{subscriberId:guid}/companies/{companyId:guid}/invitations", TeamEndpoints.CompanyAdministratorInvitations);
         onboarding.MapPost("/{subscriberId:guid}/companies/{companyId:guid}/invitations", TeamEndpoints.InviteCompanyAdministrator)
@@ -208,6 +211,16 @@ public static partial class TenantEndpoints
             return ApiSupport.Invalid("numbering", "Supply one series each for Sales Invoice, Sales Order, and Credit Memo.");
         if (numbering.Any(x => x.Digits < 6))
             return ApiSupport.Invalid("numbering", "Use at least six digits for each initial document series.");
+        if (input.InvoicePermit is { } permit)
+        {
+            if (InvoicePermits.Validate(permit) is { } permitError) return permitError;
+            var invoice = numbering.SingleOrDefault(x => x.Type == "SalesInvoice");
+            if (permit.ExpectedRevision != 0 || invoice is null ||
+                !string.Equals(invoice.Prefix?.Trim(), permit.Prefix?.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                invoice.Digits != permit.Digits || invoice.InitialNumber != permit.FirstSerial ||
+                invoice.EffectiveFrom < permit.ValidFrom || invoice.EffectiveFrom > permit.ValidThrough)
+                return ApiSupport.Invalid("invoicePermit", "Match the initial Sales Invoice sequence to the approved PTI prefix, first serial, and validity dates.");
+        }
 
         await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
         var subscriber = await db.Subscribers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == subscriberId, ct);
@@ -239,6 +252,9 @@ public static partial class TenantEndpoints
                     statusCode: StatusCodes.Status201Created);
             }
         }
+        if (numbering.Length == 0 && (!subscriber.DevelopmentFixture || await db.Set<ConnectionRequest>()
+            .AnyAsync(x => x.SubscriberId == subscriberId && x.Profile != null, ct)))
+            return ApiSupport.Invalid("numbering", "Configure Sales Invoice, Credit Memo, and Sales Order numbering before creating the company.");
         var reference = await ActiveRdo(db, input.Taxpayer.RdoCode, http, ct);
         var branchReference = input.Branch.RdoCode is { Length: > 0 } code ? await ActiveRdo(db, code, http, ct) : null;
         if (reference is null || (!subscriber.DevelopmentFixture && (reference.DevelopmentFixture || branchReference?.DevelopmentFixture == true)) ||
@@ -270,6 +286,11 @@ public static partial class TenantEndpoints
             return ApiSupport.Invalid(error.Field, error.Message);
         }
         db.Audit("CompanyConfigured", http.UserId(), subscriberId, company.Id);
+        if (input.InvoicePermit is { } approved)
+        {
+            db.Add(InvoicePermits.Version(subscriberId, company.Id, http.UserId(), approved));
+            db.Audit("Documents.InvoicePermitPublished", http.UserId(), subscriberId, company.Id);
+        }
         if (binding is not null) db.Add(binding);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException error) when (ApiSupport.IsUniqueViolation(error)) { return ApiSupport.Problem(409, "Company file code already exists"); }
@@ -317,6 +338,8 @@ public static partial class TenantEndpoints
         var reference = await ActiveRdo(db, input.RdoCode, http, ct);
         if (reference is null) return ApiSupport.Invalid("rdoCode", "Choose an active registered RDO from the reference list.");
         var taxpayer = (await db.TaxpayerProfiles.FindAsync([subscriberId, companyId], ct))!;
+        if (!string.IsNullOrWhiteSpace(input.PermitReference) && input.PermitReference.Trim() != taxpayer.PermitReference)
+            return ApiSupport.Problem(403, "Only an authorized EMBM vendor can edit permit details.");
         var current = await db.RdoAssignments.SingleOrDefaultAsync(x => x.SubscriberId == subscriberId && x.CompanyId == companyId && x.BranchId == null && x.EffectiveUntil == null, ct);
         if (current?.Code != reference.Code)
         {
@@ -328,7 +351,7 @@ public static partial class TenantEndpoints
             }
             db.RdoAssignments.Add(Assignment(company, null, reference, input.EffectiveFrom));
         }
-        ApplyTax(taxpayer, input);
+        ApplyTax(taxpayer, input with { PermitReference = taxpayer.PermitReference });
         db.Audit("TaxpayerRegistrationUpdated", http.UserId(), subscriberId, companyId);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -428,12 +451,13 @@ public static partial class TenantEndpoints
 
     private static IResult? ValidateTax(TaxpayerInput? i)
     {
-        if (i is null || !ApiSupport.Text(i.Tin, 16) || !TinPattern().IsMatch(i.Tin.Trim())) return ApiSupport.Invalid("tin", "Enter a 9- or 12-digit TIN, with optional hyphens.");
+        if (i is null || !ValidTin(i.Tin)) return ApiSupport.Invalid("tin", "Enter a 9- or 12-digit TIN, with optional hyphens.");
         if (i.VatStatus is not ("VAT" or "NonVAT" or "Exempt") || !ApiSupport.Text(i.RdoCode, 10)) return ApiSupport.Invalid("rdoCode", "Select a VAT status and registered RDO.");
         if (i.EffectiveFrom < new DateOnly(1900, 1, 1) || i.EffectiveFrom > ManilaDate()) return ApiSupport.Invalid("effectiveFrom", "Choose a valid effective date through today in Manila.");
         if (!ApiSupport.Optional(i.RegistrationDetails, 500) || !ApiSupport.Optional(i.PermitReference, 120)) return ApiSupport.Invalid("registrationDetails", "Registration details exceed the field limits.");
         return null;
     }
+    internal static bool ValidTin(string? tin) => ApiSupport.Text(tin, 16) && TinPattern().IsMatch(tin!.Trim());
 
     private static IResult? ValidateBranch(BranchInput? i) => i is null || !ValidCode(i.Code) || i.Type is not ("HeadOffice" or "Branch") ||
         !ApiSupport.Text(i.Name, 150) || !ApiSupport.Text(i.Address, 300) || !ApiSupport.Optional(i.TaxRegistration, 120) ||

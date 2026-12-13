@@ -44,7 +44,7 @@ internal record InvoicePermitStamp(int Revision, string PermitNumber, DateOnly I
     }
 }
 
-internal record InvoicePermitInput(int ExpectedRevision, string? PermitNumber, DateOnly IssuedOn, DateOnly ValidFrom,
+public sealed record InvoicePermitInput(int ExpectedRevision, string? PermitNumber, DateOnly IssuedOn, DateOnly ValidFrom,
     DateOnly ValidThrough, string? Prefix, int Digits, long FirstSerial, long LastSerial, string? AuthorityToPrint,
     DateOnly? AuthorityToPrintIssuedOn, string? AccreditationNumber, bool ConfigureNumbering = false);
 
@@ -61,7 +61,7 @@ internal static class InvoicePermits
         onboarding.MapPut("/{subscriberId:guid}/companies/{companyId:guid}/invoice-permit", Save);
     }
 
-    private static Task<Company?> Company(EfiscalDbContext db, Guid subscriberId, Guid companyId,
+    internal static Task<Company?> VendorCompany(EfiscalDbContext db, Guid subscriberId, Guid companyId,
         IWebHostEnvironment environment, CancellationToken ct) =>
         (from company in db.Companies.AsNoTracking()
          join subscriber in db.Subscribers on company.SubscriberId equals subscriber.Id
@@ -71,7 +71,7 @@ internal static class InvoicePermits
     private static async Task<IResult> View(Guid subscriberId, Guid companyId, EfiscalDbContext db, DocumentSettings settings,
         IWebHostEnvironment environment, CancellationToken ct)
     {
-        var company = await Company(db, subscriberId, companyId, environment, ct);
+        var company = await VendorCompany(db, subscriberId, companyId, environment, ct);
         if (company is null) return TenantAccess.Missing();
         var permit = (await Current(db, subscriberId, companyId, ct))?.Snapshot();
         var today = RegulatoryEligibility.ManilaDate(DateTimeOffset.UtcNow);
@@ -89,11 +89,27 @@ internal static class InvoicePermits
     private static async Task<IResult> Save(Guid subscriberId, Guid companyId, InvoicePermitInput input, HttpContext http,
         EfiscalDbContext db, DocumentSettings settings, IWebHostEnvironment environment, CancellationToken ct)
     {
-        if (await Company(db, subscriberId, companyId, environment, ct) is null) return TenantAccess.Missing();
+        if (await VendorCompany(db, subscriberId, companyId, environment, ct) is null) return TenantAccess.Missing();
         await using var tx = await db.LockSubscriberAsync(subscriberId, ct);
         var current = await Current(db, subscriberId, companyId, ct);
         if (input.ExpectedRevision != (current?.Revision ?? 0))
             return ApiSupport.Problem(409, "The permit settings changed. Reload before saving.");
+        if (Validate(input) is { } error) return error;
+        var row = Version(subscriberId, companyId, http.UserId(), input);
+        if (input.ConfigureNumbering)
+        {
+            try { await ConfigureNumbering(settings, row, ct); }
+            catch (MasterValidation failure) { return ApiSupport.Invalid(failure.Field, failure.Message); }
+        }
+        db.Add(row);
+        db.Audit("Documents.InvoicePermitPublished", row.ActorId, subscriberId, companyId);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(row.Snapshot());
+    }
+
+    internal static IResult? Validate(InvoicePermitInput input)
+    {
         var prefix = input.Prefix?.Trim().ToUpperInvariant();
         if (!ValidReference(input.PermitNumber) ||
             (input.AuthorityToPrint is not null && !ValidReference(input.AuthorityToPrint)) ||
@@ -107,25 +123,18 @@ internal static class InvoicePermits
             input.Digits is < 6 or > 12 || input.FirstSerial < 1 || input.LastSerial < input.FirstSerial ||
             input.LastSerial > DocumentSettings.Maximum(input.Digits))
             return ApiSupport.Invalid("serialRange", "Enter an approved prefix, a width of 6 to 12 digits and an inclusive serial range that fits the width.");
-        var row = new InvoicePermitVersion
+        return null;
+    }
+
+    internal static InvoicePermitVersion Version(Guid subscriberId, Guid companyId, Guid actor, InvoicePermitInput input) =>
+        new()
         {
             SubscriberId = subscriberId, CompanyId = companyId, Revision = input.ExpectedRevision + 1,
             PermitNumber = input.PermitNumber!.Trim(), IssuedOn = input.IssuedOn, ValidFrom = input.ValidFrom, ValidThrough = input.ValidThrough,
-            Prefix = prefix, Digits = input.Digits, FirstSerial = input.FirstSerial, LastSerial = input.LastSerial,
+            Prefix = input.Prefix!.Trim().ToUpperInvariant(), Digits = input.Digits, FirstSerial = input.FirstSerial, LastSerial = input.LastSerial,
             AuthorityToPrint = input.AuthorityToPrint?.Trim(), AuthorityToPrintIssuedOn = input.AuthorityToPrintIssuedOn,
-            AccreditationNumber = input.AccreditationNumber?.Trim(), ActorId = http.UserId(), SavedAt = DateTimeOffset.UtcNow
+            AccreditationNumber = input.AccreditationNumber?.Trim(), ActorId = actor, SavedAt = DateTimeOffset.UtcNow
         };
-        if (input.ConfigureNumbering)
-        {
-            try { await ConfigureNumbering(settings, row, ct); }
-            catch (MasterValidation error) { return ApiSupport.Invalid(error.Field, error.Message); }
-        }
-        db.Add(row);
-        db.Audit("Documents.InvoicePermitPublished", row.ActorId, subscriberId, companyId);
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-        return Results.Ok(row.Snapshot());
-    }
 
     private static async Task ConfigureNumbering(DocumentSettings settings, InvoicePermitVersion permit, CancellationToken ct)
     {

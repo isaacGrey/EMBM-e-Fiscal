@@ -6,6 +6,7 @@ using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
 using Embm.EFiscal.Api.Modules.Documents;
 using Embm.EFiscal.Api.Modules.MasterData;
+using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PdfSharp.Pdf.IO;
@@ -286,10 +287,15 @@ public sealed partial class IdentityTenantTests
         var customer = await Add(owner, master, "customers", "BUYER", new { classification = "Corporate", email = "buyer@example.test",
             registeredName = "Original buyer", invoiceRecipients = new[] { "authorized-copy@example.test" } });
         var path = DocPath(subscriber, company);
+        var configured = (await Json(owner, path + "/numbering")).GetProperty("series").EnumerateArray()
+            .Select(x => x.GetProperty("type").GetString()).ToHashSet();
+        using var vendor = await ConnectorVendor(TenantEndpoints.OnboardClients);
+        var numbering = $"/api/vendor/onboarding/{subscriber}/companies/{company}/documents/numbering";
         foreach (var kind in new[] { "SalesInvoice", "CreditMemo", "SalesOrder" })
         {
+            if (configured.Contains(kind)) continue;
             var prefix = kind == "SalesInvoice" ? "SI-" : kind == "CreditMemo" ? "CM-" : "SO-";
-            await Expect(Mutate(owner, path + "/numbering/" + kind, new { effectiveFrom = "2026-01-01", prefix,
+            await Expect(Mutate(vendor, numbering + "/" + kind, new { effectiveFrom = "2026-01-01", prefix,
                 digits = kind == "SalesInvoice" && invoiceInitial == 999 ? 3 : 6, initialNumber = kind == "SalesInvoice" ? invoiceInitial : 1,
                 expectedRevision = 0 }), HttpStatusCode.OK);
         }

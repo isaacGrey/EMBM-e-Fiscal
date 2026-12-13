@@ -73,3 +73,9 @@ The fictional BIR portal requires a current grant for each taxpayer, company and
 4. Calculate totals and open **Preview PDF**. Check the separate CWT row, statutory ID and signature, and PTI footer. The VAT preview has a VAT breakdown. The non-VAT preview displays its input-tax disclaimer. A configured PTI must cover the invoice and issuance dates and the next serial in order to post. A preview consumes zero credits.
 
 Follow the buyer-confirmation and separate CWT presentation guidance in [RMC No. 112-2026](https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%20112-2026_redacted.pdf). Use [Annex B-1 and B-2](https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%20112-2026%20Annex%20B-1%20%26%20B-2.pdf) to compare the required invoice fields. Vendor-entered permit data records the company's documented values. Official authorization and production issuance use the independent review gates.
+
+## Vendor-led company setup
+
+Submit a fictional business profile through **Request a connection**. In the vendor **Connection Requests** inbox, open **Submitted company profile** to review the registration details, then coordinate setup with the contact. The onboarding form prepopulates the company and taxpayer fields. Review them against the registration records, enter the head office details, and set the dates and starting sequences for Sales Invoices, Credit Memos, and Sales Orders. Choose **Enter approved PTI during setup** to record the invoice permit in the same operation. The Sales Invoice series supplies the prefix, digit count and first approved number. Enter the last approved number and validity dates from the permit.
+
+Use **Companies → Invoice permit** and **Companies → Document numbering** for subsequent vendor changes. In the client workspace, open **Automatic numbering** to view the series. The client form offers the final posting action and the server assigns the number.

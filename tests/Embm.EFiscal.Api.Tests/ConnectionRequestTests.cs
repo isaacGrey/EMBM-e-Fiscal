@@ -19,6 +19,15 @@ namespace Embm.EFiscal.Api.Tests;
 
 public sealed partial class IdentityTenantTests
 {
+    private static object IntakeProfile() => new
+    {
+        address = "Synthetic registered office", tin = "000-000-000", vatStatus = "VAT",
+        rdoCode = "001", registrationDetails = "Synthetic BIR registration reference", businessClassification = "Corporation"
+    };
+
+    private static FirstDocumentSeries[] IntakeNumbering(DateOnly date) =>
+        [new("SalesInvoice", "SI-", 6, 1, date), new("SalesOrder", "SO-", 6, 1, date), new("CreditMemo", "CM-", 6, 1, date)];
+
     [PostgresFact]
     public async Task ManualPayAsYouGoCountsOnlyCommittedInvoicesAtTheirOriginalRate()
     {
@@ -29,7 +38,7 @@ public sealed partial class IdentityTenantTests
         using var submitted = await Mutate(client, "/api/connection-requests", new
         {
             companyName = "Synthetic Metered Company", contactName = "Synthetic Contact", email,
-            phone = "09000000000", connection = "Standalone eFiscal", contactConsent = true
+            phone = "09000000000", connection = "Standalone eFiscal", contactConsent = true, profile = IntakeProfile()
         });
         Assert.Equal(HttpStatusCode.Accepted, submitted.StatusCode);
         var request = await submitted.Content.ReadFromJsonAsync<JsonElement>();
@@ -37,7 +46,7 @@ public sealed partial class IdentityTenantTests
         await Expect(Mutate(vendor, intake + "/contacted", method: HttpMethod.Put), HttpStatusCode.NoContent);
         var subscriber = (await RequestJson(vendor, intake + "/prepare", new { userLimit = 3 })).GetProperty("subscriberId").GetGuid();
         var create = $"/api/vendor/onboarding/{subscriber}/companies";
-        using var created = await Mutate(vendor, create, Form("METERED"));
+        using var created = await Mutate(vendor, create, Form("METERED") with { Numbering = IntakeNumbering(ManilaToday()) });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var company = await created.Content.ReadFromJsonAsync<JsonElement>();
         var companyId = company.GetProperty("id").GetGuid();
@@ -154,7 +163,7 @@ public sealed partial class IdentityTenantTests
         Assert.False(catalog.GetProperty("checkoutAvailable").GetBoolean());
         Assert.Empty(catalog.GetProperty("testOffers").EnumerateArray());
         var input = new { companyName = "Synthetic Intake Company", contactName = "Synthetic Contact", email,
-            phone = "09000000000", connection = "AccountingSuite / 1C", notes = "Local intake test", contactConsent = true };
+            phone = "09000000000", connection = "AccountingSuite / 1C", notes = "Local intake test", contactConsent = true, profile = IntakeProfile() };
         await Expect(contact.PostAsJsonAsync("/api/connection-requests", input), HttpStatusCode.BadRequest);
         using var submitted = await Mutate(contact, "/api/connection-requests", input);
         Assert.Equal(HttpStatusCode.Accepted, submitted.StatusCode);
@@ -166,11 +175,17 @@ public sealed partial class IdentityTenantTests
         using var mail = JsonDocument.Parse(await File.ReadAllTextAsync(mailPath));
         Assert.Equal(officialAddress, mail.RootElement.GetProperty("recipient").GetString());
         Assert.DoesNotContain(email, mail.RootElement.GetProperty("body").GetString());
+        Assert.DoesNotContain("000-000-000", mail.RootElement.GetProperty("body").GetString());
 
         await Expect(contact.GetAsync(inbox), HttpStatusCode.Unauthorized);
         await Expect(ungranted.GetAsync(inbox), HttpStatusCode.Forbidden);
         var row = (await Json(vendor, inbox)).GetProperty("items").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == reference);
         Assert.Equal(email, row.GetProperty("email").GetString());
+        Assert.True(row.GetProperty("hasProfile").GetBoolean());
+        Assert.False(row.TryGetProperty("profile", out _));
+        await Expect(contact.GetAsync(path + "/profile"), HttpStatusCode.Unauthorized);
+        await Expect(ungranted.GetAsync(path + "/profile"), HttpStatusCode.Forbidden);
+        Assert.Equal("000-000-000", (await Json(vendor, path + "/profile")).GetProperty("tin").GetString());
         Assert.Equal(JsonValueKind.Null, row.GetProperty("subscriberId").ValueKind);
         await Expect(Mutate(vendor, path + "/prepare", new { userLimit = 3 }), HttpStatusCode.Conflict);
         await Expect(Mutate(vendor, path + "/contacted", method: HttpMethod.Put), HttpStatusCode.NoContent);
@@ -185,17 +200,27 @@ public sealed partial class IdentityTenantTests
         });
 
         var create = $"/api/vendor/onboarding/{tenant}/companies";
+        var setup = await Json(vendor, path + "/setup");
+        Assert.Equal("Synthetic registered office", setup.GetProperty("profile").GetProperty("address").GetString());
+        var today = ManilaToday();
+        var initial = IntakeNumbering(today);
+        var approved = new InvoicePermitInput(0, "QA-ONBOARDING-PTI", today, today, today.AddDays(20), "SI-", 6, 1, 20, null, null, null);
+        await Expect(Mutate(vendor, create, Form("MANUAL")), HttpStatusCode.BadRequest);
         var shortSeries = Form("MANUAL") with
         {
             Numbering = [new("SalesInvoice", "SI-", 5, 1, ManilaToday()), new("SalesOrder", "SO-", 6, 1, ManilaToday()),
                 new("CreditMemo", "CM-", 6, 1, ManilaToday())]
         };
         await Expect(Mutate(vendor, create, shortSeries), HttpStatusCode.BadRequest);
-        using var created = await Mutate(vendor, create, Form("MANUAL"));
+        var companyInput = Form("MANUAL") with { Numbering = initial, InvoicePermit = approved };
+        await Expect(Mutate(vendor, create, companyInput with { InvoicePermit = approved with { Prefix = "WRONG-" } }), HttpStatusCode.BadRequest);
+        using var created = await Mutate(vendor, create, companyInput);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var companyRow = await created.Content.ReadFromJsonAsync<JsonElement>();
         var company = companyRow.GetProperty("id").GetGuid();
-        await Expect(Mutate(vendor, create, Form("OTHER")), HttpStatusCode.Conflict);
+        await Expect(Mutate(vendor, create, Form("OTHER") with { Numbering = initial }), HttpStatusCode.Conflict);
+        var fiscalSetup = $"{create}/{company}";
+        Assert.Equal("QA-ONBOARDING-PTI", (await Json(vendor, fiscalSetup + "/invoice-permit")).GetProperty("permit").GetProperty("permitNumber").GetString());
         var invite = $"{create}/{company}/invitations";
         await Expect(Mutate(vendor, invite, new { email = Email("unapproved"), roleId = "owner" }), HttpStatusCode.NotFound);
         await Expect(Mutate(vendor, invite, new { email, roleId = "owner" }), HttpStatusCode.Accepted);
@@ -203,6 +228,14 @@ public sealed partial class IdentityTenantTests
             input.phone, _password, _password, true, true);
         await Expect(Mutate(contact, "/api/invitations/register", registration), HttpStatusCode.NoContent);
         await Login(contact, email, _password);
+        await Expect(Mutate(contact, fiscalSetup + "/invoice-permit", approved, HttpMethod.Put), HttpStatusCode.Forbidden);
+        await Expect(Mutate(contact, fiscalSetup + "/documents/numbering/SalesOrder", new { }), HttpStatusCode.Forbidden);
+        var clientNumbering = $"/api/workspace/{tenant}/companies/{company}/documents/numbering";
+        Assert.Equal(3, (await Json(contact, clientNumbering)).GetProperty("series").GetArrayLength());
+        var seriesRevision = new SeriesInput(null, today, "SO-", 6, 1, 1);
+        await Expect(Mutate(contact, clientNumbering + "/SalesOrder", seriesRevision), HttpStatusCode.Forbidden);
+        await Expect(Mutate(ungranted, fiscalSetup + "/documents/numbering/SalesOrder", seriesRevision), HttpStatusCode.Forbidden);
+        await Expect(Mutate(vendor, fiscalSetup + "/documents/numbering/SalesOrder", seriesRevision), HttpStatusCode.OK);
         await Expect(contact.GetAsync(inbox), HttpStatusCode.Forbidden);
         await Expect(contact.GetAsync(official), HttpStatusCode.Forbidden);
         await Expect(Mutate(contact, "/api/billing/checkout", new { }), HttpStatusCode.NotFound);
