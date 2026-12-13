@@ -563,8 +563,6 @@ test.describe('PostgreSQL identity and onboarding', () => {
       category, method: 'Percentage', amount: '20', scope: 'Line', priority: '10', combination: 'Exclusive', taxTreatment: 'VATExempt',
       authority: status === 'VAT' ? 'PH-SC-MEDICINE' : 'PH-PWD-MEDICINE', companyAuthorized: true, item, effectiveFrom: date,
     } })).id
-    await mutate('/documents/numbering/SalesInvoice', { effectiveFrom: date, prefix: 'SI-', digits: 6, initialNumber: 1, expectedRevision: 0 })
-
     const vendorContext = await browser.newContext({ baseURL: new URL(page.url()).origin, viewport: page.viewportSize()! })
     try {
       const vendor = await vendorContext.newPage()
@@ -580,9 +578,12 @@ test.describe('PostgreSQL identity and onboarding', () => {
       await vendor.getByLabel('PTI issue date').fill(date)
       await vendor.getByLabel('Valid from', { exact: true }).fill(date)
       await vendor.getByLabel('Valid through').fill('2099-12-31')
-      await vendor.getByLabel('Last approved serial').fill('20')
+      await vendor.getByLabel('First approved serial').fill('20')
+      await vendor.getByLabel('Last approved serial').fill('21')
+      await vendor.getByRole('checkbox', { name: 'Set up automatic Sales Invoice numbering from this approved range' }).check()
       await vendor.getByRole('button', { name: 'Publish invoice permit' }).click()
-      await expect(vendor.getByRole('status')).toContainText('Invoice permit settings published.')
+      await expect(vendor.getByRole('status')).toContainText('Invoice permit and automatic numbering published.')
+      await expect(vendor.getByText('SI-000020', { exact: true })).toBeVisible()
     } finally { await vendorContext.close() }
 
     await page.goto('/portal/client/documents/SalesInvoice/new')
@@ -629,7 +630,13 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByLabel('CWT tax base (PHP)').fill('180')
     await page.getByLabel('Buyer withholding reference').fill('QA-CWT')
     await page.getByRole('checkbox', { name: /The buyer confirmed/ }).check()
+    const payment = status === 'VAT' ? 'Cash sales' : 'Charge sales'
+    const otherPayment = status === 'VAT' ? 'Charge sales' : 'Cash sales'
+    await page.getByRole('radio', { name: otherPayment, exact: true }).check()
+    await page.getByRole('radio', { name: payment, exact: true }).check()
+    await expect(page.getByRole('radio', { name: otherPayment, exact: true })).not.toBeChecked()
     await page.getByRole('button', { name: 'Calculate totals' }).click()
+    await expect(page.getByText('Payment method · ' + payment, { exact: true })).toBeVisible()
     await expect(page.getByLabel('Financial totals')).toContainText(status === 'VAT' ? '188.4' : '176.4')
     const file = page.waitForResponse(response => response.url().endsWith('/pdf-preview') && response.ok())
     await page.getByRole('button', { name: 'Preview PDF' }).click()
@@ -641,7 +648,8 @@ test.describe('PostgreSQL identity and onboarding', () => {
       const pages = await Promise.all(Array.from({ length: pdf.numPages }, (_, i) =>
         pdf.getPage(i + 1).then(sheet => sheet.getTextContent())))
       const content = pages.flatMap(sheet => sheet.items.map(entry => 'str' in entry ? entry.str : '')).join(' ').replace(/\s+/g, ' ')
-      for (const label of ['Less: Withholding Tax', 'QA-BUYER-ID', 'QA-PTI-0001', 'SI-000001 to SI-000020'])
+      for (const label of ['Less: Withholding Tax', 'QA-BUYER-ID', 'QA-PTI-0001', 'SI-000020 to SI-000021',
+        '[X] ' + payment.toUpperCase(), '[ ] ' + otherPayment.toUpperCase()])
         expect(content).toContain(label)
       if (status === 'VAT') expect(content).toContain('VATable Sales')
       else {

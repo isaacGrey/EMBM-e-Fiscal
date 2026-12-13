@@ -101,6 +101,8 @@
 .doc-preview-page { width: 100%; max-width: 52rem; height: auto; margin-inline: auto; border: 1px solid var(--desk-line); }
 .doc-signature-pad { width: 100%; max-width: 26rem; height: auto; border: 1px solid var(--desk-line); border-radius: .35rem;
   background: var(--desk-paper); touch-action: none; cursor: crosshair; scroll-margin-block-end: 6rem; }
+.doc-payment { display: flex; flex-wrap: wrap; gap: .3rem .9rem; border: 1px solid var(--desk-line); border-radius: .35rem; padding: .5rem; }
+.doc-payment legend { padding-inline: .25rem; font-weight: 650; }
 .doc-table th { background: var(--desk-stone, #f4f7fb); }
 .doc-values-table :is(th, td):nth-child(n+3) { text-align: right; font-variant-numeric: tabular-nums; }
 .transaction-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .75rem; }

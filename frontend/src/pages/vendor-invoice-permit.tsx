@@ -9,6 +9,10 @@ type Permit = {
   prefix: string; digits: number; firstSerial: number; lastSerial: number; authorityToPrint?: string
   authorityToPrintIssuedOn?: string; accreditationNumber?: string
 }
+type PermitSettings = {
+  registeredName: string; permit: Permit | null; nextInvoiceNumber: string | null
+  numberingEffectiveFrom: string | null; numberingStatus: string | null
+}
 
 export function VendorInvoicePermit() {
   const [params] = useSearchParams()
@@ -20,7 +24,7 @@ export function VendorInvoicePermit() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const query = useQuery({ queryKey: key, queryFn: () => api<{ registeredName: string; permit: Permit | null }>(path), retry: false })
+  const query = useQuery({ queryKey: key, queryFn: () => api<PermitSettings>(path), retry: false })
   const fields = [
     ['permitNumber', 'Permit to Issue (PTI) number', 'text', true],
     ['issuedOn', 'PTI issue date', 'date', true],
@@ -41,15 +45,17 @@ export function VendorInvoicePermit() {
     const value = (name: string) => String(form.get(name) ?? '').trim()
     setBusy(true); setError(''); setNotice('')
     try {
-      const saved = await api<Permit>(path, 'PUT', {
+      const configureNumbering = form.has('configureNumbering')
+      await api<Permit>(path, 'PUT', {
         expectedRevision: permit?.revision ?? 0, permitNumber: value('permitNumber'), issuedOn: value('issuedOn'),
         validFrom: value('validFrom'), validThrough: value('validThrough'), prefix: value('prefix'),
         digits: Number(value('digits')), firstSerial: Number(value('firstSerial')), lastSerial: Number(value('lastSerial')),
         authorityToPrint: value('authorityToPrint') || null, authorityToPrintIssuedOn: value('authorityToPrintIssuedOn') || null,
         accreditationNumber: value('accreditationNumber') || null,
+        configureNumbering,
       })
-      cache.setQueryData(key, { registeredName: query.data?.registeredName, permit: saved })
-      setNotice('Invoice permit settings published.')
+      await cache.invalidateQueries({ queryKey: key })
+      setNotice(configureNumbering ? 'Invoice permit and automatic numbering published.' : 'Invoice permit settings published.')
     } catch (failure) { setError(errorMessage(failure)) }
     finally { setBusy(false) }
   }
@@ -59,6 +65,9 @@ export function VendorInvoicePermit() {
     <h2>Sales Invoice permit</h2>
     {query.isPending ? <LoadingState /> : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState> : <>
       <p>{query.data.registeredName}{permit && ' · Revision ' + permit.revision}</p>
+      {query.data.nextInvoiceNumber && <p>Next company-wide invoice number <strong>{query.data.nextInvoiceNumber}</strong>
+        {' · Series effective ' + query.data.numberingEffectiveFrom}</p>}
+      {query.data.numberingStatus && <p>{query.data.numberingStatus}</p>}
       <p>Enter the authorization details from the company’s records. The approved range must match the Sales Invoice numbering setup.</p>
       <form key={permit?.revision ?? 0} className="workspace-stack" onSubmit={event => {
         event.preventDefault()
@@ -72,6 +81,9 @@ export function VendorInvoicePermit() {
               max={name === 'digits' ? 12 : type === 'number' ? 999999999999 : undefined} />
           </Field>)}
         </fieldset>
+        <label className="doc-check"><input type="checkbox" name="configureNumbering" disabled={busy} />
+          Set up automatic Sales Invoice numbering from this approved range
+        </label>
         <div><Button type="submit" disabled={busy}>{busy ? 'Publishing…' : 'Publish invoice permit'}</Button></div>
       </form>
       {notice && <p role="status">{notice}</p>}

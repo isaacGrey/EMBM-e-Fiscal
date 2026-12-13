@@ -1,6 +1,9 @@
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Documents;
+using Embm.EFiscal.Api.Modules.MasterData;
+using Embm.EFiscal.Api.Modules.Reporting;
 using Microsoft.EntityFrameworkCore;
+using System.Globalization;
 
 namespace Embm.EFiscal.Api.Modules.Tenants;
 
@@ -43,7 +46,7 @@ internal record InvoicePermitStamp(int Revision, string PermitNumber, DateOnly I
 
 internal record InvoicePermitInput(int ExpectedRevision, string? PermitNumber, DateOnly IssuedOn, DateOnly ValidFrom,
     DateOnly ValidThrough, string? Prefix, int Digits, long FirstSerial, long LastSerial, string? AuthorityToPrint,
-    DateOnly? AuthorityToPrintIssuedOn, string? AccreditationNumber);
+    DateOnly? AuthorityToPrintIssuedOn, string? AccreditationNumber, bool ConfigureNumbering = false);
 
 internal static class InvoicePermits
 {
@@ -65,16 +68,26 @@ internal static class InvoicePermits
          where subscriber.Id == subscriberId && company.Id == companyId && subscriber.DevelopmentFixture == environment.IsDevelopment()
          select company).SingleOrDefaultAsync(ct);
 
-    private static async Task<IResult> View(Guid subscriberId, Guid companyId, EfiscalDbContext db,
+    private static async Task<IResult> View(Guid subscriberId, Guid companyId, EfiscalDbContext db, DocumentSettings settings,
         IWebHostEnvironment environment, CancellationToken ct)
     {
         var company = await Company(db, subscriberId, companyId, environment, ct);
         if (company is null) return TenantAccess.Missing();
-        return Results.Ok(new { company.RegisteredName, permit = (await Current(db, subscriberId, companyId, ct))?.Snapshot() });
+        var permit = (await Current(db, subscriberId, companyId, ct))?.Snapshot();
+        var today = RegulatoryEligibility.ManilaDate(DateTimeOffset.UtcNow);
+        var date = permit is not null && permit.ValidFrom > today ? permit.ValidFrom : today;
+        var series = await settings.Series(subscriberId, companyId).AsNoTracking()
+            .Where(x => x.Type == "SalesInvoice" && x.BranchId == null && x.EffectiveFrom <= date)
+            .OrderByDescending(x => x.Revision).FirstOrDefaultAsync(ct);
+        var next = series is null ? 0 : await settings.NextSequence(series, ct);
+        var nextInvoiceNumber = series is null || next > DocumentSettings.Maximum(series.Digits)
+            ? null : series.Prefix + next.ToString("D" + series.Digits, CultureInfo.InvariantCulture);
+        return Results.Ok(new { company.RegisteredName, permit, nextInvoiceNumber, numberingEffectiveFrom = series?.EffectiveFrom,
+            numberingStatus = permit?.BlockReason(series, next, date, date) });
     }
 
     private static async Task<IResult> Save(Guid subscriberId, Guid companyId, InvoicePermitInput input, HttpContext http,
-        EfiscalDbContext db, IWebHostEnvironment environment, CancellationToken ct)
+        EfiscalDbContext db, DocumentSettings settings, IWebHostEnvironment environment, CancellationToken ct)
     {
         if (await Company(db, subscriberId, companyId, environment, ct) is null) return TenantAccess.Missing();
         await using var tx = await db.LockSubscriberAsync(subscriberId, ct);
@@ -102,11 +115,30 @@ internal static class InvoicePermits
             AuthorityToPrint = input.AuthorityToPrint?.Trim(), AuthorityToPrintIssuedOn = input.AuthorityToPrintIssuedOn,
             AccreditationNumber = input.AccreditationNumber?.Trim(), ActorId = http.UserId(), SavedAt = DateTimeOffset.UtcNow
         };
+        if (input.ConfigureNumbering)
+        {
+            try { await ConfigureNumbering(settings, row, ct); }
+            catch (MasterValidation error) { return ApiSupport.Invalid(error.Field, error.Message); }
+        }
         db.Add(row);
         db.Audit("Documents.InvoicePermitPublished", row.ActorId, subscriberId, companyId);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Ok(row.Snapshot());
+    }
+
+    private static async Task ConfigureNumbering(DocumentSettings settings, InvoicePermitVersion permit, CancellationToken ct)
+    {
+        var companySeries = settings.Series(permit.SubscriberId, permit.CompanyId).Where(x => x.Type == "SalesInvoice");
+        var current = await companySeries.Where(x => x.BranchId == null).OrderByDescending(x => x.Revision).FirstOrDefaultAsync(ct);
+        var previousNext = await companySeries.Where(x => x.Prefix == permit.Prefix).MaxAsync(x => (long?)x.NextNumber, ct);
+        var next = Math.Max(permit.FirstSerial, previousNext ?? 0);
+        MasterRegistry.Need(next <= permit.LastSerial, "serialRange", "The approved range ends before the next available invoice number.");
+        if (current is not null && current.Prefix == permit.Prefix && current.Digits == permit.Digits &&
+            current.EffectiveFrom <= permit.ValidFrom && current.NextNumber == next)
+            return;
+        await settings.AddSeries(permit.SubscriberId, permit.CompanyId, permit.ActorId, "SalesInvoice",
+            new(null, permit.ValidFrom, permit.Prefix, permit.Digits, next, current?.Revision ?? 0), ct);
     }
 
     private static bool ValidReference(string? value) => ApiSupport.Text(value, 80) && value!.All(c => !char.IsControl(c));

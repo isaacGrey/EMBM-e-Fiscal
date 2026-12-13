@@ -97,6 +97,8 @@ export function DocumentViewer({ base, type, id, options }: { base: string; type
     ['Electronic delivery', statusName(result.electronicDelivery)], ['Accounting synchronization', statusName(result.accounting)],
     ['BIR reporting', statusName(result.regulator)],
   ]
+  if (result.header.salePayment === 'Cash' || result.header.salePayment === 'Charge')
+    details.push(['Payment method', result.header.salePayment === 'Cash' ? 'Cash sales' : 'Charge sales'])
   const external = result.header.externalSource as { account?: string; externalCompany?: string; recordId?: string;
     marketplace?: { mappingVersion: number; components: Record<string, number | boolean> } } | null
   const cwt = result.header.cwt as { atc: string; classification: string; rate: number; taxBase: number; reference: string } | undefined

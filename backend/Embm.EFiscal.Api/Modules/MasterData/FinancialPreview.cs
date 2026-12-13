@@ -27,7 +27,8 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
     public async Task<object> Calculate(Guid subscriber, Guid company, PreviewInput input, CancellationToken ct) =>
         Totals(input, await Resolve(subscriber, company, input, ct));
 
-    public async Task<ResolvedFinancialDocument> Resolve(Guid subscriber, Guid company, PreviewInput input, CancellationToken ct, Guid? paymentTermId = null)
+    public async Task<ResolvedFinancialDocument> Resolve(Guid subscriber, Guid company, PreviewInput input, CancellationToken ct,
+        Guid? paymentTermId = null, bool useDefaultPaymentTerm = true)
     {
         EnsureDate(input.Date);
         Need(input.Purpose is "SalesInvoice" or "CreditMemo" or "SalesOrder", "purpose", "Choose a supported document type.");
@@ -38,7 +39,8 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
         var customer = await Get(scope, input.CustomerId, "customers", "customer", ct);
         var group = await Get(scope, customer?.Data.Ref("group"), "customer-groups", "customer", ct, false);
         var currency = await Currency(scope, input.Currency, customer, input.Date, ct);
-        var terms = await Get(scope, paymentTermId ?? customer?.Data.Ref("paymentTerm") ?? group?.Data.Ref("paymentTerm"), "payment-terms", "paymentTerm", ct);
+        var terms = await Get(scope, paymentTermId ?? (useDefaultPaymentTerm
+            ? customer?.Data.Ref("paymentTerm") ?? group?.Data.Ref("paymentTerm") : null), "payment-terms", "paymentTerm", ct);
         var rules = new EffectiveRules(db, scope, input.Date);
         List<CalculationLine> resolved = [];
         for (var index = 0; index < input.Lines!.Length; index++)

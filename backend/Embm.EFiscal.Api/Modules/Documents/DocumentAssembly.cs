@@ -25,6 +25,8 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             "adjustmentReason", "Adjustment fields belong to Credit Memos.");
         Need(type == "SalesInvoice" || input.Cwt is null && input.StatutoryIdentity is null,
             "invoice", "Use CWT and statutory ID and signature on a Sales Invoice.");
+        Need(input.SalePayment is null || type == "SalesInvoice" && input.SalePayment is "Cash" or "Charge",
+            "salePayment", "Choose Cash Sales or Charge Sales on an invoice.");
         Need((type == "SalesInvoice" || input.ExternalOrderKey is null) && (!SalesOrder(type) || input.SourceDocumentId is null)
             && !(input.SourceDocumentId.HasValue && input.ExternalOrderKey is not null), "sourceDocumentId", "Choose one supported source.");
 
@@ -59,6 +61,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
         PartySnapshot customer;
         object? term;
         object? exchange;
+        string? salePayment = null;
         DocumentAllocation[] links;
         var customKind = type switch { "SalesInvoice" => "sales-invoice", "CreditMemo" => "credit-memo", _ => "sales-order" };
         var headerCustom = await Custom(subscriber, companyId, type == "SalesOrder" ? customKind : customKind + "-header", input.Custom, ct);
@@ -104,7 +107,8 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             var requestedCurrency = input.Currency ?? source?.Currency ?? external?.Currency;
             var financial = await calculation.Resolve(subscriber, companyId, new MasterData.PreviewInput(type, input.Date, requestedCurrency,
                 requestedCustomer, input.PriceListId, external?.Marketplace?.Inputs(input) ?? input.Lines!.Select(x => new PreviewLine(x.ItemId, x.UnitId, x.Quantity, x.UnitPrice,
-                    x.TaxGroupId, x.DiscountGroupIds, x.Eligibility)).ToArray(), input.DocumentDiscountIds), ct, input.PaymentTermId);
+                    x.TaxGroupId, x.DiscountGroupIds, x.Eligibility)).ToArray(), input.DocumentDiscountIds), ct, input.PaymentTermId,
+                useDefaultPaymentTerm: input.SalePayment != "Cash");
             external?.Marketplace?.Verify(input, financial);
             var person = financial.Customer!;
             customer = new(person.Code, person.Data.Str("registeredName") ?? person.Name, person.Data.Str("tradeName"), person.Data.Str("tin"),
@@ -112,13 +116,23 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
                 person.Data.Str("contact") ?? person.Data.Str("mobile"), person.Data.Str("email"), person.Data.Str("vatStatus"),
                 person.Revision, person.Data.Str("classification"));
             var currency = financial.Currency;
-            term = financial.PaymentTerm is { } terms ? new { terms.Id, terms.Code, terms.Name, terms.Revision, details = SafeData(terms.Data) } : null;
+            var terms = financial.PaymentTerm;
+            var termMethod = terms?.Data.Str("method");
+            if (type == "SalesInvoice")
+            {
+                var termPayment = termMethod is null or "Immediate" ? "Cash" : "Charge";
+                Need(input.SalePayment is null || input.PaymentTermId is null || input.SalePayment == termPayment,
+                    "paymentTerm", "Select payment terms that match the invoice payment method.");
+                salePayment = input.SalePayment ?? termPayment;
+                if (input.SalePayment == "Charge" && termMethod == "Immediate") terms = null;
+            }
+            term = terms is null ? null : new { terms.Id, terms.Code, terms.Name, terms.Revision, details = SafeData(terms.Data) };
             exchange = new { currency.Code, rate = Money(currency.ExchangeRate), currency.RateId, currency.RateRevision, currency.RateDate, currency.Source };
             document.CustomerId = person.Id;
             document.Precision = currency.Precision;
             document.Currency = currency.Code;
             document.ExchangeRate = currency.ExchangeRate;
-            document.DueDate = financial.DueDate;
+            document.DueDate = salePayment == "Cash" ? input.Date : financial.DueDate;
             document.Rounding = FinancialMath.Round(financial.Amounts.Sum(x => x.RoundingAdjustment)
                 + financial.Lines.Sum(x => x.Gross - x.Quantity * x.Price.UnitPrice), 8);
             var unitIds = financial.Lines.Select(x => x.Price.UnitId).Distinct().ToArray();
@@ -174,7 +188,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             source?.Number ?? historical?.Number ?? external?.Number, term, exchange, headerCustom,
             external is null ? historical?.Evidence : new { external.Connector, external.Account, external.ExternalCompany, external.RecordId, external.SourceAt, external.Number, marketplace = external.Marketplace,
                 lines = external.Lines.Select(x => new { x.Key, x.Quantity, x.PreviouslyInvoiced }) }, ExactPdfUnitPrice: true,
-            Cwt: cwt, StatutoryIdentity: identity, InvoicePermit: permit);
+            Cwt: cwt, StatutoryIdentity: identity, InvoicePermit: permit, SalePayment: salePayment);
         document.Snapshot = new FiscalDocumentSnapshot { SubscriberId = subscriber, CompanyId = companyId, DocumentId = document.Id,
             Parties = Freeze(new DocumentParties(seller, customer, branch.Code, branch.Name, branch.Address)), Header = Freeze(headerSnap),
             Templates = Freeze(templates), Delivery = Freeze(delivery), Numbering = Freeze(series is null ? null : new

@@ -206,8 +206,9 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             y += Leading + 2;
             var term = header.PaymentTerm is JsonElement { ValueKind: JsonValueKind.Object } terms && terms.TryGetProperty("details", out var details)
                 ? details.Str("method") : null;
-            DrawAt((term == "Immediate" ? "[X]" : "[ ]") + " CASH SALES", x + 4, y, width * .45, body, XBrushes.Black);
-            DrawAt((term is not (null or "Immediate") ? "[X]" : "[ ]") + " CHARGE SALES",
+            var payment = header.SalePayment ?? (term == "Immediate" ? "Cash" : term is not null ? "Charge" : null);
+            DrawAt((payment == "Cash" ? "[X]" : "[ ]") + " CASH SALES", x + 4, y, width * .45, body, XBrushes.Black);
+            DrawAt((payment == "Charge" ? "[X]" : "[ ]") + " CHARGE SALES",
                 x + 4, y + Leading, width * .45, body, XBrushes.Black);
             AnnexRow(x + width * .56, width * .44, [.29, .71], ["Date", document.Date.ToString("yyyy-MM-dd")], minHeight: Leading * 2);
             AnnexRow(x, width, [1], ["SOLD TO"], headerRow: true);

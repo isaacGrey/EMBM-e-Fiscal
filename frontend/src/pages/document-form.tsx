@@ -47,6 +47,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const [currency, setCurrency] = useState('')
   const [priceListId, setPriceListId] = useState('')
   const [paymentTermId, setPaymentTermId] = useState('')
+  const [salePayment, setSalePayment] = useState('')
   const [allowPartial, setAllowPartial] = useState(false)
   const [header, setHeader] = useState(emptyHeader)
   const [custom, setCustom] = useState<MasterFields>({})
@@ -163,7 +164,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     return {
       action: order ? 'CommitOnly' : 'CommitAndSend', date, branchId,
       customerId: sourcing === 'direct' ? optional(customerId) : linked.data?.document.customerId ?? external.data?.customerId ?? null,
-      currency: optional(currency), priceListId: credit ? null : optional(priceListId), paymentTermId: credit ? null : optional(paymentTermId),
+      currency: optional(currency), priceListId: credit ? null : optional(priceListId), paymentTermId: credit || salePayment === 'Cash' ? null : optional(paymentTermId),
+      salePayment: type === 'SalesInvoice' ? optional(salePayment) : null,
       sourceDocumentId: sourcing === 'internal' ? optional(sourceId) : null, externalOrderKey: sourcing === 'external' && !credit ? external.data?.key : null,
       historicalInvoiceReferenceId: sourcing === 'external' && credit ? external.data?.key : null,
       documentDiscountIds: !credit ? discounts : null, recipient: order ? null : optional(recipient),
@@ -347,6 +349,17 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
           </div>
           <section className="doc-stack doc-entry-settings" aria-labelledby="doc-settings-title">
             <h2 id="doc-settings-title">Additional details</h2>
+            {type === 'SalesInvoice' && <fieldset className="doc-payment">
+              <legend>Invoice payment method</legend>
+              {([['', 'Use customer terms'], ['Cash', 'Cash sales'], ['Charge', 'Charge sales']] as const).map(([value, title]) =>
+                <label key={title} className="doc-check">
+                  <input type="radio" name="salePayment" checked={salePayment === value} onChange={() => {
+                    modify()
+                    setSalePayment(value)
+                    if (value === 'Cash') setPaymentTermId('')
+                  }} />{title}
+                </label>)}
+            </fieldset>}
             {type === 'SalesInvoice' && <InvoiceFiscalFields choices={options.cwtChoices} cwt={cwt}
               changeCwt={value => { modify(); setCwt(value) }} identity={statutoryIdentity}
               changeIdentity={value => { modify(); setStatutoryIdentity(value) }} />}
@@ -364,8 +377,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   onChange={e => { modify(); setCurrency(e.target.value) }} /></Field>
                 <Reference searchable base={master} id="doc-price-list" label="Price list" kind="price-lists" value={priceListId}
                   onChange={value => { modify(); setPriceListId(value) }} emptyLabel="Company defaults" />
-                <Reference searchable base={master} id="doc-payment-term" label="Payment terms" kind="payment-terms" value={paymentTermId}
-                  onChange={value => { modify(); setPaymentTermId(value) }} emptyLabel="Customer defaults" />
+                {salePayment !== 'Cash' && <Reference searchable base={master} id="doc-payment-term" label="Payment terms" kind="payment-terms" value={paymentTermId}
+                  onChange={value => { modify(); setPaymentTermId(value) }} emptyLabel="Customer defaults" />}
               </>}
               {(['salesperson', 'purchaseOrderReference', 'externalReference'] as const).map((key, index) =>
                 <Field key={key} id={'doc-' + key} label={['Salesperson', 'Purchase order reference', 'External reference'][index]}>
@@ -416,6 +429,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             {!options.canCommit && <p className="doc-warning">Production issuance requires verified authorizations. Preview is available.</p>}
             {review && <div className="doc-stack">
               <h3>Calculated document totals</h3><p>{review.customerName} · {review.currency} · Due {review.dueDate} · Rate {review.exchangeRate}</p>
+              {review.salePayment && <p>Payment method · {review.salePayment === 'Cash' ? 'Cash sales' : 'Charge sales'}</p>}
               <DocumentTotals totals={review.totals} currency={review.currency} />
               {review.permitBlock && <p className="doc-warning">{review.permitBlock}</p>}
               {!review.seriesConfigured && <div className="doc-warning doc-stack">

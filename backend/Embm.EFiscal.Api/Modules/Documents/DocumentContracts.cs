@@ -23,7 +23,8 @@ internal record DocumentInput(string? Action, DateOnly Date, Guid BranchId, Guid
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string? EmailBody = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CwtInput? Cwt = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StatutoryIdentity? StatutoryIdentity = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StatutoryIdentity? StatutoryIdentity = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SalePayment = null);
 internal record CommitInput(string? Key, string? Confirmation, DocumentInput? Document);
 internal record SeriesInput(Guid? BranchId, DateOnly EffectiveFrom, string? Prefix, int Digits, long InitialNumber, int ExpectedRevision);
 internal record ResendInput(string? Key, string? Recipient);
@@ -42,7 +43,8 @@ internal record DocumentHeader(string? Remarks, string? AdjustmentReason, string
     string? SourceNumber, object? PaymentTerm, object? ExchangeRate, object Custom, object? ExternalSource = null, bool ExactPdfUnitPrice = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CwtSnapshot? Cwt = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StatutoryIdentity? StatutoryIdentity = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InvoicePermitStamp? InvoicePermit = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InvoicePermitStamp? InvoicePermit = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SalePayment = null);
 
 internal static class DocumentRules
 {
