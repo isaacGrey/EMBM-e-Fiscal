@@ -28,7 +28,7 @@ export function InvoiceFiscalFields({ choices, cwt, changeCwt, identity, changeI
             changeCwt({ ...emptyCwt, choice: choice?.id ?? '', rate: choice?.rate?.toString() ?? '' })
           }}>
           <option value="">No CWT</option>
-          {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+          {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}{choice.company ? ` · ${choice.rate}% · Company` : ''}</option>)}
         </Select></Field>
         {selected && <>
           <div className="doc-grid">{cwtInputs.map(([key, title, max]) => <Field key={key} id={'invoice-cwt-' + key} label={title}>

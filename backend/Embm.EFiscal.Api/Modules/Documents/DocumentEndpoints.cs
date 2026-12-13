@@ -48,7 +48,7 @@ internal static partial class DocumentEndpoints
         return workspace is null ? null : new(workspace, grant);
     }
 
-    private static async Task<IResult> Options(Guid subscriber, Guid company, string type, HttpContext http, EfiscalDbContext db,
+    private static async Task<IResult> Options(Guid subscriber, Guid company, string type, DateOnly? date, HttpContext http, EfiscalDbContext db,
         DocumentCommitService service, CancellationToken ct)
     {
         if (!Types.Contains(type) || await Access(subscriber, company, Permission(type, false), http, db, ct, existingRecords: true) is not { } scope)
@@ -65,7 +65,7 @@ internal static partial class DocumentEndpoints
             canExport = scope.Grant.Grants.Contains(ExportPermission), canResend = scope.Grant.Grants.Contains(ResendPermission),
             development = service.LocalFixture(scope.Grant),
             cwtChoices = type == "SalesInvoice" && canWrite
-                ? InvoiceFiscalDetails.Choices(await FiscalDefaults.Current(db, ct)).ToArray() : [],
+                ? await InvoiceFiscalDetails.Choices(db, subscriber, company, date ?? Reporting.RegulatoryEligibility.ManilaDate(DateTimeOffset.UtcNow), ct) : [],
             canBuyCredits = scope.Grant.Subscriber.Billing != ConnectionRequests.Manual && scope.Grant.Grants.Contains("Credits.Purchase") &&
                 Modules.Billing.BillingCatalog.CheckoutEnabled(http.RequestServices.GetRequiredService<IWebHostEnvironment>(),
                     http.RequestServices.GetRequiredService<IConfiguration>()),

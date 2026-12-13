@@ -608,3 +608,9 @@ Migration `20261213073629_SubmittedConnectionRequestProfiles` adds the submitted
 Applicants can also submit an optional PNG company logo up to 1,600 × 1,600 pixels and 64 KiB. Authorized vendor users can preview it in the submitted profile and keep, replace, or remove it during setup. A retained logo becomes the company branding used by the Sales Invoice template. The existing submitted profile stores the logo, and the notification email carries the request reference and portal link.
 
 The frontend build, three targeted API tests, and the manual onboarding flow on desktop and mobile passed. The API tests covered invalid logo rejection, vendor access, and saved branding. Refreshed the code-only Graphify graph.
+
+## Company fiscal choices and linked transaction demo
+
+The Sales Invoice CWT dropdown includes the company's effective, active tax groups that contain a single net-sales creditable withholding component. The invoice keeps the selected company rule revision and requires buyer confirmation. The API scopes lookup and invoice validation to the subscriber and company, including companies within the same subscriber. Published VAT, WHT, and discount choices are available to clients through the shared vendor catalog.
+
+The frontend build and four focused PostgreSQL tests passed. Two separate subscribers received the same published options. A sibling company and a separate subscriber could neither retrieve nor apply another company's private VAT, WHT, or discount rules. Desktop Playwright verified the company CWT dropdown and completed the fictional linked order, invoice and credit memo, dashboard, report drill-downs and Excel exports. Captured 13 screenshots and five Excel examples. Refreshed the code-only Graphify graph. No database migration is required.

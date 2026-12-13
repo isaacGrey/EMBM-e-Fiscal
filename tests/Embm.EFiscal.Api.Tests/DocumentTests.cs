@@ -78,19 +78,31 @@ public sealed partial class IdentityTenantTests
         {
             var style = new InvoiceTemplateStyle("serif", 11, "#215880", 15, "Synthetic footer",
                 "Invoice date {{DocumentDate}}", "Questions? Contact {{CompanyName}}.");
-            var classification = new FiscalChoice("custom-promo", "Discount", "Test company promotion",
-                Rate: 3.5m, Classification: "Commercial", Treatment: "Line");
+            FiscalChoice[] classifications =
+            [
+                new("custom-vat", "VAT", "Shared VAT preset", Rate: 12m, Classification: "VATable", Treatment: "Exclusive"),
+                new("custom-cwt", "WHT", "Shared CWT preset", Rate: 2m, Classification: "CreditableWithholding", Treatment: "NetSales"),
+                new("custom-promo", "Discount", "Shared promotion preset", Rate: 3.5m, Classification: "Commercial", Treatment: "Line")
+            ];
+            var published = changedChoices.Concat(classifications.Select(x => x.Id)).ToArray();
             await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = new[] { "invented" }, invoicePaper = paper },
                 HttpMethod.Put), HttpStatusCode.BadRequest);
             await Expect(Mutate(vendor, path + "/invoice-preview", new { paper, style = style with { DocumentNote = "{{CustomerEmail}}" } }),
                 HttpStatusCode.BadRequest);
-            await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = changedChoices.Append(classification.Id), invoicePaper = paper,
-                invoiceStyle = style, customChoices = new[] { classification } },
+            await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = published, invoicePaper = paper,
+                invoiceStyle = style, customChoices = classifications },
                 HttpMethod.Put), HttpStatusCode.OK);
             await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = initialChoices, invoicePaper = priorPaper },
                 HttpMethod.Put), HttpStatusCode.Conflict);
-            var choices = (await Json(owner, master)).GetProperty("fiscalChoices").EnumerateArray().Select(x => x.GetProperty("id").GetString()).ToArray();
-            Assert.Equal(changedChoices.Append(classification.Id), choices);
+            using var otherOwner = await BillingBuyer();
+            var other = await PaidCompany(otherOwner, "FISCAL-OTHER");
+            foreach (var (client, company) in new[] { (owner, f), (otherOwner, other) })
+            {
+                var choices = (await Json(client, MasterPath(company.Subscriber, company.Company))).GetProperty("fiscalChoices");
+                Assert.Equal(published, choices.EnumerateArray().Select(x => x.GetProperty("id").GetString()));
+                var options = await Json(client, company.Path + "/SalesInvoice/options");
+                Assert.Contains(options.GetProperty("cwtChoices").EnumerateArray(), x => x.GetProperty("id").GetString() == "custom-cwt");
+            }
             var defaultContent = (await Json(owner, config)).GetProperty("defaultContent");
             Assert.Equal(paper, defaultContent.GetProperty("pageSize").GetString());
             Assert.Equal(style.Footer, defaultContent.GetProperty("footer").GetString());

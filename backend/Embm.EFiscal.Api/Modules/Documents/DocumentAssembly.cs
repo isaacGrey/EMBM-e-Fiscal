@@ -169,7 +169,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
         if (input.Cwt is { } withholding)
         {
             Need(external?.Marketplace is null, "cwt", "Use buyer-confirmed CWT on an invoice outside the marketplace settlement workflow.");
-            cwt = InvoiceFiscalDetails.ApplyCwt(document, withholding, await FiscalDefaults.Current(db, ct));
+            cwt = await InvoiceFiscalDetails.ApplyCwt(db, document, withholding, input.Date, ct);
             Accumulate(document);
         }
         var identity = type == "SalesInvoice" ? InvoiceFiscalDetails.Statutory(document, input) : null;

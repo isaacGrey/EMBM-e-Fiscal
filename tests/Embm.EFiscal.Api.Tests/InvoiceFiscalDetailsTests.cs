@@ -12,6 +12,67 @@ namespace Embm.EFiscal.Api.Tests;
 public sealed partial class IdentityTenantTests
 {
     [PostgresFact]
+    public async Task CompanyFiscalOptionsCannotBeReadOrAppliedOutsideTheirCompany()
+    {
+        using var owner = await BillingBuyer();
+        using var otherOwner = await BillingBuyer();
+        var first = await PaidCompany(owner, "PRIVATE-FISCAL");
+        var other = await PaidCompany(otherOwner, "OTHER-FISCAL");
+        var sibling = await CreateCompany(owner, first.Subscriber, "SIBLING-FISCAL");
+        var siblingBranch = (await Json(owner, "/api/workspace")).GetProperty("active").GetProperty("branchId").GetGuid();
+        var siblingCompany = await ConfigureDocumentCompany(owner, first.Subscriber, sibling, siblingBranch);
+        var master = MasterPath(first.Subscriber, first.Company);
+        var vat = await Add(owner, master, "tax-groups", "LOCAL-VAT", Vat("Exclusive", "2026-01-01"));
+        var discount = await Add(owner, master, "discount-groups", "LOCAL-DISCOUNT", new
+        {
+            category = "Commercial", method = "Percentage", amount = "5", scope = "Line", priority = "10",
+            combination = "Exclusive", taxTreatment = "ReduceBase", effectiveFrom = "2026-01-01"
+        });
+        var cwt = await Add(owner, master, "tax-groups", "LOCAL-CWT", new
+        {
+            classification = "Other", treatment = "Exclusive", rounding = "HalfAway",
+            effectiveFrom = "2026-10-01", effectiveThrough = "2026-11-30",
+            components = new[] { new { kind = "CreditableWithholding", basis = "NetSales", rate = "2" } }
+        });
+        async Task<JsonElement.ArrayEnumerator> Options(HttpClient client, DocumentFixture company, string date) =>
+            (await Json(client, company.Path + "/SalesInvoice/options?date=" + date)).GetProperty("cwtChoices").EnumerateArray();
+        var option = Assert.Single(await Options(owner, first, "2026-11-01"), x => x.GetProperty("id").GetString() == cwt.ToString());
+        Assert.Equal(2m, option.GetProperty("rate").GetDecimal());
+        Assert.DoesNotContain(await Options(owner, first, "2026-12-01"), x => x.GetProperty("id").GetString() == cwt.ToString());
+        const string type = "SalesInvoice";
+        var selection = new CwtInput(cwt.ToString(), true, "QA123", "Synthetic classification", "2", "95", "QA-REFERENCE");
+        var original = Input(first, type);
+        var invoice = original with { Cwt = selection, Lines = [original.Lines![0] with { TaxGroupId = vat, DiscountGroupIds = [discount] }] };
+        var quote = await DocPreview(owner, first, type, invoice);
+        var amounts = quote.GetProperty("totals");
+        Assert.Equal("5", amounts.GetProperty("commercialDiscount").GetString());
+        Assert.Equal("11.4", amounts.GetProperty("vat").GetString());
+        Assert.Equal("1.9", amounts.GetProperty("incomeWithholding").GetString());
+        Assert.Equal("104.5", amounts.GetProperty("amountDue").GetString());
+        var posted = await CommitDocument(owner, first, type, invoice, quote);
+        var header = (await Json(owner, first.Path + "/SalesInvoice/" + posted.GetProperty("id").GetGuid())).GetProperty("header");
+        Assert.Equal(1, header.GetProperty("cwt").GetProperty("companyRuleRevision").GetInt32());
+
+        foreach (var (client, company) in new[] { (owner, siblingCompany), (otherOwner, other) })
+        {
+            var localMaster = MasterPath(company.Subscriber, company.Company);
+            foreach (var (kind, id) in new[] { ("tax-groups", vat), ("tax-groups", cwt), ("discount-groups", discount) })
+            {
+                Assert.Empty((await Json(client, localMaster + "/" + kind + "?q=LOCAL")).GetProperty("items").EnumerateArray());
+                Assert.Empty((await Json(client, localMaster + "/" + kind + "/lookup?q=LOCAL&include=" + id)).EnumerateArray());
+                await Expect(client.GetAsync(localMaster + "/" + kind + "/" + id), HttpStatusCode.NotFound);
+            }
+            Assert.DoesNotContain(await Options(client, company, "2026-11-01"), x => x.GetProperty("id").GetString() == cwt.ToString());
+            var input = Input(company, type);
+            var line = input.Lines![0];
+            var path = company.Path + "/SalesInvoice/preview";
+            await Expect(Mutate(client, path, input with { Cwt = selection }), HttpStatusCode.BadRequest);
+            await Expect(Mutate(client, path, input with { Lines = [line with { TaxGroupId = vat }] }), HttpStatusCode.BadRequest);
+            await Expect(Mutate(client, path, input with { Lines = [line with { DiscountGroupIds = [discount] }] }), HttpStatusCode.BadRequest);
+        }
+    }
+
+    [PostgresFact]
     public Task VatInvoiceFiscalPreviewPinsBuyerWithholdingSignatureAndCompanyPermit() =>
         InvoiceFiscalPreviewPinsBuyerWithholdingSignatureAndCompanyPermit("VAT", "SeniorCitizen", "12", "192", "188.4");
 

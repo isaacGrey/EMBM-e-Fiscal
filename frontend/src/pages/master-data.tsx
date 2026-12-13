@@ -44,7 +44,7 @@ export function MasterData({ base, section }: { base: string; section: string })
           target="_blank" rel="noreferrer">Official source</a>}
       </li>)}</ul> : <p>There are no published withholding references.</p>}
       <p>Confirm the payer, payment type and applicable rate. Special categories have their own rates.</p>
-      {tax?.canWrite && <p>Add company-specific withholding components in <Link className="text-link" to={masterRoot + '/tax-groups'}>Tax Groups</Link> for calculation preview.</p>}
+      {tax?.canWrite && <p>In <Link className="text-link" to={masterRoot + '/tax-groups'}>Tax Groups</Link>, create an active, exclusive Other tax group with a single Creditable Withholding component on Net sales. Leave the item category and customer group blank to offer the rate in this company's Sales Invoice CWT dropdown.</p>}
     </section>
       : calculation ? data.canCalculate ? <CalculationPreview key={base} base={base} /> : <ErrorState>Calculation preview is unavailable for this role.</ErrorState>
       : <Records key={base + definition.key} base={base} menu={data} definition={definition} />}

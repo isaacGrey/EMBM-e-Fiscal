@@ -69,6 +69,10 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const operation = useRef('')
   const nextLine = useRef(2)
   const menu = useQuery({ queryKey: ['master-data', master, 'menu'], queryFn: () => api<MasterMenu>(master), retry: false })
+  const datedCwt = date !== manilaDate()
+  const cwtOptions = useQuery({ queryKey: ['invoice-cwt-options', path, date], enabled: type === 'SalesInvoice' && datedCwt && !!date,
+    queryFn: () => api<DocumentOptions>(path + '/options?' + new URLSearchParams({ date })), retry: false })
+  const cwtChoices = datedCwt ? cwtOptions.data?.cwtChoices ?? options.cwtChoices.filter(choice => !choice.company) : options.cwtChoices
   const message = useQuery({ queryKey: ['document-email-message', path, emailTemplate], enabled: !order && personalizing,
     queryFn: () => api<{ body: string; variables: string[] }>(path + '/email-message' + (emailTemplate ? '?template=' + emailTemplate : '')),
     retry: false })
@@ -269,7 +273,11 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 {sourcing !== 'external' && <Reference searchable base={master} id="doc-customer" label="Customer" kind="customers"
                   value={selectedCustomer} required onChange={changeCustomer} />}
                 <Field id="doc-date" label="Document date"><Input id="doc-date" type="date" value={date}
-                  onChange={e => { modify(); setDate(e.target.value) }} required /></Field>
+                  onChange={e => {
+                    modify()
+                    setDate(e.target.value)
+                    if (cwtChoices.some(choice => choice.company && choice.id === cwt.choice)) setCwt(emptyCwt)
+                  }} required /></Field>
                 <Field id="doc-branch" label="Document branch"><Select id="doc-branch" value={branchId} required onChange={e => { modify(); setBranchId(e.target.value) }}>
                   <option value="">Select branch</option>{options.branches.map(x => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}</Select></Field>
                 {!order && !credit && options.development && <Field id="doc-source-mode" label="Invoice source"><Select id="doc-source-mode" value={sourcing} onChange={e => changeSource(e.target.value)}>
@@ -360,7 +368,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   }} />{title}
                 </label>)}
             </fieldset>}
-            {type === 'SalesInvoice' && <InvoiceFiscalFields choices={options.cwtChoices} cwt={cwt}
+            {type === 'SalesInvoice' && <InvoiceFiscalFields choices={cwtChoices} cwt={cwt}
               changeCwt={value => { modify(); setCwt(value) }} identity={statutoryIdentity}
               changeIdentity={value => { modify(); setStatutoryIdentity(value) }} />}
             <nav aria-label="Fiscal setup" className="doc-fiscal-links">
