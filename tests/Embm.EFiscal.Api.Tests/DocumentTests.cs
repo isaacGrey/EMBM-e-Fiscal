@@ -19,6 +19,51 @@ public sealed partial class IdentityTenantTests
     private sealed record DocumentFixture(Guid Subscriber, Guid Company, Guid Branch, Guid Customer, Guid Item, Guid Unit, string Path);
 
     [PostgresFact]
+    public async Task EntryUsesScopedCustomerDefaultsAndCreditsTheOriginalInvoiceCurrency()
+    {
+        using var owner = await BillingBuyer();
+        var fixture = await PaidCompany(owner, "ENTRY-DEFAULTS");
+        var master = MasterPath(fixture.Subscriber, fixture.Company);
+        var usd = await Add(owner, master, "currencies", "USD", new { precision = "2" });
+        await Add(owner, master, "exchange-rates", "USD-NOV", new { currency = usd, rate = "58.50", date = "2026-11-01", source = "Synthetic rate" });
+        var term = await Add(owner, master, "payment-terms", "NET15", new { days = "15", method = "CalendarDays" });
+        var tax = await Add(owner, master, "tax-groups", "ENTRYVAT", Vat("Exclusive", "2026-01-01"));
+        var customer = await Add(owner, master, "customers", "ENTRYBUYER", new { classification = "Corporate", currency = usd,
+            paymentTerm = term, taxGroup = tax, email = "entry-buyer@example.test", shippingAddress = "Synthetic shipping address" });
+        var item = await Add(owner, master, "items", "ENTRYSERVICE", new { itemType = "Services", unit = fixture.Unit, price = "80", currency = usd });
+        var options = await Json(owner, fixture.Path + "/SalesInvoice/options");
+        Assert.Equal(usd, Assert.Single(options.GetProperty("currencies").EnumerateArray()).GetProperty("id").GetGuid());
+        using var otherOwner = await BillingBuyer();
+        var other = await PaidCompany(otherOwner, "ENTRY-OTHER");
+        Assert.Empty((await Json(otherOwner, other.Path + "/SalesInvoice/options")).GetProperty("currencies").EnumerateArray());
+
+        var order = Input(fixture, "SalesOrder") with { CustomerId = customer, Lines = [new(item, null, "2", null, null, null, null)] };
+        var orderPreview = await DocPreview(owner, fixture, "SalesOrder", order);
+        Assert.Equal("USD", orderPreview.GetProperty("currency").GetString());
+        Assert.Equal("2026-11-16", orderPreview.GetProperty("dueDate").GetString());
+        var savedOrder = await CommitDocument(owner, fixture, "SalesOrder", order, orderPreview);
+        var orderId = savedOrder.GetProperty("id").GetGuid();
+        var savedDetail = await Json(owner, fixture.Path + "/SalesOrder/" + orderId);
+        Assert.Equal("Synthetic shipping address", savedDetail.GetProperty("header").GetProperty("shippingAddress").GetString());
+        var orderLines = await Json(owner, fixture.Path + "/SalesOrder/" + orderId + "/source-lines");
+        var quoteLine = orderLines.GetProperty("lines")[0].GetProperty("id").GetGuid();
+        var invoice = order with { Action = "CommitAndSend", SourceDocumentId = orderId, Lines = [order.Lines![0] with { SourceLineId = quoteLine }] };
+        var invoicePreview = await DocPreview(owner, fixture, "SalesInvoice", invoice);
+        Assert.Equal("USD", invoicePreview.GetProperty("currency").GetString());
+        Assert.Equal("entry-buyer@example.test", invoicePreview.GetProperty("recipient").GetString());
+        Assert.Equal("Charge", invoicePreview.GetProperty("salePayment").GetString());
+        var savedInvoice = await CommitDocument(owner, fixture, "SalesInvoice", invoice, invoicePreview);
+        var invoiceId = savedInvoice.GetProperty("id").GetGuid();
+        var invoiceLines = await Json(owner, fixture.Path + "/SalesInvoice/" + invoiceId + "/source-lines");
+        var original = invoiceLines.GetProperty("lines")[0].GetProperty("id").GetGuid();
+        var memo = invoice with { SourceDocumentId = invoiceId, AdjustmentReason = "One service credited", AdjustmentKind = "Return",
+            Lines = [new(item, null, "1", null, null, null, null, SourceLineId: original)] };
+        var memoPreview = await DocPreview(owner, fixture, "CreditMemo", memo);
+        Assert.Equal("USD", memoPreview.GetProperty("currency").GetString());
+        Assert.Equal("entry-buyer@example.test", memoPreview.GetProperty("recipient").GetString());
+    }
+
+    [PostgresFact]
     public async Task ExcelLineImportFillsOnlyAuthorizedDirectEntryAndLeavesPostingToTheForm()
     {
         using var owner = await BillingBuyer();

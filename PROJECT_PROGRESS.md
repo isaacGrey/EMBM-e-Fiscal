@@ -646,3 +646,13 @@ The Windows executable enrolled against a local eFiscal server, verified the aut
 The full PostgreSQL API regression passed 82 tests and skipped the separate-company database provisioning test. The migration applied to the isolated test database. Refreshed the code-only Graphify graph.
 
 The next checkpoint is company-specific reference retrieval and versioned mapping validation. Job claims, draft creation and posting through eFiscal are pending.
+
+## Compact transaction entry and live totals
+
+Sales Order, Sales Invoice and Credit Memo entry use a compact customer, date, branch and currency header with the item grid open by default. Terms, references, discounts, withholding, statutory evidence and delivery are available in the entry tabs for the applicable document type. Source selection and Credit Memo adjustment inputs stay above the item grid. The primary action sits below the entry tabs and uses the authoritative preview before posting. The confirmation provides the PDF preview before Save & Send. Sales Orders continue to use Save with zero credits.
+
+The currency selector shows the effective customer default or PHP, with active company codes available for direct-entry overrides. The server continues to resolve customer group terms, default prices, tax, discounts, contact details and authorized delivery recipients. Linked invoices inherit their Sales Order currency. Credit Memos keep the original invoice currency and terms. The editor recalculates line and document amounts after input settles and ignores obsolete results. Normalizing numeric display on blur leaves the calculation valid. No migration is required.
+
+The production frontend build passed. Desktop and mobile Playwright completed vendor-assisted onboarding, PHP order-to-invoice-to-credit posting, local PDF and email previews, read-only report drill-down, and Excel exports. The transaction checks verified automatic totals, explicitly configured currency inheritance, and scoped customer defaults. Refreshed the code-only Graphify graph.
+
+The isolated PostgreSQL regression passed 83 tests. The separate-company database provisioning test was skipped because this run used a single development database per environment. Desktop and mobile browser checks also passed for the invited company administrator and for VAT and non-VAT previews with buyer-confirmed withholding.

@@ -36,7 +36,7 @@ export function DocumentLineImport({ path, available, append }: {
     if (validated.length > available) { setError(`This form has room for ${available} more lines.`); return }
     append(validated.map(row => ({ ...row, quantity: decimalEntry(row.quantity), unitPrice: decimalEntry(row.unitPrice ?? ''), description: row.description ?? '',
       unitId: row.unitId ?? '', taxGroupId: row.taxGroupId ?? '', accountId: row.accountId ?? '' })))
-    setNotice(validated.length + (validated.length === 1 ? ' line added. ' : ' lines added. ') + 'Calculate totals to review.')
+    setNotice(validated.length + (validated.length === 1 ? ' line added.' : ' lines added.'))
     setValidated([]); setFile(undefined); setError('')
     if (input.current) input.current.value = ''
   }

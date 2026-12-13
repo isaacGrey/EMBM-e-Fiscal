@@ -62,6 +62,9 @@ internal static partial class DocumentEndpoints
             .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name }).ToArrayAsync(ct);
         var canWrite = scope.Grant.Subscriber.Status == CommercialStatus.Active && scope.Grant.Grants.Contains(Permission(type, true));
         var billing = canWrite ? await service.MeteredTerms(scope.Grant, type, ct) : null;
+        var currencies = canWrite && type != "CreditMemo" ? await db.MasterRecords.AsNoTracking()
+            .Where(x => x.SubscriberId == subscriber && x.CompanyId == company && x.Kind == "currencies" && x.Active)
+            .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name }).ToArrayAsync(ct) : [];
         return Results.Ok(new { canWrite, canCommit = canWrite && service.CanCommit(type, scope.Grant),
             canExport = scope.Grant.Grants.Contains(ExportPermission), canResend = scope.Grant.Grants.Contains(ResendPermission),
             development = service.LocalFixture(scope.Grant),
@@ -71,7 +74,7 @@ internal static partial class DocumentEndpoints
                 Modules.Billing.BillingCatalog.CheckoutEnabled(http.RequestServices.GetRequiredService<IWebHostEnvironment>(),
                     http.RequestServices.GetRequiredService<IConfiguration>()),
             availableCredits = SalesOrder(type) || !canWrite || billing is not null ? (long?)null : await service.Balance(subscriber, ct),
-            billingChargePhp = billing is null ? null : type == "SalesInvoice" ? billing.InvoiceRate : 0m, templates, branches });
+            billingChargePhp = billing is null ? null : type == "SalesInvoice" ? billing.InvoiceRate : 0m, templates, branches, currencies });
     }
 
     private static async Task<IResult> Preview(Guid subscriber, Guid company, string type, DocumentInput input, HttpContext http,

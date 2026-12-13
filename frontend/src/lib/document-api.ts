@@ -8,7 +8,7 @@ export type TemplateChoice = { id: string | null; name: string; version: number 
 export type CwtChoice = { id: string; label: string; rate: number | null; company?: boolean }
 export type DocumentOptions = {
   canWrite: boolean; canCommit: boolean; canExport: boolean; canResend: boolean; canBuyCredits: boolean; development: boolean
-  availableCredits: number | null; billingChargePhp: number | null; branches: Choice[]
+  availableCredits: number | null; billingChargePhp: number | null; branches: Choice[]; currencies: Choice[]
   cwtChoices: CwtChoice[]
   templates: { id: string; name: string; kind: 'pdf' | 'email'; isDefault: boolean; currentVersion: number }[]
 }
