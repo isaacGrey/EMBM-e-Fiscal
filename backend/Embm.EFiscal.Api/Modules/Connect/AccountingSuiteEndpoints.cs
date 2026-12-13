@@ -30,11 +30,11 @@ internal static partial class ClientConnectEndpoints
             destinationEditLock = "NotRequired",
             modules = new[]
             {
-                new { documentType = "SalesInvoice", action = DocumentRules.Action("SalesInvoice"), accounting = "DraftReadbackVerified", fiscalEvidence = "InternalStructuredInvoice" },
+                new { documentType = "SalesInvoice", action = DocumentRules.Action("SalesInvoice"), accounting = "SandboxPostingVerified", fiscalEvidence = "InternalStructuredInvoice" },
                 new { documentType = "CreditMemo", action = DocumentRules.Action("CreditMemo"), accounting = "ProviderMappingRequired", fiscalEvidence = "InternalStructuredInvoice" },
                 new { documentType = "SalesOrder", action = DocumentRules.Action("SalesOrder"), accounting = "ProviderMappingRequired", fiscalEvidence = "NotApplicable" }
             },
-            posting = "ProviderRejectedInSandbox",
+            posting = "SandboxPostingVerified",
             regulatoryValidation = "NotPerformed"
         });
 
@@ -53,7 +53,7 @@ internal static partial class ClientConnectEndpoints
             version = AccountingSuiteInvoice.Version,
             invoice.Id, invoice.Number,
             status = draft is null ? "MappingReviewRequired" : "DraftPreview",
-            posting = "ProviderRejectedInSandbox",
+            posting = "SandboxPostingVerified",
             providerValues = draft,
             fiscalTotals = DocumentDtos.Totals(invoice),
             fiscalEvidencePath = $"/api/workspace/{subscriber}/companies/{company}/documents/{type}/{id}/structured"
@@ -117,7 +117,7 @@ internal static partial class ClientConnectEndpoints
 
 internal static class AccountingSuiteInvoice
 {
-    internal const string Version = "accountingsuite-sales-invoice-v1";
+    internal const string Version = "accountingsuite-sales-invoice-v2";
 
     internal static object? Draft(FiscalDocument invoice)
     {
@@ -150,6 +150,7 @@ internal static class AccountingSuiteInvoice
             });
         }
 
+        var sourceReference = invoice.Id.ToString("N");
         return new
         {
             entity = "Document_SalesInvoice",
@@ -157,7 +158,8 @@ internal static class AccountingSuiteInvoice
                 paymentTerm = mapping.Header.GetValueOrDefault("paymentTerm") },
             header = new Dictionary<string, object>
             {
-                ["RefNum"] = invoice.Id.ToString("N"), ["Date"] = invoice.Date, ["DueDate"] = invoice.DueDate,
+                ["RefNum"] = sourceReference[..20], ["Memo"] = $"EMBM eFiscal:{sourceReference}",
+                ["Date"] = invoice.Date, ["DueDate"] = invoice.DueDate,
                 ["PriceIncludesVAT"] = false, ["TaxBaseWithoutDiscount"] = false, ["ExchangeRate"] = invoice.ExchangeRate,
                 ["DiscountLineItems"] = invoice.CommercialDiscount > 0, ["LineSubtotal"] = invoice.GrossSales,
                 ["Subtotal"] = invoice.VatableSales, ["VATTotal"] = invoice.Vat, ["TaxesTotal"] = invoice.Vat, ["DocumentTotal"] = invoice.Total

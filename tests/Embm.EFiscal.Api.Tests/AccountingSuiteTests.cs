@@ -22,7 +22,9 @@ public sealed class AccountingSuiteTests
         var header = json.GetProperty("header");
         var line = json.GetProperty("lines")[0].GetProperty("values");
 
-        Assert.Equal(invoice.Id.ToString("N"), header.GetProperty("RefNum").GetString());
+        var sourceReference = invoice.Id.ToString("N");
+        Assert.Equal(sourceReference[..20], header.GetProperty("RefNum").GetString());
+        Assert.Equal($"EMBM eFiscal:{sourceReference}", header.GetProperty("Memo").GetString());
         Assert.True(header.GetProperty("DiscountLineItems").GetBoolean());
         Assert.False(header.TryGetProperty("DiscountPercent", out _));
         Assert.Equal("Percent", line.GetProperty("DiscountType").GetString());
