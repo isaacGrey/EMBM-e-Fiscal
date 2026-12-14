@@ -34,7 +34,7 @@ internal sealed class ReconciliationWorker(IServiceScopeFactory services, ILogge
         {
             var rows = await db.ReconciliationJobs.FromSqlInterpolated($"""
                 SELECT * FROM "ReconciliationJobs"
-                WHERE (("State" IN ('Queued', 'RetryScheduled') AND "AvailableAt" <= {now})
+                WHERE "Kind" <> 'AccountingSuiteDocument' AND (("State" IN ('Queued', 'RetryScheduled') AND "AvailableAt" <= {now})
                     OR ("State" = 'Processing' AND "LeaseUntil" <= {now}))
                 ORDER BY "AvailableAt", "Id" LIMIT 1 FOR UPDATE SKIP LOCKED
                 """).ToArrayAsync(ct);

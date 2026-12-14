@@ -140,8 +140,13 @@ internal static partial class ClientConnectEndpoints
             var type = await scope.Select(x => x.Type).SingleOrDefaultAsync(ct);
             if (type is null || !Grant(http).Grants.Contains(DocumentRules.Permission(type, false))) return TenantAccess.Missing();
             var pin = await db.SyncOperations.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company &&
-                x.DocumentId == document).Select(x => (Guid?)x.ConnectionId).SingleOrDefaultAsync(ct);
-            var reliable = pin ?? await db.AccountingMatches.Where(x => x.SubscriberId == subscriber && x.CompanyId == company && x.DocumentId == document)
+                x.DocumentId == document).Select(x => new { x.ConnectionId, x.BridgeRegistrationId, x.ConfirmedAt }).SingleOrDefaultAsync(ct);
+            if (pin?.BridgeRegistrationId is not null)
+            {
+                if (!pin.ConfirmedAt.HasValue) return Conflict("Confirm the AccountingSuite posting before requesting reconciliation.");
+                kind = AccountingSuiteReconciliation.Kind;
+            }
+            var reliable = pin?.ConnectionId ?? await db.AccountingMatches.Where(x => x.SubscriberId == subscriber && x.CompanyId == company && x.DocumentId == document)
                 .Select(x => (Guid?)x.ConnectionId).SingleOrDefaultAsync(ct);
             if (reliable is not null && linkId is not null && reliable != linkId) return Conflict("This committed document has a different pinned accounting destination.");
             linkId = reliable ?? linkId;
@@ -151,7 +156,8 @@ internal static partial class ClientConnectEndpoints
                 if (branch is not null && !await scope.AnyAsync(x => x.BranchId == branch, ct)) return TenantAccess.Missing();
             }
         }
-        if (linkId is not Guid connection || !await AccountingLinks(db, subscriber, company).AnyAsync(x => x.Id == connection, ct))
+        if (linkId is not Guid connection || (kind != AccountingSuiteReconciliation.Kind &&
+            !await AccountingLinks(db, subscriber, company).AnyAsync(x => x.Id == connection, ct)))
             return Conflict("Choose an authorized accounting connection.");
         var active = await Coverage.Active(Coverage.For(db, subscriber, company), DateTimeOffset.UtcNow).AsNoTracking()
             .SingleOrDefaultAsync(x => x.ConnectionId == connection, ct);

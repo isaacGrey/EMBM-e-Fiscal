@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Embm.EFiscal.AccountingSuite;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Connect;
 using Embm.EFiscal.Api.Modules.Documents;
@@ -148,6 +149,51 @@ internal sealed class ReconciliationEngine(EfiscalDbContext db, DevelopmentAccou
             return "Complete";
         }
         return "IncompleteRetrieval";
+    }
+
+    public async Task<ReconciliationCheck> BridgeDocument(ExternalConnection link, CoverageRevision? policy, FiscalDocument document,
+        SyncOperation operation, Guid job, JsonElement? expected, SuiteObservation observation, CancellationToken ct)
+    {
+        var bridgeKey = $"reconciliation:{link.SubscriberId:N}:{link.CompanyId:N}:{document.Id:N}";
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({bridgeKey}, 0))", ct);
+        var check = New(link, policy, job, "document:" + document.Id.ToString("N"), document.Type, document.Date, document.BranchId);
+        check.DocumentId = document.Id;
+        check.Number = document.Number;
+        check.Currency = document.Currency;
+        check.ExpectedTotal = document.Total;
+        check.Synchronization = "Synchronized";
+        if (expected is null || observation.Outcome == "Unavailable")
+            return Finish(check, "ConnectionUnavailable", "ConnectionUnavailable", "Pending");
+        if (observation.Outcome == "Missing")
+            return Finish(check, "MissingAccountingRecord", "Complete", "Conclusive");
+        if (observation is not { Outcome: "Found", Number: { Length: > 0 and <= 80 } label, Values: { ValueKind: JsonValueKind.Object } actual }
+            || observation.Key != operation.BridgeDraftKey)
+            return Finish(check, "AmbiguousMatch", "Complete", "Conclusive");
+
+        var normalized = expected.Value.EnumerateObject().Where(x => actual.TryGetProperty(x.Name, out _))
+            .ToDictionary(x => x.Name, x => actual.GetProperty(x.Name));
+        normalized.Add("Posted", Freeze(observation.Posted));
+        var snapshot = Capture(link, new RetrievedAccounting(operation.BridgeDraftKey!.Value.ToString("N"), label, document.Type,
+            document.Date, "Efiscal", null, new AccountingValues(normalized, null), "AccountingSuite bridge readback", operation.Id));
+        check.ObservationId = snapshot.Id;
+        check.ExternalNumber = label;
+        check.ExternalChanged = !SuiteReadback.Matches(operation.BridgeObservation ?? expected.Value, actual) || !observation.Posted;
+        if (actual.TryGetProperty("DocumentTotal", out var total) && total.ValueKind == JsonValueKind.Number && total.TryGetDecimal(out var amount))
+            check.ActualTotal = amount;
+
+        var cells = expected.Value.EnumerateObject().Select(field =>
+        {
+            JsonElement? value = actual.TryGetProperty(field.Name, out var present) ? present : null;
+            var matched = value is { } read && SuiteReadback.FieldMatches(field.Name, field.Value, read);
+            return new ComparisonCell(field.Name, null, "ExternalFinancialOrIdentityVariance", matched ? "Matched" : "Mismatch", field.Value, value);
+        }).ToList();
+        cells.Add(new("Posted", null, "ExternalPostingState", observation.Posted ? "Matched" : "Mismatch", Freeze(true), Freeze(observation.Posted)));
+        check.Status = cells.All(x => x.State == "Matched") ? "Matched" : "Mismatch";
+        check.Retrieval = "Complete";
+        check.Completeness = "Complete";
+        check.ProtectedComparison = Evidence(link.SubscriberId, link.CompanyId).Protect(Freeze(cells).GetRawText());
+        await AddFindings(check, cells.Where(x => x.State == "Mismatch").Select(x => (x.Category, x.Field)), ct);
+        return check;
     }
 
     public static string ExternalKey(Guid connection, string type, string id) => $"external:{connection:N}:{type}:{id}";

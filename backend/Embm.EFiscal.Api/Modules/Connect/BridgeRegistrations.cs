@@ -98,6 +98,14 @@ internal static partial class ClientConnectEndpoints
         if (row.RevokedAt is null)
         {
             row.RevokedAt = DateTimeOffset.UtcNow;
+            var account = id.ToString("N");
+            var connections = await db.ExternalConnections.Where(x => x.SubscriberId == subscriber && x.CompanyId == company &&
+                x.ExternalAccountId == account && x.Version.Connector.Code == AccountingSuiteRegistration.Code).ToArrayAsync(ct);
+            foreach (var connection in connections)
+            {
+                connection.Status = "Disconnected";
+                connection.Authorization = "Revoked";
+            }
             db.Audit("Connections.BridgeRegistrationRevoked", http.UserId(), subscriber, row.Id);
         }
         return Results.Ok(BridgeView(row));
@@ -128,6 +136,8 @@ internal static partial class ClientConnectEndpoints
     {
         row.Id, row.PublicKeyFingerprint, row.AgentVersion, row.InstalledAdapters, row.RegisteredAt, row.LastHeartbeatAt,
         row.RevokedAt, row.ObservedResourceId, row.ObservedSchema, row.BoundResourceId, row.BoundSchema, row.BoundAt,
+        invoiceReferencesAvailable = AccountingSuiteBridge.References(row)?.Invoice is not null && AccountingSuiteBridge.Fresh(row),
+        creditMemoAvailable = AccountingSuiteBridge.References(row)?.CreditMemo == true && AccountingSuiteBridge.Fresh(row),
         status = AccountingSuiteBridge.Status(row)
     };
 }

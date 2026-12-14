@@ -162,7 +162,10 @@ internal static partial class ClientConnectEndpoints
             x.SubscriberId == subscriber && x.CompanyId == company && x.DocumentId == document, ct);
         return Results.Ok(new { doc.Id, doc.Type, doc.Number, status = doc.Processing.Accounting, identity = external, attempts,
             profileId = sync?.ProfileId, mappingVersion = sync?.MappingNumber, canManage = Grant(http).Grants.Contains(Manage),
-            canVerify = sync?.SubmittedAt is not null && external is null, canRetry = sync?.SubmittedAt is null && external is null });
+            canVerify = sync?.SubmittedAt is not null && external is null, canRetry = sync?.SubmittedAt is null && external is null,
+            bridgeManaged = sync?.BridgeRegistrationId is not null,
+            canReconcile = sync?.BridgeRegistrationId is not null && external is not null &&
+                Grant(http).Grants.Contains(Reconciliation.Coverage.Run) });
     }
 
     private static async Task<IResult> RetrySync(Guid subscriber, Guid company, Guid document, SyncAction input, HttpContext http,

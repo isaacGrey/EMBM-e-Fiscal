@@ -4,7 +4,7 @@ Invoice. Integrate. Comply.
 
 EMBM eFiscal is a dedicated Philippine electronic invoicing SaaS developed by EMBM Services OPC. Its scope covers electronic invoice issuance and delivery, Philippine tax configuration, secure invoice records, and BIR e-Invoicing readiness. Field mapping, accounting synchronization, invoice reconciliation, and Save & Send credit subscriptions support electronic invoicing alongside the accounting software a business already uses.
 
-The public site accepts connection requests and includes a separate sample workspace. The vendor reviews requests, creates company files and assigns access. The customer workspace uses PostgreSQL records for eligible subscribers. Listed accounting and e-commerce connectors are planned, and live BIR transmission is disabled pending formal authorization.
+The public site accepts connection requests and includes a separate sample workspace. The vendor reviews requests, creates company files and assigns access. The customer workspace uses PostgreSQL records for eligible subscribers. AccountingSuite posting and reconciliation are available for the [verified Development profile](docs/ACCOUNTINGSUITE_LOCAL_SETUP.md#approve-a-development-posting-mapping). Live BIR transmission is disabled pending formal authorization.
 
 Requires Node.js 24, the .NET 10 SDK, and a dedicated PostgreSQL 15+ development database. Check ports 5173 and 5108 before starting services.
 

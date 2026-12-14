@@ -174,12 +174,16 @@ export function SyncJobPanel({ base, id, inCenter = false }: { base: string; id:
       <tbody>{detail.attempts.map(a => <tr key={a.id}><td>{a.number}</td><td>{pretty(a.status)}</td><td>v{a.mappingNumber}</td>
         <td>{formatted(a.startedAt)}</td><td>{a.category ? pretty(a.category) : a.evidence ?? '—'}</td></tr>)}</tbody></ScrollTable>}
     {manageable && <div className="connect-actions">
-      {detail.profileId && <Link className="text-link" to={connectRoot + '/field-mapping/' + detail.profileId}>Review pinned mapping</Link>}
+      {detail.profileId && <Link className="text-link" to={detail.bridgeManaged
+        ? connectRoot + '/marketplace/accountingsuite' : connectRoot + '/field-mapping/' + detail.profileId}>Review mapping setup</Link>}
       {detail.canRetry && detail.profileId && <Field id={'retry-map-' + id} label="Replacement mapping version (optional)">
         <Input id={'retry-map-' + id} value={replacement} type="number" min="1" step="1" onChange={e => setReplacement(e.target.value)} /></Field>}
       {detail.canRetry && <Button disabled={actions.busy} variant="light" onClick={() => queue('retry')}>Retry synchronization</Button>}
       {detail.canVerify && <Button disabled={actions.busy} variant="light" onClick={() => queue('verify')}>Verify external outcome</Button>}
     </div>}
+    {detail.canReconcile && <div><Button disabled={actions.busy} variant="light" onClick={() => void actions.run(async () => {
+      await api(base + '/reconciliation/jobs', 'POST', { documentId: id, key: crypto.randomUUID() })
+    }, 'AccountingSuite reconciliation queued')}>Reconcile AccountingSuite record</Button></div>}
     {actions.error && <ErrorState>{actions.error}</ErrorState>}{actions.notice && <p role="status">{actions.notice}</p>}
   </Card>
 }

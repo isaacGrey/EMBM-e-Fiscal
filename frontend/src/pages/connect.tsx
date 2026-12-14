@@ -114,15 +114,129 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
         <ol>
           <li>Have the eFiscal Account Owner register the approved Windows bridge.</li>
           <li>Bind the verified database to the matching Company File and confirm customer, item, unit and tax mappings.</li>
-          <li>Verify test posting, readback and the AccountingSuite edit lock before turning on automatic synchronization.</li>
+          <li>Verify test posting and readback before turning on automatic synchronization.</li>
         </ol>
       </details>
     </Card>}
+    {item.accountingSuiteOffer?.developmentSetupAvailable && <AccountingSuiteSetup {...settings} />}
     {item.canConnect && settings.wizard && <CompanyWizard {...settings} connector={item} />}
     <Card className="workspace-card"><h3>Capabilities</h3>{item.capabilities.length ? <ul className="connect-capabilities">
       {item.capabilities.map(cap => <li key={cap.code}>{label(cap.code)} <Badge tone={cap.verification === 'Development Verified' ? 'success' : 'neutral'}>{cap.verification}</Badge></li>)}
     </ul> : <p>Capability verification is pending.</p>}</Card>
   </div>
+}
+
+type SuiteBridge = {
+  id: string; installedAdapters: { code: string }[]; status: string; observedResourceId?: string
+  observedSchema?: string; boundResourceId?: string; invoiceReferencesAvailable: boolean; creditMemoAvailable?: boolean
+}
+type SuiteMapping = { version: number; branchId: string; customerId: string; itemId: string; unitId: string; automatic: boolean }
+
+function AccountingSuiteSetup(settings: Settings) {
+  const { base } = settings
+  const [fingerprint, setFingerprint] = useState('')
+  const action = useAction()
+  const client = useQueryClient()
+  const path = base + '/bridge/registrations'
+  const query = useQuery({ queryKey: [path], queryFn: () => api<Rows<SuiteBridge>>(path), refetchInterval: 10_000, retry: false })
+  const bridge = query.data?.items.find(row => row.status !== 'Revoked' && row.installedAdapters.some(adapter => adapter.code === 'accountingsuite'))
+  return <Card className="workspace-card connect-stack">
+    <h3>AccountingSuite test connection</h3>
+    {query.isPending && <LoadingState label="Loading Windows bridge…" />}
+    {query.isError && <ErrorState>{errorMessage(query.error)}</ErrorState>}
+    {!bridge && query.isSuccess && <form className="connect-stack" onSubmit={event => {
+      event.preventDefault()
+      void action.run(async () => {
+        await api(path, 'POST', { publicKeyFingerprint: fingerprint, agentVersion: '1.0', installedAdapters: [{ code: 'accountingsuite', version: '1' }] })
+        await client.invalidateQueries({ queryKey: [path] })
+      })
+    }}>
+      <Field id="acs-key" label="Windows bridge public key fingerprint"><Input id="acs-key" value={fingerprint}
+        onChange={event => setFingerprint(event.target.value)} required pattern="[A-Fa-f0-9]{64}" maxLength={64} /></Field>
+      <div><Button type="submit" disabled={action.busy}>Register Windows bridge</Button></div>
+    </form>}
+    {bridge && <>
+      <p role="status">{bridge.status}</p>
+      <Field id="acs-registration" label="Registration ID"><Input id="acs-registration" value={bridge.id} readOnly /></Field>
+      {bridge.status === 'Awaiting Binding' && <div><Button type="button" disabled={action.busy} onClick={() => void action.run(async () => {
+        await api(path + '/' + bridge.id + '/bind-resource', 'POST', { resourceId: bridge.observedResourceId, schema: bridge.observedSchema })
+        await client.invalidateQueries({ queryKey: [path] })
+      })}>Bind the approved test infobase</Button></div>}
+      {bridge.status === 'Bound Read Only' && bridge.invoiceReferencesAvailable &&
+        <AccountingSuiteMapping {...settings} bridge={bridge} />}
+      <details><summary>Revoke Windows bridge</summary>
+        <p>Revocation ends this bridge's access to company accounting jobs.</p>
+        <Button type="button" variant="light" disabled={action.busy} onClick={() => void action.run(async () => {
+          await api(path + '/' + bridge.id + '/revoke', 'POST')
+          await client.invalidateQueries({ queryKey: [path] })
+        })}>Revoke registration</Button>
+      </details>
+    </>}
+    {action.error && <ErrorState>{action.error}</ErrorState>}
+  </Card>
+}
+
+function AccountingSuiteMapping(settings: Settings & { bridge: SuiteBridge }) {
+  const [documentType, setDocumentType] = useState('SalesInvoice')
+  const path = settings.base + '/accountingsuite/mappings'
+  const key = [path, settings.bridge.id, documentType]
+  const parameters = new URLSearchParams({ registrationId: settings.bridge.id, documentType })
+  const query = useQuery({ queryKey: key, queryFn: () => api<{ mapping: SuiteMapping | null }>(path + '?' + parameters) })
+  return <div className="connect-stack">
+    <Field id="acs-document-type" label="Accounting document type"><Select id="acs-document-type" value={documentType} onChange={e => setDocumentType(e.target.value)}>
+      <option value="SalesInvoice">Sales Invoice</option>
+      <option value="SalesOrder">Sales Order</option>
+      {settings.bridge.creditMemoAvailable && <option value="CreditMemo">Credit Memo</option>}
+    </Select></Field>
+    <SuiteMappingContent {...settings} path={path} documentType={documentType} query={query} />
+  </div>
+}
+
+function SuiteMappingContent(settings: Settings & {
+  bridge: SuiteBridge; path: string; documentType: string;
+  query: { isPending: boolean; isError: boolean; error: unknown; data?: { mapping: SuiteMapping | null } }
+}) {
+  const { query } = settings
+  if (query.isPending) return <LoadingState label="Loading Sales Invoice mapping…" />
+  if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
+  const initial = query.data?.mapping ?? null
+  return <SuiteMappingForm key={settings.documentType + (initial?.version ?? 0)} {...settings} initial={initial} />
+}
+
+function SuiteMappingForm({ base, master, branches, branch, bridge, path, documentType, initial }: Settings & {
+  bridge: SuiteBridge; path: string; documentType: string; initial: SuiteMapping | null
+}) {
+  const [branchId, setBranch] = useState(initial?.branchId ?? branch ?? '')
+  const [customerId, setCustomer] = useState(initial?.customerId ?? '')
+  const [itemId, setItem] = useState(initial?.itemId ?? '')
+  const [unitId, setUnit] = useState(initial?.unitId ?? '')
+  const [automatic, setAutomatic] = useState(initial?.automatic ?? false)
+  const action = useAction()
+  const client = useQueryClient()
+  const documentLabel = documentType === 'SalesInvoice' ? 'Sales Invoice' : documentType === 'SalesOrder' ? 'Sales Order' : 'Credit Memo'
+  return <form className="connect-stack" onSubmit={event => {
+    event.preventDefault()
+    void action.run(async () => {
+      await api(path, 'PUT', { registrationId: bridge.id, branchId, customerId, itemId, unitId,
+        expectedVersion: initial?.version ?? 0, enableAutomatic: automatic, documentType })
+      await client.invalidateQueries({ queryKey: [path, bridge.id, documentType] })
+      await client.invalidateQueries({ queryKey: ['connect', base] })
+    })
+  }}>
+    <h4>{documentLabel} mapping{initial ? ' · Version ' + initial.version : ''}</h4>
+    <p>Choose the eFiscal records that correspond to the approved AccountingSuite control invoice.</p>
+    <div className="connect-grid">
+      <Field id="acs-branch" label="Branch"><Select id="acs-branch" value={branchId} required disabled={!!initial} onChange={e => setBranch(e.target.value)}>
+        <option value="">Select a branch</option>{branches.map(value => <option key={value.id} value={value.id}>{value.code} · {value.name}</option>)}
+      </Select></Field>
+      <Reference base={master} id="acs-customer" kind="customers" label="Company customer" required value={customerId} onChange={setCustomer} />
+      <Reference base={master} id="acs-item" kind="items" label="Company item" required value={itemId} onChange={setItem} />
+      <Reference base={master} id="acs-unit" kind="units" label="Company unit" required value={unitId} onChange={setUnit} />
+    </div>
+    <label><input type="checkbox" checked={automatic} onChange={event => setAutomatic(event.target.checked)} /> Queue new {documentLabel}s automatically</label>
+    <div><Button type="submit" disabled={action.busy || !branchId}>Approve {documentLabel} mapping</Button></div>
+    {action.error && <ErrorState>{action.error}</ErrorState>}
+  </form>
 }
 
 function CompanyWizard({ base, connector, branches, branch }: Settings & { connector: ConnectorCard }) {

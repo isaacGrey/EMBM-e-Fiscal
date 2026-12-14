@@ -164,6 +164,95 @@ public sealed partial class IdentityTenantTests
     }
 
     [PostgresFact]
+    public async Task AccountingSuitePostsThroughOneUsePermitsAndVerifiesAnUncertainResult()
+    {
+        using var owner = await BillingBuyer();
+        var company = await PaidCompany(owner, "ACS-WRITE");
+        var connect = ConnectPath(company);
+        var registrations = connect + "/bridge/registrations";
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var publicKey = key.ExportSubjectPublicKeyInfo();
+        using var registered = await Mutate(owner, registrations, new
+        {
+            publicKeyFingerprint = BridgeProtocol.Fingerprint(publicKey),
+            agentVersion = BridgeProtocol.AgentVersion,
+            installedAdapters = new[] { new { code = "accountingsuite", version = BridgeProtocol.AdapterVersion } }
+        });
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+        var id = (await registered.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var agent = _app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var path = $"{BridgeProtocol.Route}/{id:D}/";
+        var sequence = 0L;
+        BridgeMessage Message(string operation) => new(id, operation, DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            ++sequence, BridgeProtocol.AgentVersion, BridgeProtocol.AdapterVersion, null, null, null);
+        Task<HttpResponseMessage> Send(string route, BridgeMessage message) =>
+            agent.PostAsJsonAsync(path + route, BridgeProtocol.Sign(key, message));
+        async Task<SuiteTask> Claim(string stage)
+        {
+            using var response = await Send("claim", Message(BridgeProtocol.Claim));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var task = await response.Content.ReadFromJsonAsync<SuiteTask>(BridgeProtocol.Json);
+            Assert.NotNull(task);
+            Assert.Equal(stage, task.Stage);
+            return task;
+        }
+        Task<HttpResponseMessage> Permit(SuiteTask task, string step) => Send("permit",
+            Message(BridgeProtocol.Permit) with { Action = new SuiteAction(task.Id, task.Lease, step) });
+        Task<HttpResponseMessage> Report(SuiteTask task, SuiteObservation observation) => Send("result",
+            Message(BridgeProtocol.Result) with { Action = new SuiteAction(task.Id, task.Lease, "Readback", observation) });
+
+        using var challenge = await agent.PostAsync(path + "challenge", null);
+        challenge.EnsureSuccessStatusCode();
+        var token = (await challenge.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challenge").GetString();
+        await Expect(Send("enroll", Message(BridgeProtocol.Enroll) with { Challenge = token, PublicKey = Convert.ToBase64String(publicKey) }), HttpStatusCode.OK);
+        var keys = Enumerable.Range(0, 12).Select(_ => Guid.NewGuid()).ToArray();
+        var references = new SuiteInvoiceReferences(keys[0], keys[1], keys[2], keys[3], keys[4], keys[5], keys[6], keys[7],
+            keys[8], keys[9], keys[10], keys[11]);
+        var resource = new BridgeResource(Guid.NewGuid(), new string('A', 64));
+        await Expect(Send("heartbeat", Message(BridgeProtocol.Heartbeat) with { Resource = resource, InvoiceReferences = references }), HttpStatusCode.OK);
+        await Expect(Mutate(owner, $"{registrations}/{id:D}/bind-resource", resource), HttpStatusCode.OK);
+        await Expect(Mutate(owner, connect + "/accountingsuite/mappings", new SuiteMappingInput(id, company.Branch,
+            company.Customer, company.Item, company.Unit, 0, true, "SalesInvoice"), HttpMethod.Put), HttpStatusCode.OK);
+
+        var wallet = await Balance(owner, company.Subscriber);
+        var form = Input(company, "SalesInvoice");
+        var invoice = await CommitDocument(owner, company, "SalesInvoice", form, await DocPreview(owner, company, "SalesInvoice", form));
+        var document = invoice.GetProperty("id").GetGuid();
+        var detail = connect + $"/accounting/jobs/{document:D}";
+        var create = await Claim("New");
+        await Expect(Permit(create, "Create"), HttpStatusCode.NoContent);
+        await Expect(Permit(create, "Create"), HttpStatusCode.Conflict);
+        var providerId = Guid.NewGuid();
+        await Expect(Report(create, new("Found", providerId, "SYN-1", false, create.Payload)), HttpStatusCode.NoContent);
+        var post = await Claim("Draft");
+        Assert.Equal(providerId, post.DraftKey);
+        await Expect(Permit(post, "Post"), HttpStatusCode.NoContent);
+        await Expect(Permit(post, "Post"), HttpStatusCode.Conflict);
+        await Expect(Report(post, new("Unavailable")), HttpStatusCode.NoContent);
+        Assert.Equal("UncertainExternalOutcome", (await Json(owner, detail)).GetProperty("status").GetString());
+        await Expect(Mutate(owner, detail + "/retry", new { mode = "retry" }), HttpStatusCode.Conflict);
+        await Expect(Mutate(owner, detail + "/retry", new { mode = "verify" }), HttpStatusCode.Accepted);
+        var verify = await Claim("Verify");
+        await Expect(Permit(verify, "Post"), HttpStatusCode.Conflict);
+        await Expect(Report(verify, new("Found", providerId, "SYN-1", true, verify.Payload)), HttpStatusCode.NoContent);
+        await Expect(Report(verify, new("Found", providerId, "SYN-1", true, verify.Payload)), HttpStatusCode.Conflict);
+        var verified = await Json(owner, detail);
+        Assert.Equal("Synchronized", verified.GetProperty("status").GetString());
+        Assert.Equal(providerId.ToString("N"), verified.GetProperty("identity").GetProperty("externalId").GetString());
+        await Expect(Mutate(owner, connect + "/reconciliation/jobs", new { documentId = document, key = Guid.NewGuid() }), HttpStatusCode.Accepted);
+        var reconcile = await Claim("Verify");
+        await Expect(Permit(reconcile, "Post"), HttpStatusCode.Conflict);
+        var changed = System.Text.Json.Nodes.JsonNode.Parse(reconcile.Payload.GetRawText())!.AsObject();
+        changed["DocumentTotal"] = 0.01m;
+        await Expect(Report(reconcile, new("Found", providerId, "SYN-1", true,
+            JsonSerializer.SerializeToElement(changed))), HttpStatusCode.NoContent);
+        var register = await Json(owner, connect + "/reconciliation/documents/" + document.ToString("D"));
+        Assert.Contains("Mismatch", register.GetRawText());
+        Assert.Equal("Synchronized", (await Json(owner, detail)).GetProperty("status").GetString());
+        Assert.Equal(wallet - 1, await Balance(owner, company.Subscriber));
+    }
+
+    [PostgresFact]
     public async Task AccountingSuiteMarketplaceAndBridgeEnforceOneRegistrationPerSubscriber()
     {
         using var owner = await BillingBuyer();

@@ -15,13 +15,20 @@ try
         Console.WriteLine(BridgeProtocol.Fingerprint(state.Key.ExportSubjectPublicKeyInfo()));
         return 0;
     }
-    if (args is ["configure", _, var server, var registration, var root, var anchor])
+    if (args is ["configure", _, var server, var registration, var root, var anchor, ..] && args.Length <= 7)
     {
         if (!Guid.TryParse(registration, out var registrationId) || registrationId == Guid.Empty ||
             !Guid.TryParse(anchor, out var anchorId) || anchorId == Guid.Empty)
             throw new BridgeError("Supply the registration ID and synthetic Sales Invoice reference key.");
         var api = BridgeState.Address(server, provider: false);
         var provider = BridgeState.Address(root, provider: true);
+        Guid? creditAnchor = null;
+        if (args.Length == 7)
+        {
+            if (!Guid.TryParse(args[6], out var key) || key == Guid.Empty)
+                throw new BridgeError("Supply a valid posted synthetic Credit Memo reference key.");
+            creditAnchor = key;
+        }
         if (state.Configured) throw new BridgeError("Use a new state directory and registration to replace the resource.");
         Console.Write("Provider username: ");
         var username = Console.ReadLine();
@@ -37,7 +44,8 @@ try
         Console.WriteLine();
         if (string.IsNullOrWhiteSpace(username) || username.Contains(':') || password.Length == 0)
             throw new BridgeError("Supply an approved provider account.");
-        state.Configure(new(api, registrationId, provider, Guid.NewGuid(), anchorId, username, new NetworkCredential("", password).Password));
+        state.Configure(new(api, registrationId, provider, Guid.NewGuid(), anchorId, username,
+            new NetworkCredential("", password).Password, creditAnchor));
         Console.WriteLine("Protected local settings saved.");
         return 0;
     }

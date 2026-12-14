@@ -58,6 +58,8 @@ internal static class ConnectModel
         });
         b.Entity<DesktopAgentRegistration>(e =>
         {
+            e.HasAlternateKey(x => new { x.SubscriberId, x.CompanyId, x.Id });
+            e.Property(x => x.ObservedInvoiceReferences).HasColumnType("jsonb");
             e.HasIndex(x => new { x.SubscriberId, x.CompanyId, x.PublicKeyFingerprint }).IsUnique();
             e.HasIndex(x => x.SubscriberId, AccountingSuiteRegistration.SubscriberIndex).IsUnique().HasFilter(AccountingSuiteRegistration.ActiveScope);
             e.HasIndex(x => x.PublicKeyFingerprint, AccountingSuiteRegistration.KeyIndex).IsUnique().HasFilter(AccountingSuiteRegistration.ActiveScope);

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Embm.EFiscal.AccountingSuite;
 using Embm.EFiscal.Api.Infrastructure;
+using Embm.EFiscal.Api.Modules.Reconciliation;
 using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
@@ -18,7 +19,7 @@ internal static class AccountingSuiteBridge
     {
         var api = app.MapGroup(BridgeProtocol.Route + "/{id:guid}").WithTags("AccountingSuite Bridge")
             .AllowAnonymous()
-            .RequireRateLimiting("connector-operation").WithMetadata(new RequestSizeLimitAttribute(4096))
+            .RequireRateLimiting("connector-operation").WithMetadata(new RequestSizeLimitAttribute(48_000))
             .AddEndpointFilter((context, next) =>
             {
                 var http = context.HttpContext;
@@ -33,15 +34,24 @@ internal static class AccountingSuiteBridge
             });
         api.MapPost("/challenge", Challenge);
         api.MapPost("/enroll", (Guid id, BridgeProof input, EfiscalDbContext db, ConnectionRuntime runtime,
-            IDataProtectionProvider protection, CancellationToken ct) => Accept(id, input, db, runtime, protection, true, ct));
+            IDataProtectionProvider protection, ReconciliationEngine reconciliation, CancellationToken ct) =>
+            Accept(id, input, db, runtime, protection, reconciliation, BridgeProtocol.Enroll, ct));
         api.MapPost("/heartbeat", (Guid id, BridgeProof input, EfiscalDbContext db, ConnectionRuntime runtime,
-            IDataProtectionProvider protection, CancellationToken ct) => Accept(id, input, db, runtime, protection, false, ct));
+            IDataProtectionProvider protection, ReconciliationEngine reconciliation, CancellationToken ct) =>
+            Accept(id, input, db, runtime, protection, reconciliation, BridgeProtocol.Heartbeat, ct));
+        foreach (var (route, operation) in new[] { ("claim", BridgeProtocol.Claim), ("permit", BridgeProtocol.Permit), ("result", BridgeProtocol.Result) })
+            api.MapPost("/" + route, (Guid id, BridgeProof input, EfiscalDbContext db, ConnectionRuntime runtime,
+                IDataProtectionProvider protection, ReconciliationEngine reconciliation, CancellationToken ct) =>
+                Accept(id, input, db, runtime, protection, reconciliation, operation, ct));
     }
 
     public static bool Installed(DesktopAgentRegistration row) => row.InstalledAdapters.EnumerateArray()
         .Any(x => SpecImport.Str(x, "code") == AccountingSuiteRegistration.Code);
 
     public static bool Fresh(DesktopAgentRegistration row) => row.LastHeartbeatAt >= DateTimeOffset.UtcNow - Freshness;
+
+    public static SuiteReferenceObservation? References(DesktopAgentRegistration row) =>
+        row.ObservedInvoiceReferences?.Deserialize<SuiteReferenceObservation>(BridgeProtocol.Json);
 
     public static string Status(DesktopAgentRegistration row)
     {
@@ -65,9 +75,11 @@ internal static class AccountingSuiteBridge
     }
 
     private static async Task<IResult> Accept(Guid id, BridgeProof input, EfiscalDbContext db, ConnectionRuntime runtime,
-        IDataProtectionProvider protection, bool enroll, CancellationToken ct)
+        IDataProtectionProvider protection, ReconciliationEngine reconciliation, string operation, CancellationToken ct)
     {
-        if (input.Payload is not { Length: > 0 and <= 3000 } || input.Signature is not { Length: 88 })
+        var enroll = operation == BridgeProtocol.Enroll;
+        var heartbeat = operation == BridgeProtocol.Heartbeat;
+        if (input.Payload is not { Length: > 0 and <= 44000 } || input.Signature is not { Length: 88 })
             return Results.Unauthorized();
         try
         {
@@ -78,8 +90,12 @@ internal static class AccountingSuiteBridge
             if (message is null || message.RegistrationId != id || message.Sequence < 1 ||
                 message.AgentVersion != BridgeProtocol.AgentVersion || message.AdapterVersion != BridgeProtocol.AdapterVersion ||
                 message.Timestamp < timestamp - (long)Freshness.TotalSeconds || message.Timestamp > timestamp + 30 ||
-                message.Operation != (enroll ? BridgeProtocol.Enroll : BridgeProtocol.Heartbeat) ||
-                (enroll ? message.Resource is not null : message.Challenge is not null || message.PublicKey is not null) ||
+                message.Operation != operation ||
+                (!enroll && (message.Challenge is not null || message.PublicKey is not null)) ||
+                (!heartbeat && (message.Resource is not null || message.InvoiceReferences is not null)) ||
+                (message.CreditPostingVerified && (!heartbeat || message.InvoiceReferences is null)) ||
+                ((operation is BridgeProtocol.Permit or BridgeProtocol.Result) != (message.Action is not null)) ||
+                (message.InvoiceReferences is not null && (message.Resource is null || !message.InvoiceReferences.Complete)) ||
                 (message.Resource is { } resource && (resource.ResourceId == Guid.Empty ||
                     resource.Schema is not { Length: 64 } || !resource.Schema.All(char.IsAsciiHexDigit))))
                 return Results.Unauthorized();
@@ -113,20 +129,26 @@ internal static class AccountingSuiteBridge
                 message.Sequence <= row.LastSequence || !await Allowed(row, db, runtime, ct))
                 return Results.Unauthorized();
             row.LastSequence = message.Sequence;
+            IResult result;
             if (enroll)
             {
                 row.EnrolledPublicKey = key;
                 db.Audit("Connections.BridgeEnrolled", subscriber: row.SubscriberId, target: row.Id, company: row.CompanyId);
             }
-            else
+            else if (heartbeat)
             {
                 row.LastHeartbeatAt = now;
                 row.ObservedResourceId = message.Resource?.ResourceId;
                 row.ObservedSchema = message.Resource?.Schema.ToUpperInvariant();
+                row.ObservedInvoiceReferences = message.InvoiceReferences is { } references
+                    ? JsonSerializer.SerializeToElement(new SuiteReferenceObservation(references, message.CreditPostingVerified), BridgeProtocol.Json) : null;
             }
+            if (enroll || heartbeat) result = Results.Ok(new { status = Status(row), row.LastHeartbeatAt });
+            else if (Status(row) != "Bound Read Only") result = ApiSupport.Problem(409, "The bridge resource is unavailable");
+            else result = await AccountingSuiteJobs.Run(db, row, message, reconciliation, ct);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
-            return Results.Ok(new { status = Status(row), row.LastHeartbeatAt });
+            return result;
         }
         catch (Exception error) when (error is CryptographicException or JsonException or FormatException)
         {

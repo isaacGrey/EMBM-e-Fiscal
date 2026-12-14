@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace Embm.EFiscal.AccountingSuite;
 
 internal sealed record BridgeConfiguration(Uri Server, Guid Registration, Uri Provider, Guid Resource, Guid Anchor,
-    string User, string Password);
+    string User, string Password, Guid? CreditAnchor = null);
 
 internal sealed class BridgeState : IDisposable
 {
@@ -83,6 +83,9 @@ internal sealed class BridgeState : IDisposable
         Save(sequencePath, Encoding.ASCII.GetBytes(sequence.ToString(CultureInfo.InvariantCulture)));
         return sequence;
     }
+
+    public void RecordPermit(SuiteTask task, string step) => Save(Path.Combine(directory, "last-write-permit"),
+        JsonSerializer.SerializeToUtf8Bytes(new { task.Id, task.Lease, step }, BridgeProtocol.Json));
 
     private static void Save(string destination, ReadOnlySpan<byte> data)
     {

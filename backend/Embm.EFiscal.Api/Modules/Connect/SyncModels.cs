@@ -53,6 +53,10 @@ internal sealed class SyncOperation
     public string Scenario { get; set; } = "Normal";
     public DateTimeOffset? SubmittedAt { get; set; }
     public DateTimeOffset? ConfirmedAt { get; set; }
+    public Guid? BridgeRegistrationId { get; set; }
+    public Guid? BridgeDraftKey { get; set; }
+    public string? BridgeWriteStage { get; set; }
+    public JsonElement? BridgeObservation { get; set; }
 }
 
 internal sealed class SyncAttempt
@@ -133,6 +137,10 @@ internal static class SyncModel
         });
         b.Entity<SyncOperation>(e =>
         {
+            e.Property(x => x.BridgeObservation).HasColumnType("jsonb");
+            e.HasOne<DesktopAgentRegistration>().WithMany()
+                .HasForeignKey(x => new { x.SubscriberId, x.CompanyId, Id = x.BridgeRegistrationId })
+                .HasPrincipalKey(x => new { x.SubscriberId, x.CompanyId, x.Id }).OnDelete(DeleteBehavior.Restrict);
             e.HasAlternateKey(x => new { x.SubscriberId, x.CompanyId, x.Id });
             e.HasIndex(x => new { x.SubscriberId, x.CompanyId, x.DocumentId }).IsUnique();
             e.HasOne<DocumentOutboxMessage>().WithOne().HasForeignKey<SyncOperation>(x => new { x.SubscriberId, x.CompanyId, x.Id })

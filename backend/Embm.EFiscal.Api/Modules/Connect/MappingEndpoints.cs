@@ -33,7 +33,7 @@ internal static partial class ClientConnectEndpoints
         db.MappingProfiles.Where(x => x.SubscriberId == subscriber && x.CompanyId == company);
     private static async Task<MappingProfile?> FindProfile(EfiscalDbContext db, Guid subscriber, Guid company, Guid id, CancellationToken ct) =>
         await ScopedProfiles(db, subscriber, company).Include(x => x.Connection).ThenInclude(x => x.Version).ThenInclude(x => x.Connector)
-            .SingleOrDefaultAsync(x => x.Id == id, ct);
+            .SingleOrDefaultAsync(x => x.Id == id && x.Connection.Version.Connector.Code != AccountingSuiteRegistration.Code, ct);
     internal static IQueryable<MappingVersion> Versions(EfiscalDbContext db, MappingProfile p) =>
         db.MappingVersions.Where(x => x.SubscriberId == p.SubscriberId && x.CompanyId == p.CompanyId && x.ProfileId == p.Id);
 
@@ -48,7 +48,8 @@ internal static partial class ClientConnectEndpoints
     {
         if (!MockAccess(http)) return TenantAccess.Missing();
         var records = await ScopedProfiles(db, subscriber, company).AsNoTracking().Include(x => x.Connection)
-            .Where(x => connection == null || x.ConnectionId == connection).OrderBy(x => x.Name).Take(100).ToArrayAsync(ct);
+            .Where(x => (connection == null || x.ConnectionId == connection) &&
+                x.Connection.Version.Connector.Code != AccountingSuiteRegistration.Code).OrderBy(x => x.Name).Take(100).ToArrayAsync(ct);
         return Results.Ok(new { items = records.Select(ProfileView) });
     }
 

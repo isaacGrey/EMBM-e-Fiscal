@@ -21,7 +21,7 @@ export type AccountingJob = { id: string; number: string; type: DocumentKind; da
 export type JobDetails = { id: string; number: string; type: DocumentKind; status: string; identity?: {
   internalNumber: string; externalId: string; externalType: string; externalNumber: string; externalCompany: string; status: string; mappingNumber: number; confirmedAt: string;
 }; attempts: { id: string; number: number; status: string; category?: string; evidence?: string; startedAt: string; mappingNumber: number }[];
-  profileId?: string; mappingVersion?: number; canManage: boolean; canVerify: boolean; canRetry: boolean }
+  profileId?: string; mappingVersion?: number; canManage: boolean; canVerify: boolean; canRetry: boolean; canReconcile?: boolean; bridgeManaged?: boolean }
 export type Destination = { id: string; documentType: DocumentKind; branchId: string | null; profileId: string; profile: string; externalResourceName: string;
   connection: string; health: string; enabled: boolean; automatic: boolean; scenario: string }
 export const pretty = (x: string) => x.replace(/([a-z])([A-Z])/g, '$1 $2')

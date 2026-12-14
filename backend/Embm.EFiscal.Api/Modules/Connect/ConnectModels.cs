@@ -117,6 +117,7 @@ internal sealed class DesktopAgentRegistration
     public long LastSequence { get; set; }
     public Guid? ObservedResourceId { get; set; }
     public string? ObservedSchema { get; set; }
+    public JsonElement? ObservedInvoiceReferences { get; set; }
     public Guid? BoundResourceId { get; set; }
     public string? BoundSchema { get; set; }
     public DateTimeOffset? BoundAt { get; set; }

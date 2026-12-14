@@ -1,8 +1,12 @@
 # AccountingSuite integration architecture and delivery plan
 
-**Engineering baseline** — `a72bfa5f849307ee8ddba7785bf85cc6839cbc15` on `main`. This is a proposed implementation for the installed Windows edition. The first deliverable is one Sales Invoice committed in the eFiscal UI, transferred by an authenticated Windows service, posted once in the authorized test infobase and confirmed in the company's accounting register. Use this path for every subsequent document capability.
+## Current implementation
 
-## What the engineer inherits
+The Development bridge enrolls a company-scoped Windows signing key, binds a loopback resource, and executes committed eFiscal jobs under company-approved mappings. The verified profile covers PHP VAT-exclusive 12% service Sales Invoices and Sales Orders, linked partial invoicing, and full and partial service Credit Memos. Separate create and post permits prevent an uncertain response from leading to a second write. The accounting register exposes the confirmed identity and supports subsequent read-only reconciliation. [Setup and supported profile](ACCOUNTINGSUITE_LOCAL_SETUP.md#approve-a-development-posting-mapping) · [Verification results](../PROJECT_PROGRESS.md#accountingsuite-development-posting-and-reconciliation)
+
+The next engineering work is to establish an authorized source for customer and item reference catalogs and remaining quantities for provider-originated orders. The tested publication exposes neither. It also needs explicit qualification of broader fiscal and inventory scenarios, destination permissions, service installation and recovery, and production authorization. The design below describes the intended release architecture and preserves the acceptance criteria for those requirements.
+
+## Original engineering baseline
 
 | Area | Verified baseline | Work to complete |
 | --- | --- | --- |
@@ -91,7 +95,7 @@ For every additional fiscal treatment, create a row in the release capability ma
 
 ## Implementation sequence
 
-Each row is a reviewable checkpoint. Start with **1**. Milestones **1–3** deliver the first complete application path. Milestones **4–6** establish broader coverage and operational readiness.
+Each row defines release acceptance criteria. The verified Development profile exercises the bridge, mapping, posting and readback portions of milestones **1–5**. Open work includes Windows service qualification, independent order intake, broader mappings and provider reads, and release approval.
 
 | Order | Engineering work and code entry points | Evidence required to close |
 | --- | --- | --- |

@@ -1151,6 +1151,9 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.Property<long>("LastSequence")
                         .HasColumnType("bigint");
 
+                    b.Property<JsonElement?>("ObservedInvoiceReferences")
+                        .HasColumnType("jsonb");
+
                     b.Property<Guid?>("ObservedResourceId")
                         .HasColumnType("uuid");
 
@@ -1830,6 +1833,18 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("BridgeDraftKey")
+                        .HasColumnType("uuid");
+
+                    b.Property<JsonElement?>("BridgeObservation")
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid?>("BridgeRegistrationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BridgeWriteStage")
+                        .HasColumnType("text");
+
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid");
 
@@ -1868,6 +1883,8 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SubscriberId", "CompanyId", "BridgeRegistrationId");
 
                     b.HasIndex("SubscriberId", "CompanyId", "ConnectionId");
 
@@ -7152,6 +7169,12 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
 
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.Connect.SyncOperation", b =>
                 {
+                    b.HasOne("Embm.EFiscal.Api.Modules.Connect.DesktopAgentRegistration", null)
+                        .WithMany()
+                        .HasForeignKey("SubscriberId", "CompanyId", "BridgeRegistrationId")
+                        .HasPrincipalKey("SubscriberId", "CompanyId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Embm.EFiscal.Api.Modules.Connect.ExternalConnection", null)
                         .WithMany()
                         .HasForeignKey("SubscriberId", "CompanyId", "ConnectionId")

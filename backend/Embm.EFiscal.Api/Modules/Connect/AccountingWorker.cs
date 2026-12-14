@@ -36,7 +36,7 @@ internal sealed class AccountingWorker(IServiceScopeFactory services, ILogger<Ac
             var available = await db.DocumentOutboxMessages.FromSqlInterpolated($"""
                 SELECT j.* FROM "DocumentOutboxMessages" j
                 JOIN "SyncOperations" o ON o."Id" = j."Id" AND o."SubscriberId" = j."SubscriberId" AND o."CompanyId" = j."CompanyId"
-                WHERE j."Kind" = 'Accounting' AND
+                WHERE j."Kind" = 'Accounting' AND o."BridgeRegistrationId" IS NULL AND
                     ((j."State" IN ('Pending','RetryScheduled','VerifyPending') AND j."AvailableAt" <= {now})
                     OR (j."State" = 'Processing' AND j."LeaseUntil" <= {now}))
                 ORDER BY j."AvailableAt",j."CreatedAt" LIMIT 1 FOR UPDATE OF j SKIP LOCKED

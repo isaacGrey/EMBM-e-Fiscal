@@ -1,5 +1,6 @@
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Documents;
+using Embm.EFiscal.AccountingSuite;
 using Microsoft.EntityFrameworkCore;
 
 namespace Embm.EFiscal.Api.Modules.Connect;
@@ -36,6 +37,22 @@ internal sealed class AccountingRouting(EfiscalDbContext db, ConnectionRuntime r
             scenario = route.Scenario;
         }
         if (profile.Disabled || profile.ActiveVersion is not int number) { Update("AwaitingMapping"); return; }
+        if (profile.Connection.ExternalAccountId is { } account && Guid.TryParseExact(account, "N", out var registrationId) &&
+            await db.Connectors.AnyAsync(x => x.Id == profile.Connection.ConnectorId && x.Code == AccountingSuiteRegistration.Code, ct))
+        {
+            var bridge = await db.DesktopAgentRegistrations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == registrationId &&
+                x.SubscriberId == document.SubscriberId && x.CompanyId == document.CompanyId && x.RevokedAt == null, ct);
+            if (BridgeProtocol.Entity(document.Type) is null ||
+                bridge?.BoundResourceId?.ToString("N") != profile.Connection.ExternalResourceId)
+            { Update("AwaitingConnection"); return; }
+            db.SyncOperations.Add(new SyncOperation { Id = message.Id, SubscriberId = document.SubscriberId, CompanyId = document.CompanyId,
+                DocumentId = document.Id, ConnectionId = profile.ConnectionId, ConnectorVersionId = profile.Connection.ConnectorVersionId,
+                ProfileId = profile.Id, MappingNumber = number, BridgeRegistrationId = registrationId });
+            message.State = "Pending";
+            message.AvailableAt = DateTimeOffset.UtcNow;
+            state.Accounting = "Queued";
+            return;
+        }
         var provider = await runtime.Active(document.SubscriberId, document.CompanyId, profile.ConnectionId, [profile.Operation], false, ct);
         if (provider is null || provider.Connection.ResourceType != "CompanyFile" || provider.Connection.BranchId is Guid branch && branch != document.BranchId)
         { Update("AwaitingConnection"); return; }

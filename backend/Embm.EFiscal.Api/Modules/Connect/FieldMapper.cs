@@ -283,7 +283,8 @@ internal static class FieldMapper
             if (SpecImport.Get(original, "rule") is { } tax) values["taxCode"] = SpecImport.Str(tax, "id");
             if (SpecImport.Array(SpecImport.Get(original, "discounts")).FirstOrDefault() is { ValueKind: JsonValueKind.Object } discount &&
                 SpecImport.Get(discount, "rule") is { } rule) values["discountCode"] = SpecImport.Str(rule, "id");
-            values[DiscountRate] = LineDiscountRate(doc, line, original);
+            values[DiscountRate] = doc.Type == "SalesInvoice" || (line.CommercialDiscount == 0 && line.StatutoryDiscount == 0)
+                ? CommittedLineDiscountRate(line, original, doc.Precision) : null;
             var extra = SpecImport.Get(terms, "extensions") ?? SpecImport.Get(terms, "extra") ?? default;
             foreach (var dimension in new[] { "account", "project", "department", "location" })
                 if (SpecImport.Get(extra, dimension) is { ValueKind: JsonValueKind.Object } reference) values[dimension] = SpecImport.Str(reference, "id");
@@ -292,10 +293,10 @@ internal static class FieldMapper
         }).ToArray());
     }
 
-    private static decimal? LineDiscountRate(FiscalDocument doc, FiscalDocumentLine line, JsonElement terms)
+    internal static decimal? CommittedLineDiscountRate(FiscalDocumentLine line, JsonElement terms, int precision)
     {
         if (line.CommercialDiscount == 0 && line.StatutoryDiscount == 0) return 0m;
-        if (doc.Type != "SalesInvoice" || line.StatutoryDiscount != 0) return null;
+        if (line.StatutoryDiscount != 0) return null;
         var discounts = SpecImport.Array(SpecImport.Get(terms, "discounts")).ToArray();
         if (discounts.Length != 1 || SpecImport.Str(discounts[0], "scope") != "Line" ||
             SpecImport.Get(discounts[0], "rule") is not { } rule ||
@@ -308,7 +309,7 @@ internal static class FieldMapper
         var taxPolicy = SpecImport.Get(terms, "rule") is { } tax ? SpecImport.Get(tax, "terms") : null;
         var rounding = taxPolicy is { } setting && SpecImport.Str(setting, "rounding") == "HalfEven"
             ? MidpointRounding.ToEven : MidpointRounding.AwayFromZero;
-        return rate is > 0 and <= 100 && FinancialMath.Round(line.Gross * (rate / 100m), doc.Precision, rounding) == line.CommercialDiscount
+        return rate is > 0 and <= 100 && FinancialMath.Round(line.Gross * (rate / 100m), precision, rounding) == line.CommercialDiscount
             ? rate : null;
     }
 

@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Embm.EFiscal.AccountingSuite;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Documents;
 using Embm.EFiscal.Api.Modules.MasterData;
@@ -19,6 +21,8 @@ internal static partial class ClientConnectEndpoints
         accountingSuite.MapGet("/contract", AccountingSuiteContract).AddEndpointFilter(Access(Mapping));
         accountingSuite.MapGet("/sales-invoices/{id:guid}/preview", PreviewAccountingSuiteInvoice).AddEndpointFilter(Access(Mapping));
         accountingSuite.MapGet("/documents/{type}/{id:guid}/handoff", AccountingSuiteHandoff).AddEndpointFilter(Access(Manage));
+        accountingSuite.MapPut("/mappings", ConfigureSuiteMapping).AddEndpointFilter(Access(Mapping, true));
+        accountingSuite.MapGet("/mappings", ViewSuiteMapping).AddEndpointFilter(Access(Mapping));
     }
 
     private static IResult AccountingSuiteContract() => Results.Ok(new
@@ -31,8 +35,8 @@ internal static partial class ClientConnectEndpoints
             modules = new[]
             {
                 new { documentType = "SalesInvoice", action = DocumentRules.Action("SalesInvoice"), accounting = "SandboxPostingVerified", fiscalEvidence = "InternalStructuredInvoice" },
-                new { documentType = "CreditMemo", action = DocumentRules.Action("CreditMemo"), accounting = "ProviderMappingRequired", fiscalEvidence = "InternalStructuredInvoice" },
-                new { documentType = "SalesOrder", action = DocumentRules.Action("SalesOrder"), accounting = "ProviderMappingRequired", fiscalEvidence = "NotApplicable" }
+                new { documentType = "CreditMemo", action = DocumentRules.Action("CreditMemo"), accounting = "SandboxServiceReturnVerified", fiscalEvidence = "InternalStructuredInvoice" },
+                new { documentType = "SalesOrder", action = DocumentRules.Action("SalesOrder"), accounting = "SandboxPostingVerified", fiscalEvidence = "NotApplicable" }
             },
             posting = "SandboxPostingVerified",
             regulatoryValidation = "NotPerformed"
@@ -94,7 +98,9 @@ internal static partial class ClientConnectEndpoints
             action = DocumentRules.Action(type),
             sourceReadOnly = true,
             destinationEditLock = "NotRequired",
-            transferAvailable = false,
+            transferAvailable = await db.SyncOperations.AnyAsync(x => x.Id == operation && x.SubscriberId == subscriber &&
+                x.CompanyId == company && db.DesktopAgentRegistrations.Any(bridge => bridge.Id == x.BridgeRegistrationId &&
+                    bridge.SubscriberId == subscriber && bridge.CompanyId == company && bridge.RevokedAt == null), ct),
             financialDirection = type == "CreditMemo" ? "Reversal" : "Original",
             relationship = new { document.SourceDocumentId, document.HistoricalInvoiceReferenceId, document.ExternalOrderKey,
                 header.SourceNumber, header.AdjustmentKind, header.AdjustmentReason, sourceLines },
@@ -119,9 +125,84 @@ internal static class AccountingSuiteInvoice
 {
     internal const string Version = "accountingsuite-sales-invoice-v2";
 
-    internal static object? Draft(FiscalDocument invoice)
+    internal static JsonElement? ProviderPayload(FiscalDocument invoice, SuiteInvoiceMapping mapping, SuiteSource? sourceLink = null)
     {
-        if (invoice.Type != "SalesInvoice" || invoice.Lines.Count == 0 || invoice.Currency != "PHP" ||
+        if (invoice.CustomerId != mapping.CustomerId || invoice.BranchId != mapping.BranchId ||
+            (invoice.SourceDocumentId.HasValue && sourceLink is null) || invoice.ExternalOrderKey is not null || invoice.Lines.Count > 24 ||
+            invoice.Lines.Any(x => x.ItemId != mapping.ItemId || x.UnitId != mapping.UnitId) ||
+            DraftValues(invoice, invoice.Type) is not { } draft)
+            return null;
+        var source = JsonSerializer.SerializeToNode(draft, BridgeProtocol.Json)!.AsObject();
+        var header = source["header"]!.DeepClone().AsObject();
+        var refs = mapping.References;
+        var credit = invoice.Type == "CreditMemo";
+        if (credit && (sourceLink is null || DocumentRules.Read<DocumentHeader>(invoice.Snapshot.Header).AdjustmentKind != "Return"))
+            return null;
+        header["Date"] = invoice.Date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + "T00:00:00";
+        header["Company_Key"] = refs.Customer;
+        header["BillTo_Key"] = refs.BillTo;
+        header["ShipTo_Key"] = refs.ShipTo;
+        header["Currency_Key"] = refs.Currency;
+        header["Terms_Key"] = refs.Terms;
+        header["Location_Key"] = refs.Location;
+        if (invoice.Type == "SalesOrder")
+        {
+            header.Remove("DueDate");
+            var requested = DocumentRules.Read<DocumentHeader>(invoice.Snapshot.Header).RequestedDeliveryDate ?? invoice.Date;
+            header["DeliveryDate"] = requested.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + "T00:00:00";
+        }
+        else
+        {
+            header["DueDate"] = invoice.DueDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + "T00:00:00";
+            header["ARAccount_Key"] = refs.ArAccount;
+        }
+        if (credit)
+        {
+            header.Remove("RefNum");
+            header.Remove("Terms_Key");
+            header.Remove("BillTo_Key");
+            header.Remove("ShipTo_Key");
+            header["ShipFrom_Key"] = refs.ShipTo;
+            header["ReturnType"] = "CreditMemo";
+            header["ParentDocument"] = sourceLink!.Id.ToString();
+            header["ParentDocument_Type"] = "StandardODATA.Document_SalesInvoice";
+        }
+        var lines = new JsonArray();
+        var taxes = new JsonArray();
+        foreach (var row in source["lines"]!.AsArray())
+        {
+            var line = row!["values"]!.DeepClone().AsObject();
+            line["LineNumber"] = (lines.Count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            line["Product_Key"] = refs.Product;
+            line["UnitSet_Key"] = refs.UnitSet;
+            line["Unit_Key"] = refs.Unit;
+            line["Location_Key"] = refs.Location;
+            if (sourceLink is not null)
+            {
+                if (!Guid.TryParse(line["LineID"]!.GetValue<string>(), out var lineId) ||
+                    !sourceLink.Lines.TryGetValue(lineId, out var original)) return null;
+                line[credit ? "Invoice_Key" : "Order_Key"] = sourceLink.Id;
+                line[credit ? "InvoiceLineID" : "OrderLineID"] = original.ToString();
+            }
+            lines.Add(line);
+            taxes.Add(new JsonObject
+            {
+                ["LineNumber"] = (taxes.Count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["ParentLineID"] = line["LineID"]!.DeepClone(), ["Tax_Key"] = refs.Tax, ["Rate_Key"] = refs.TaxRate,
+                ["Amount"] = line["VAT"]!.DeepClone(), ["BaseAmount"] = row["taxBase"]!.DeepClone(),
+                ["BaseQuantity"] = line["QtyUnits"]!.DeepClone()
+            });
+        }
+        header["LineItems"] = lines;
+        header["Taxes"] = taxes;
+        return JsonSerializer.SerializeToElement(header, BridgeProtocol.Json);
+    }
+
+    internal static object? Draft(FiscalDocument invoice) => DraftValues(invoice, "SalesInvoice");
+
+    private static object? DraftValues(FiscalDocument invoice, string type)
+    {
+        if (invoice.Type != type || BridgeProtocol.Entity(type) is null || invoice.Lines.Count == 0 || invoice.Currency != "PHP" ||
             invoice.Precision != 2 || invoice.ExchangeRate != 1 || invoice.Rounding != 0 || invoice.StatutoryDiscount != 0 ||
             invoice.IncomeWithholding != 0 || invoice.VatWithholding != 0 || invoice.AmountDue != invoice.Total ||
             invoice.Total != invoice.VatableSales + invoice.Vat)
@@ -134,7 +215,9 @@ internal static class AccountingSuiteInvoice
         {
             var line = lines[position];
             var net = line.Gross - line.CommercialDiscount;
-            if (mapping.Lines[position]["discountRate"] is not decimal discountRate || !Supports(line, net)) return null;
+            var terms = SpecImport.Get(line.Terms, "originalTerms") ?? line.Terms;
+            if (FieldMapper.CommittedLineDiscountRate(line, terms, invoice.Precision) is not decimal discountRate ||
+                !Supports(line, terms, net)) return null;
             output.Add(new
             {
                 references = new { product = line.ItemId, unit = line.UnitId, taxGroup = mapping.Lines[position].GetValueOrDefault("taxCode") },
@@ -168,10 +251,12 @@ internal static class AccountingSuiteInvoice
         };
     }
 
-    private static bool Supports(FiscalDocumentLine line, decimal net) =>
-        SpecImport.Str(line.Terms, "classification") == "VATable" && SpecImport.Get(line.Terms, "inclusive") is { ValueKind: JsonValueKind.False } &&
+    private static bool Supports(FiscalDocumentLine line, JsonElement terms, decimal net) =>
+        SpecImport.Str(terms, "classification") == "VATable" && SpecImport.Get(terms, "inclusive") is { ValueKind: JsonValueKind.False } &&
         line.Quantity > 0 && line.UnitPrice >= 0 && line.BaseFactor == 1 && line.Gross == line.Quantity * line.UnitPrice &&
         net > 0 && line.VatableSales == net && line.ExemptSales == 0 && line.ZeroRatedSales == 0 && line.NonVatSales == 0 &&
         line.StatutoryDiscount == 0 && line.IncomeWithholding == 0 && line.VatWithholding == 0 &&
         FinancialMath.Round(net * 0.12m, 2) == line.Vat && line.Total == net + line.Vat;
 }
+
+internal sealed record SuiteSource(Guid Id, Dictionary<Guid, Guid> Lines);
