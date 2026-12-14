@@ -58,7 +58,7 @@ internal static class InvoiceFiscalDetails
         return PublishedChoices(await FiscalDefaults.Current(db, ct)).Concat(companyRules.Select(CompanyChoice).OfType<CwtChoice>()).ToArray();
     }
 
-    public static async Task<CwtSnapshot> ApplyCwt(EfiscalDbContext db, FiscalDocument doc, CwtInput input, DateOnly date, CancellationToken ct)
+    public static async Task<CwtSnapshot> ApplyCwt(EfiscalDbContext db, FiscalDocument doc, CwtInput input, DocumentLineInput[] lines, DateOnly date, CancellationToken ct)
     {
         var defaults = await FiscalDefaults.Current(db, ct);
         var companyRule = Guid.TryParse(input.Choice, out var id)
@@ -81,10 +81,10 @@ internal static class InvoiceFiscalDetails
         Need(doc.IncomeWithholding == 0, "cwt", "Use one creditable withholding calculation per invoice.");
         Need(MasterSchema.DecimalText(input.Rate, out var rate) && rate > 0 && rate <= 100 &&
             decimal.Round(rate, 4) == rate && (choice!.Rate is null || rate == choice.Rate), "cwt", "Enter the applicable CWT rate for this choice.");
-        var bases = doc.Lines.Select(line => line.Total - line.Vat).ToArray();
+        var bases = doc.Lines.Zip(lines, (line, selection) => selection.ExcludeFromCwt ? 0m : line.Total - line.Vat).ToArray();
         Need(MasterSchema.DecimalText(input.TaxBase, out var basis) && basis > 0 &&
             FinancialMath.Round(basis, doc.Precision) == basis && basis <= bases.Sum(),
-            "cwt", "Enter a positive buyer-confirmed tax base up to the invoice sales net of VAT.");
+            "cwt", "Enter a positive buyer-confirmed tax base up to the covered lines’ sales net of VAT.");
         var amount = FinancialMath.Round(basis * rate / 100m, doc.Precision);
         Need(amount > 0, "cwt", "The entered base and rate round to zero withholding.");
         var allocation = FinancialMath.Allocate(amount, bases, doc.Precision);

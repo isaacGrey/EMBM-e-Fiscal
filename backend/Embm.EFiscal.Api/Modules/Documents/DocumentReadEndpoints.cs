@@ -1,3 +1,5 @@
+using Embm.EFiscal.Api.Modules.Connect;
+using Embm.EFiscal.Api.Modules.Reconciliation;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.MasterData;
 using Embm.EFiscal.Api.Modules.Tenants;
@@ -64,34 +66,114 @@ internal static partial class DocumentEndpoints
             extension == "xlsx" ? MasterSpreadsheet.ExcelMediaType : "text/csv; charset=utf-8", type + "-register." + extension);
     }
 
-    private static async Task<IResult> CustomerSources(Guid subscriber, Guid company, string type, Guid customer, DateOnly? on,
-        string? q, string? adjustment, HttpContext http, EfiscalDbContext db, DocumentRelationships documents, CancellationToken ct)
+    private sealed record SourceChoice(string Id, string Number, DateOnly Date, string? Reference, string Currency,
+        string? Total, string? UsedAmount, string? RemainingAmount, string Status, string Kind, string? Provider = null);
+
+    private static string? SourceReference(FiscalDocument doc)
+    {
+        var header = Read<DocumentHeader>(doc.Snapshot.Header);
+        return header.PurchaseOrderReference ?? header.ExternalReference ?? header.SourceNumber ?? doc.ExternalOrderNumber;
+    }
+
+    private static async Task<IResult> CustomerSources(Guid subscriber, Guid company, string type, Guid customer, Guid? branch,
+        DateOnly? on, string? q, string? adjustment, HttpContext http, EfiscalDbContext db, DocumentRelationships documents,
+        DocumentCommitService service, ConnectedSalesOrders connected, HistoricalCreditSource historical, CancellationToken ct)
     {
         if (type is not ("SalesInvoice" or "CreditMemo") ||
             await Access(subscriber, company, Permission(type, true), http, db, ct) is not { } access)
             return TenantAccess.Missing();
-        var sourceType = type == "SalesInvoice" ? "SalesOrder" : "SalesInvoice";
+        var invoice = type == "SalesInvoice";
+        var sourceType = invoice ? "SalesOrder" : "SalesInvoice";
         if (!access.Grant.Grants.Contains(Permission(sourceType, false))) return TenantAccess.Missing();
-        if (customer == Guid.Empty || !ApiSupport.Optional(q, 120) || adjustment is not (null or "Return" or "PriceAdjustment"))
-            return ApiSupport.Invalid("source", "Choose a customer and supported source filters.");
+        if (customer == Guid.Empty || branch == Guid.Empty || !ApiSupport.Optional(q, 120) || adjustment is not (null or "Return" or "PriceAdjustment"))
+            return ApiSupport.Invalid("source", "Choose a customer, branch and supported source filters.");
+        if (branch.HasValue && !await db.Branches.AnyAsync(x => x.SubscriberId == subscriber && x.CompanyId == company && x.Id == branch, ct))
+            return TenantAccess.Missing();
+        var search = string.IsNullOrWhiteSpace(q) ? null : q.Trim();
         var source = documents.Scope(subscriber, company).AsNoTracking()
-            .Where(x => x.Type == sourceType && x.CustomerId == customer && (!on.HasValue || x.Date <= on));
-        if (!string.IsNullOrWhiteSpace(q))
+            .Where(x => x.Type == sourceType && x.CustomerId == customer && (!on.HasValue || x.Date <= on) &&
+                (!branch.HasValue || x.BranchId == branch));
+        if (search is not null)
         {
-            var pattern = Pattern(q);
-            source = source.Where(x => EF.Functions.ILike(x.Number, pattern, @"\"));
+            var pattern = Pattern(search);
+            source = source.Where(x => EF.Functions.ILike(x.Number, pattern, @"\") ||
+                EF.Functions.ILike(x.Snapshot.Header.GetProperty("purchaseOrderReference").GetString()!, pattern, @"\") ||
+                EF.Functions.ILike(x.Snapshot.Header.GetProperty("externalReference").GetString()!, pattern, @"\") ||
+                EF.Functions.ILike(x.Snapshot.Header.GetProperty("sourceNumber").GetString()!, pattern, @"\"));
         }
         var allocations = db.DocumentAllocations.Where(x => x.SubscriberId == subscriber && x.CompanyId == company);
-        if (type == "SalesInvoice")
+        if (invoice)
             source = source.Where(x => x.Lines.Any(line => line.Quantity * line.BaseFactor >
                 allocations.Where(a => a.SourceLineId == line.Id).Sum(a => a.Quantity)));
         else
             source = source.Where(x => x.Lines.Any(line => line.StatutoryDiscount == 0 && line.IncomeWithholding == 0 && line.VatWithholding == 0 &&
                 line.Total > allocations.Where(a => a.SourceLineId == line.Id).Sum(a => a.Amount) &&
                 (adjustment == "PriceAdjustment" || line.Quantity > allocations.Where(a => a.SourceLineId == line.Id).Sum(a => a.Quantity))));
-        var items = await source.OrderByDescending(x => x.Date).ThenByDescending(x => x.CommittedAt).ThenBy(x => x.Id)
-            .Select(x => new { x.Id, x.Number, x.Date }).Take(50).ToArrayAsync(ct);
-        return Results.Ok(items);
+        var records = await source.OrderByDescending(x => x.Date).ThenByDescending(x => x.CommittedAt).ThenBy(x => x.Id)
+            .Take(50).Include(x => x.Snapshot).Include(x => x.Lines).AsSplitQuery().ToArrayAsync(ct);
+        var applied = await documents.Allocated(subscriber, company, records.SelectMany(x => x.Lines).Select(x => x.Id).ToArray(), ct);
+        var items = records.Select(doc =>
+        {
+            var used = doc.Lines.Sum(line => applied.GetValueOrDefault(line.Id).Amount);
+            var changed = doc.Lines.Any(line => applied.ContainsKey(line.Id));
+            var remaining = invoice ? doc.Lines.Sum(line => FinancialMath.Round(
+                    line.Total * Math.Max(0, 1m - applied.GetValueOrDefault(line.Id).Quantity / (line.Quantity * line.BaseFactor)), doc.Precision))
+                : doc.Lines.Where(line => line.StatutoryDiscount == 0 && line.IncomeWithholding == 0 && line.VatWithholding == 0 &&
+                    (adjustment == "PriceAdjustment" || line.Quantity > applied.GetValueOrDefault(line.Id).Quantity))
+                    .Sum(line => Math.Max(0, line.Total - applied.GetValueOrDefault(line.Id).Amount));
+            return new SourceChoice(doc.Id.ToString(), doc.Number, doc.Date, SourceReference(doc), doc.Currency,
+                Money(doc.Total), invoice ? null : Money(used), Money(remaining),
+                changed ? (invoice ? "Partially invoiced" : "Partially credited") : (invoice ? "Open" : "Posted"), "Native");
+        }).ToList();
+
+        if (invoice && service.LocalFixture(access.Grant) && access.Grant.Grants.Contains("Integration.Manage"))
+        {
+            foreach (var order in await connected.ForCustomer(subscriber, company, customer, branch, on, search, ct))
+            {
+                var used = await documents.AllocatedExternal(subscriber, company, order.Key, ct);
+                if (!order.Lines.Any(line => line.Quantity * line.Factor > used.GetValueOrDefault(line.Key))) continue;
+                var remainder = order.Lines.All(line => line.InvoiceableAmount.HasValue)
+                    ? order.Lines.Sum(line => FinancialMath.Round(line.InvoiceableAmount!.Value *
+                        Math.Max(0, 1m - used.GetValueOrDefault(line.Key) / (line.Quantity * line.Factor)), 2))
+                    : (decimal?)null;
+                items.Add(new(order.Key, order.Number, DateOnly.FromDateTime(order.SourceAt.UtcDateTime), order.RecordId, order.Currency,
+                    order.Total.HasValue ? Money(order.Total.Value) : null, null, remainder.HasValue ? Money(remainder.Value) : null, order.Lines.Any(line => line.PreviouslyInvoiced > 0 || used.ContainsKey(line.Key))
+                        ? "Partially invoiced" : order.Status ?? "Open", "ExternalOrder", order.Connector));
+            }
+        }
+        else if (!invoice && service.LocalFixture(access.Grant) && access.Grant.Grants.Contains(Coverage.References))
+        {
+            var sourceDate = on;
+            var candidates =
+                from saved in db.AccountingReferences.AsNoTracking()
+                join evidence in db.AccountingObservations.AsNoTracking() on
+                    new { saved.SubscriberId, saved.CompanyId, Id = saved.ObservationId } equals
+                    new { evidence.SubscriberId, evidence.CompanyId, evidence.Id }
+                where saved.SubscriberId == subscriber && saved.CompanyId == company && evidence.Type == "SalesInvoice"
+                    && (!sourceDate.HasValue || evidence.BusinessDate <= sourceDate)
+                select new { saved.Id, evidence.Number, evidence.ExternalId, evidence.BusinessDate };
+            if (search is not null)
+            {
+                var pattern = Pattern(search);
+                candidates = candidates.Where(x => EF.Functions.ILike(x.Number, pattern, @"\") || EF.Functions.ILike(x.ExternalId, pattern, @"\"));
+            }
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var saved in await candidates.OrderByDescending(x => x.BusinessDate).ThenBy(x => x.Id).Take(50).ToArrayAsync(ct))
+            {
+                var original = await historical.Read(subscriber, company, saved.Id, ct);
+                if (original is null || original.CustomerId != customer ||
+                    (branch.HasValue && original.BranchId.HasValue && original.BranchId != branch) ||
+                    !seen.Add(original.AllocationKey)) continue;
+                var prior = await documents.HistoricalCredits(subscriber, company, original, ct);
+                var credited = prior.Sum(x => x.Total);
+                if (credited >= original.Line.Total || adjustment != "PriceAdjustment" && prior.Sum(x => x.Quantity) >= original.Line.Quantity)
+                    continue;
+                items.Add(new(saved.Id.ToString(), original.Number, original.Date, original.RecordId, "PHP",
+                    Money(original.Line.Total), Money(credited), Money(original.Line.Total - credited),
+                    credited > 0 ? "Partially credited" : "Posted", "ExternalInvoice", "Development accounting"));
+            }
+        }
+        return Results.Ok(items.OrderByDescending(x => x.Date).ThenBy(x => x.Number).ThenBy(x => x.Id).Take(50));
     }
 
     private static async Task<IResult> Detail(Guid subscriber, Guid company, string type, Guid id, HttpContext http, EfiscalDbContext db,

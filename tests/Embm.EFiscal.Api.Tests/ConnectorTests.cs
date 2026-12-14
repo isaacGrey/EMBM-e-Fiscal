@@ -136,6 +136,13 @@ public sealed partial class IdentityTenantTests
         Assert.Equal("EXT-SO-MNL-1001", retrieved.GetProperty("order").GetProperty("reference").GetString());
         var external = await Json(owner, f.Path + "/external-order/" + sourceKey);
         Assert.Equal(f.Branch, external.GetProperty("branchId").GetGuid());
+        var choices = f.Path + $"/SalesInvoice/customer-sources?customer={f.Customer}&branch={f.Branch}&q=1001";
+        var available = Assert.Single((await Json(owner, choices)).EnumerateArray());
+        Assert.Equal("ExternalOrder", available.GetProperty("kind").GetString());
+        Assert.Equal(sourceKey, available.GetProperty("id").GetString());
+        Assert.Equal("560", available.GetProperty("total").GetString());
+        Assert.Equal("560", available.GetProperty("remainingAmount").GetString());
+        Assert.Equal("100", external.GetProperty("lines")[0].GetProperty("unitPrice").GetString());
         var first = await RequestJson(owner, path + "/connections/" + commerce + "/import-orders", new { });
         var duplicate = await RequestJson(owner, path + "/connections/" + commerce + "/import-orders", new { });
         Assert.Equal(3, first.GetProperty("imported").GetInt32());
@@ -161,6 +168,7 @@ public sealed partial class IdentityTenantTests
         Assert.Equal(before, await Balance(owner, f.Subscriber));
         var posted = await CommitDocument(owner, f, "SalesInvoice", input, confirmed);
         Assert.Equal(before - 1, await Balance(owner, f.Subscriber));
+        Assert.Empty((await Json(owner, choices)).EnumerateArray());
         await Expect(Mutate(owner, f.Path + "/SalesInvoice/commit", Operation(input, confirmed)), HttpStatusCode.BadRequest);
         var detail = await Json(owner, path + "/source-orders/" + eligible.GetProperty("id").GetGuid());
         Assert.Empty(detail.GetProperty("relatedInvoices").EnumerateArray());

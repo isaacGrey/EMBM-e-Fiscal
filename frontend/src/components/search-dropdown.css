@@ -1,22 +1,20 @@
-.record-search { position: relative; min-width: 0; }
 .record-search-trigger.button {
   display: flex;
   justify-content: space-between;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 2.125rem;
   text-align: start;
 }
 .record-search-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .record-search-trigger svg { flex: none; }
 .record-search-menu {
-  position: absolute;
-  z-index: 10;
-  inset-block-start: calc(100% + .25rem);
-  inset-inline-start: 0;
+  z-index: 70;
   display: grid;
   gap: .35rem;
   padding: .5rem;
-  inline-size: max(100%, min(16rem, 72vw));
+  inline-size: clamp(min(16rem, 82vw), var(--radix-popover-trigger-width), calc(100vw - 1rem));
   border: 1px solid var(--desk-line);
   border-radius: .4rem;
   background: var(--desk-paper, white);
@@ -32,6 +30,3 @@
 }
 .record-search-menu [aria-selected=true] { background: var(--desk-stone); color: var(--desk-accent); }
 .record-search-menu p { font-size: .8rem; padding: .2rem; }
-@media (max-width: 620px) {
-  .record-search-menu { inline-size: 100%; }
-}

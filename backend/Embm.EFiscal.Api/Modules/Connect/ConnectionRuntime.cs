@@ -126,6 +126,30 @@ internal sealed class ConnectedSalesOrders(EfiscalDbContext db, ConnectionRuntim
         return null;
     }
 
+    public async Task<ExternalOrder[]> ForCustomer(Guid subscriber, Guid company, Guid customer, Guid? branch,
+        DateOnly? on, string? search, CancellationToken ct)
+    {
+        var links = await db.ExternalConnections.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company &&
+                x.Status == "Connected" && x.Authorization == "Authorized" && x.ResourceType == "CompanyFile" &&
+                (!branch.HasValue || !x.BranchId.HasValue || x.BranchId == branch))
+            .Select(x => x.Id).Take(30).ToArrayAsync(ct);
+        List<ExternalOrder> results = [];
+        foreach (var connection in links)
+        {
+            var provider = await runtime.Active(subscriber, company, connection, ["SalesOrderRead", "SalesOrderLineRead", "InvoiceOrderLink"], true, ct);
+            if (provider is null) continue;
+            var orders = provider.Adapter.ReadOrders(provider.Connection.ExternalResourceId, null).Where(order =>
+                !order.Cancelled && (on == null || order.OrderedOn <= on) &&
+                (search == null || order.Reference.Contains(search, StringComparison.OrdinalIgnoreCase) || order.Id.Contains(search, StringComparison.OrdinalIgnoreCase)));
+            foreach (var row in orders.Take(50))
+            {
+                var projected = await AsSource(provider, row, ConnectionRuntime.SalesKey(connection, row.Id), ct);
+                if (projected?.CustomerId == customer && projected.FinancialReview is null) results.Add(projected);
+            }
+        }
+        return results.ToArray();
+    }
+
     private async Task<ExternalOrder?> AsSource(AuthorizedProvider provider, ProviderOrder order, string key, CancellationToken ct)
     {
         if (order.Cancelled) return null;
@@ -136,6 +160,7 @@ internal sealed class ConnectedSalesOrders(EfiscalDbContext db, ConnectionRuntim
             x.ActiveVersion != null && !x.Disabled, ct);
         var customer = legacy.CustomerId;
         Guid[] items = order.Lines.Select(_ => legacy.ItemId).ToArray();
+        var taxGroups = new Guid?[order.Lines.Length];
         if (profile is not null)
         {
             var version = await ClientConnectEndpoints.Versions(db, profile).AsNoTracking().SingleAsync(x => x.Number == profile.ActiveVersion &&
@@ -153,18 +178,24 @@ internal sealed class ConnectedSalesOrders(EfiscalDbContext db, ConnectionRuntim
                     var external = order.Lines[i];
                     var authorizedItem = references.SingleOrDefault(x => x.Kind == "Item" && x.ExternalId == external.ItemCode)?.LocalKey;
                     if (!Guid.TryParse(authorizedItem, out items[i]) || !Equals(values.Lines[i].GetValueOrDefault("item"), authorizedItem)) return null;
+                    var authorizedTax = references.SingleOrDefault(x => x.Kind == "Tax" && x.ExternalId == external.TaxCode)?.LocalKey;
+                    if (Equals(values.Lines[i].GetValueOrDefault("taxCode"), authorizedTax) && Guid.TryParse(authorizedTax, out var taxGroup))
+                        taxGroups[i] = taxGroup;
                 }
             }
             catch (ConnectorInputError) { return null; }
         }
         // Source eligibility, currency, quantities and identities come directly from the provider snapshot.
+        var accounting = link.ResourceType == "CompanyFile";
         var lines = order.Lines.Select((line, i) => new ExternalOrderLine(line.Id, items[i], legacy.UnitId, line.InvoiceableQuantity, 1,
-                link.ResourceType == "CompanyFile" ? line.Quantity - line.InvoiceableQuantity : 0))
+                accounting ? line.Quantity - line.InvoiceableQuantity : 0,
+                accounting ? line.Price : null, line.InvoiceableAmount, accounting ? line.Description : null, line.VatPricing,
+                accounting ? taxGroups[i] : null, accounting ? line.Discount != 0m : null))
             .Where(x => x.Quantity > 0).ToArray();
         if (lines.Length == 0) return null;
         var partial = link.ResourceType != "Store" && ConnectionRuntime.Capable(link.Version, provider.Adapter, "PartialInvoicing");
         MarketplaceInvoiceTerms? terms = null;
-        var needsReview = false;
+        var needsReview = accounting && lines.Any(line => line.HasDiscount == true);
         if (link.ResourceType == "Store")
         {
             needsReview = order.Financials is not null || order.Shipping != 0 || order.Refund != 0 || order.Lines.Any(x => x.Discount != 0);
@@ -191,7 +222,8 @@ internal sealed class ConnectedSalesOrders(EfiscalDbContext db, ConnectionRuntim
         }
         return new(key, order.Reference, Read(link.Version).Name, link.ExternalAccountId, order.Id,
             new DateTimeOffset(order.OrderedOn.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero), customer, lines, partial, order.Currency, link.BranchId,
-            needsReview ? MarketplaceInvoiceTerms.ReviewRequired : null, link.ExternalResourceId, terms);
+            needsReview ? accounting ? "Review the unmapped external order discount before invoicing." : MarketplaceInvoiceTerms.ReviewRequired : null,
+            link.ExternalResourceId, terms, order.Status, order.Total);
     }
 }
 

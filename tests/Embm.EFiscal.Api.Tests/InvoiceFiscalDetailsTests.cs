@@ -12,6 +12,26 @@ namespace Embm.EFiscal.Api.Tests;
 public sealed partial class IdentityTenantTests
 {
     [PostgresFact]
+    public async Task BuyerConfirmedWithholdingUsesOnlyCoveredLines()
+    {
+        using var owner = await BillingBuyer();
+        var company = await PaidCompany(owner, "CWTLINES");
+        var invoice = Input(company, "SalesInvoice");
+        var first = invoice.Lines![0];
+        invoice = invoice with
+        {
+            Lines = [first, first with { ExcludeFromCwt = true }],
+            Cwt = new("buyer-confirmed", true, "QA123", "Synthetic withholding", "2", "100", "QA-REFERENCE")
+        };
+        var preview = await DocPreview(owner, company, "SalesInvoice", invoice);
+        var lines = preview.GetProperty("lines");
+        Assert.Equal("2", lines[0].GetProperty("incomeWithholding").GetString());
+        Assert.Equal("0", lines[1].GetProperty("incomeWithholding").GetString());
+        await Expect(Mutate(owner, company.Path + "/SalesInvoice/preview",
+            invoice with { Cwt = invoice.Cwt! with { TaxBase = "101" } }), HttpStatusCode.BadRequest);
+    }
+
+    [PostgresFact]
     public async Task InvoiceVatPricingAndCompanyEwtUseTheAuthoritativeNetSalesBase()
     {
         using var owner = await BillingBuyer();

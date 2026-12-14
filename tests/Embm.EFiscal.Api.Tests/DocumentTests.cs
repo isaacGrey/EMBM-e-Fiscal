@@ -435,7 +435,7 @@ public sealed partial class IdentityTenantTests
                 .ExecuteUpdateAsync(p => p.SetProperty(x => x.ExpiresAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
         });
         Assert.Equal(0, await Balance(owner, f.Subscriber));
-        var order = Input(f, "SalesOrder", "3") with { AllowPartial = true };
+        var order = Input(f, "SalesOrder", "3") with { AllowPartial = true, PurchaseOrderReference = "SYN-ORDER-REFERENCE" };
         var plan = await DocPreview(owner, f, "SalesOrder", order);
         Assert.Equal(JsonValueKind.Null, plan.GetProperty("availableCredits").ValueKind);
         var saved = await CommitDocument(owner, f, "SalesOrder", order, plan);
@@ -454,8 +454,25 @@ public sealed partial class IdentityTenantTests
         await Db(async db => await new CreditEngine(db).Adjust(f.Subscriber, who, 2, "support-approval", "Synthetic credit grant for order test", DateTimeOffset.UtcNow, default));
         var source = await Json(owner, f.Path + "/SalesOrder/" + orderId + "/source-lines");
         var lineId = source.GetProperty("lines")[0].GetProperty("id").GetGuid();
+        var choices = f.Path + $"/SalesInvoice/customer-sources?customer={f.Customer}&branch={f.Branch}&q=order-reference";
+        var open = Assert.Single((await Json(owner, choices)).EnumerateArray());
+        Assert.Equal(orderId, open.GetProperty("id").GetGuid());
+        Assert.Equal("SYN-ORDER-REFERENCE", open.GetProperty("reference").GetString());
+        Assert.Equal("336", open.GetProperty("remainingAmount").GetString());
+        Assert.Equal("Open", open.GetProperty("status").GetString());
+        var otherCustomer = await Add(owner, MasterPath(f.Subscriber, f.Company), "customers", "OTHER", new { classification = "Corporate" });
+        Assert.Empty((await Json(owner, f.Path + $"/SalesInvoice/customer-sources?customer={otherCustomer}&branch={f.Branch}")).EnumerateArray());
+        using var provisioner = await ConnectorVendor(TenantEndpoints.OnboardClients);
+        using var sibling = await Mutate(provisioner, $"/api/vendor/onboarding/{f.Subscriber}/companies/{f.Company}/branches",
+            Branch("OTHER"));
+        Assert.Equal(HttpStatusCode.Created, sibling.StatusCode);
+        var otherBranch = (await sibling.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Empty((await Json(owner, f.Path + $"/SalesInvoice/customer-sources?customer={f.Customer}&branch={otherBranch}")).EnumerateArray());
+        await Expect(owner.GetAsync(f.Path + $"/SalesOrder/{orderId}/source-lines?customer={f.Customer}&branch={otherBranch}"), HttpStatusCode.NotFound);
+        Assert.Equal(2, await Balance(owner, f.Subscriber));
         var partial = Input(f, "SalesInvoice", "2") with { SourceDocumentId = orderId,
             Lines = [new DocumentLineInput(f.Item, f.Unit, "2", null, null, null, null, SourceLineId: lineId)] };
+        await Expect(Mutate(owner, f.Path + "/SalesInvoice/preview", partial with { BranchId = otherBranch }), HttpStatusCode.BadRequest);
         var quote = await DocPreview(owner, f, "SalesInvoice", partial);
         var outstanding = await Task.WhenAll(Mutate(owner, f.Path + "/SalesInvoice/commit", Operation(partial, quote)),
             Mutate(owner, f.Path + "/SalesInvoice/commit", Operation(partial, quote)));
@@ -467,6 +484,9 @@ public sealed partial class IdentityTenantTests
         finally { foreach (var response in outstanding) response.Dispose(); }
         source = await Json(owner, f.Path + "/SalesOrder/" + orderId + "/source-lines");
         Assert.Equal("1", source.GetProperty("lines")[0].GetProperty("remainingQuantity").GetString());
+        var remaining = Assert.Single((await Json(owner, choices)).EnumerateArray());
+        Assert.Equal("112", remaining.GetProperty("remainingAmount").GetString());
+        Assert.Equal("Partially invoiced", remaining.GetProperty("status").GetString());
         Assert.Equal(1, await Balance(owner, f.Subscriber));
         await Db(async db =>
         {

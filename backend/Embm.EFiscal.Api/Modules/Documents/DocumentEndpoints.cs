@@ -202,7 +202,7 @@ internal static partial class DocumentEndpoints
         catch (MasterValidation error) { return Invalid(error); }
     }
 
-    private static async Task<IResult> ExternalSource(Guid subscriber, Guid company, string key, HttpContext http, EfiscalDbContext db,
+    private static async Task<IResult> ExternalSource(Guid subscriber, Guid company, string key, Guid? customer, Guid? branch, HttpContext http, EfiscalDbContext db,
         DocumentRelationships documents, DocumentCommitService service, CancellationToken ct)
     {
         if (await Access(subscriber, company, Permission("SalesInvoice", true), http, db, ct) is not { } scope || !service.LocalFixture(scope.Grant))
@@ -210,30 +210,38 @@ internal static partial class DocumentEndpoints
         try
         {
             var order = (await documents.External(subscriber, company, key, ct))!;
+            if (customer.HasValue && order.CustomerId != customer || branch.HasValue && order.BranchId.HasValue && order.BranchId != branch)
+                return TenantAccess.Missing();
             var used = await documents.AllocatedExternal(subscriber, company, order.Key, ct);
             return Results.Ok(new { order.Key, order.Number, order.Connector, order.Account, order.ExternalCompany, order.RecordId, order.SourceAt, order.CustomerId, order.Currency, order.BranchId, order.FinancialReview, marketplace = order.Marketplace is { } terms ? new { invoiceTotal = Money(terms.InvoiceTotal), settlement = Money(terms.Components.Settlement!.Value), terms.MappingVersion } : null,
                 lines = order.Lines.Select(x => new { x.Key, x.ItemId, x.UnitId, quantity = Money(x.Quantity),
                     previouslyInvoiced = Money(x.PreviouslyInvoiced),
+                    unitPrice = x.UnitPrice.HasValue ? Money(x.UnitPrice.Value) : null,
+                    x.Description, x.VatPricing, x.TaxGroupId, x.HasDiscount,
                     remainingQuantity = Money((x.Quantity * x.Factor - used.GetValueOrDefault(x.Key)) / x.Factor) }), development = true });
         }
         catch (MasterValidation error) { return Invalid(error); }
     }
 
-    private static async Task<IResult> HistoricalSource(Guid subscriber, Guid company, Guid reference, HttpContext http, EfiscalDbContext db,
+    private static async Task<IResult> HistoricalSource(Guid subscriber, Guid company, Guid reference, Guid? customer, Guid? branch, HttpContext http, EfiscalDbContext db,
         HistoricalCreditSource historical, DocumentRelationships documents, DocumentCommitService service, CancellationToken ct)
     {
         if (await Access(subscriber, company, Permission("CreditMemo", true), http, db, ct) is not { } scope || !service.LocalFixture(scope.Grant) ||
             !scope.Grant.Grants.Contains(Coverage.References) ||
             await historical.Read(subscriber, company, reference, ct) is not { } original) return TenantAccess.Missing();
+        if (customer.HasValue && original.CustomerId != customer || branch.HasValue && original.BranchId.HasValue && original.BranchId != branch)
+            return TenantAccess.Missing();
         var prior = await documents.HistoricalCredits(subscriber, company, original, ct);
         var line = original.Line;
         return Results.Ok(new { key = reference, original.Number, connector = "Development accounting", original.CustomerId,
             original.BranchId, currency = "PHP", original.Date, original.ExternalCompany, original.Account, original.RecordId,
             lines = new[] { new { key = original.LineKey, line.ItemId, line.UnitId, quantity = Money(line.Quantity),
+                line.ItemCode, line.UnitCode, line.Description, unitPrice = Money(line.UnitPrice), vatPricing = "Exclusive",
+                vatCode = line.Terms.Str("taxCode"), discount = Money(line.CommercialDiscount),
                 remainingQuantity = Money(line.Quantity - prior.Sum(x => x.Quantity)), remainingAmount = Money(line.Total - prior.Sum(x => x.Total)) } } });
     }
 
-    private static async Task<IResult> SourceLines(Guid subscriber, Guid company, string type, Guid id, HttpContext http,
+    private static async Task<IResult> SourceLines(Guid subscriber, Guid company, string type, Guid id, Guid? customer, Guid? branch, HttpContext http,
         EfiscalDbContext db, DocumentRelationships documents, CancellationToken ct)
     {
         if (type is not ("SalesInvoice" or "SalesOrder") || await Access(subscriber, company, Permission(type, false), http, db, ct, existingRecords: true) is null)
@@ -241,20 +249,29 @@ internal static partial class DocumentEndpoints
         try
         {
             var doc = (await documents.Source(subscriber, company, id, type, ct))!;
+            if (customer.HasValue && doc.CustomerId != customer || branch.HasValue && doc.BranchId != branch)
+                return TenantAccess.Missing();
             var used = await documents.Allocated(subscriber, company, doc.Lines.Select(x => x.Id).ToArray(), ct);
-            return Results.Ok(new { document = DocumentDtos.Receipt(doc), doc.PartialFulfillment, lines = doc.Lines.OrderBy(x => x.Position).Select(x =>
+            return Results.Ok(new { document = DocumentDtos.Receipt(doc), doc.PartialFulfillment, reference = SourceReference(doc), lines = doc.Lines.OrderBy(x => x.Position).Select(x =>
             {
                 var allocations = used.GetValueOrDefault(x.Id);
                 var quantity = type == "SalesOrder" ? allocations.Quantity / x.BaseFactor : allocations.Quantity;
                 return new { x.Id, x.ItemId, x.ItemCode, x.Description, x.UnitId, x.UnitCode, quantity = Money(x.Quantity),
                     usedQuantity = Money(quantity), remainingQuantity = Money(x.Quantity - quantity), total = Money(x.Total),
-                    usedAmount = Money(allocations.Amount), remainingAmount = Money(type == "SalesInvoice" ? x.Total - allocations.Amount : x.Total),
+                    usedAmount = Money(allocations.Amount), remainingAmount = Money(type == "SalesInvoice" ? x.Total - allocations.Amount :
+                        FinancialMath.Round(x.Total * Math.Max(0, x.Quantity - quantity) / x.Quantity, doc.Precision)),
+                    eligibleForCredit = x.StatutoryDiscount == 0 && x.IncomeWithholding == 0 && x.VatWithholding == 0,
+                    vatPricing = x.Terms.ValueKind == JsonValueKind.Object && x.Terms.TryGetProperty("inclusive", out var inclusive)
+                        ? inclusive.GetBoolean() ? "Inclusive" : "Exclusive" : null,
+                    vatCode = x.Terms.ValueKind == JsonValueKind.Object && x.Terms.TryGetProperty("rule", out var rule)
+                        ? rule.Str("code") : x.Terms.Str("taxCode"),
+                    discount = Money(x.CommercialDiscount + x.StatutoryDiscount),
                     unitPrice = Money(x.UnitPrice),
                     taxGroupId = type == "SalesOrder" && x.Terms.ValueKind == JsonValueKind.Object
                         && x.Terms.TryGetProperty("rule", out var taxRule) ? taxRule.Ref("id") : null,
                     lineDiscountIds = type == "SalesOrder" ? x.Terms.Array("discounts")
                         .Where(discount => discount.Str("scope") == "Line")
-                        .Select(discount => discount.TryGetProperty("rule", out var rule) ? rule.Ref("id") : null)
+                        .Select(discount => discount.TryGetProperty("rule", out var discountRule) ? discountRule.Ref("id") : null)
                         .OfType<Guid>().Distinct().ToArray() : null };
             }) });
         }

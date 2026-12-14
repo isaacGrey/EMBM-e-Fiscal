@@ -5,10 +5,12 @@ using static Embm.EFiscal.Api.Modules.MasterData.MasterRegistry;
 
 namespace Embm.EFiscal.Api.Modules.Documents;
 
-internal record ExternalOrderLine(string Key, Guid ItemId, Guid UnitId, decimal Quantity, decimal Factor, decimal PreviouslyInvoiced = 0);
+internal record ExternalOrderLine(string Key, Guid ItemId, Guid UnitId, decimal Quantity, decimal Factor, decimal PreviouslyInvoiced = 0,
+    decimal? UnitPrice = null, decimal? InvoiceableAmount = null, string? Description = null, string? VatPricing = null,
+    Guid? TaxGroupId = null, bool? HasDiscount = null);
 internal record ExternalOrder(string Key, string Number, string Connector, string Account, string RecordId, DateTimeOffset SourceAt,
     Guid CustomerId, ExternalOrderLine[] Lines, bool Partial, string Currency = "PHP", Guid? BranchId = null,
-    string? FinancialReview = null, string? ExternalCompany = null, MarketplaceInvoiceTerms? Marketplace = null);
+    string? FinancialReview = null, string? ExternalCompany = null, MarketplaceInvoiceTerms? Marketplace = null, string? Status = null, decimal? Total = null);
 internal interface IExternalSalesOrderProvider
 {
     Task<ExternalOrder?> Find(Guid subscriber, Guid company, string key, CancellationToken ct);

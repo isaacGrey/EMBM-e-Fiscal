@@ -108,7 +108,8 @@ if (development)
     builder.Services.AddScoped<ReconciliationEngine>();
 }
 builder.Services.AddScoped<DevelopmentSalesOrders>();
-builder.Services.AddScoped<IExternalSalesOrderProvider, ConnectedSalesOrders>();
+builder.Services.AddScoped<ConnectedSalesOrders>();
+builder.Services.AddScoped<IExternalSalesOrderProvider>(services => services.GetRequiredService<ConnectedSalesOrders>());
 builder.Services.AddSingleton<DocumentPdf>();
 builder.Services.AddSingleton<IDocumentPdfRenderer>(services => services.GetRequiredService<DocumentPdf>());
 builder.Services.AddSingleton<IDocumentDeliveryAdapter, DevelopmentDocumentMailbox>();

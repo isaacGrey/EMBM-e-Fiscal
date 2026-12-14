@@ -9,12 +9,13 @@ import { api, apiBlob, ApiError, errorMessage, manilaDate } from '@/lib/account-
 import { asText, masterRoot, type MasterDetail, type MasterFields, type MasterMenu } from '@/lib/master-data'
 import {
   decimalEntry, documentLabels, documentsRoot, procedureName, transactionNumber, type DocumentOptions, type DocumentPreview, type DocumentReceipt,
-  type DocumentType, type EmailPreview, type ExternalSource, type SourceDocument,
+  type CwtChoice, type DocumentSourceChoice, type DocumentType, type EmailPreview, type ExternalSource, type SourceDocument, type SourceLine,
 } from '@/lib/document-api'
 import { Reference } from './master-fields'
 import { SearchDropdown } from '@/components/search-dropdown'
 import { TemplateVariableEditor } from '@/components/template-variable-editor'
 import { blankLine, DiscountSelections, DocumentCustomFields, DocumentLineFields, type LineDraft } from './document-line-fields'
+import { DocumentSourcePicker } from './document-source-picker'
 import { DocumentLineImport } from './document-line-import'
 import { CalculationDetails, DocumentTotals, LineTable } from './document-viewer'
 import { emptyCwt, emptyStatutoryIdentity, InvoiceFiscalFields } from './invoice-fiscal-fields'
@@ -41,6 +42,9 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const [sourcing, setSourcing] = useState(incoming ? 'external' : credit || source ? 'internal' : 'direct')
   const [sourceId, setSourceId] = useState(source)
   const [sourceSearch, setSourceSearch] = useState('')
+  const [externalSelection, setExternalSelection] = useState(incoming)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [offerSources, setOfferSources] = useState(false)
   const [branchSearch, setBranchSearch] = useState('')
   const [cwt, setCwt] = useState(emptyCwt)
   const [statutoryIdentity, setStatutoryIdentity] = useState(emptyStatutoryIdentity)
@@ -84,8 +88,9 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const message = useQuery({ queryKey: ['document-email-message', path, emailTemplate], enabled: !order && personalizing,
     queryFn: () => api<{ body: string; variables: string[] }>(path + '/email-message' + (emailTemplate ? '?template=' + emailTemplate : '')),
     retry: false })
-  const linked = useQuery({ queryKey: ['fiscal-documents', base, 'source', sourceType, sourceId],
-    queryFn: () => api<SourceDocument>(base + '/' + sourceType + '/' + sourceId + '/source-lines'), enabled: sourcing === 'internal' && !!sourceId, retry: false })
+  const sourceScope = customerId ? '?' + new URLSearchParams({ customer: customerId, branch: branchId }) : ''
+  const linked = useQuery({ queryKey: ['fiscal-documents', base, 'source', sourceType, sourceId, sourceScope],
+    queryFn: () => api<SourceDocument>(base + '/' + sourceType + '/' + sourceId + '/source-lines' + sourceScope), enabled: sourcing === 'internal' && !!sourceId, retry: false })
   const selectedCustomer = customerId || linked.data?.document.customerId || ''
   const customer = useQuery({ queryKey: ['fiscal-documents', master, 'customer', selectedCustomer], retry: false,
     enabled: !!selectedCustomer && (menu.data?.definitions.some(definition => definition.key === 'customers') ?? false),
@@ -100,29 +105,77 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     !firstLine.unitId && !firstLine.taxGroupId && !firstLine.description && firstLine.discountGroupIds === null &&
     !firstLine.accountId && !firstLine.projectId && !firstLine.departmentId && !firstLine.locationId && !firstLine.eligibility.category &&
     !Object.keys(firstLine.custom).length
-  const openSources = !order && sourcing !== 'external' && !!selectedCustomer
-  const sourceFilters = new URLSearchParams({ customer: selectedCustomer, q: sourceSearch,
-    ...(date ? { on: date } : {}), ...(credit ? { adjustment: header.adjustmentKind } : {}) })
-  const pick = useQuery({ queryKey: ['fiscal-documents', base, 'source-lookup', type, sourceFilters.toString()],
-    queryFn: () => api<{ id: string; number: string; date: string }[]>(path + '/customer-sources?' + sourceFilters),
-    enabled: openSources, retry: false })
-  const showSource = openSources && (credit || sourcing === 'internal' || !!sourceSearch || !!pick.data?.length)
-  const sourceKey = incoming || 'sample-order'
-  const external = useQuery({ queryKey: ['fiscal-documents', base, 'external-source', sourceKey],
-    queryFn: () => api<ExternalSource>(base + (historical ? '/historical-credit/' : '/external-order/') + encodeURIComponent(sourceKey)), enabled: sourcing === 'external', retry: false })
-  const sourceCurrency = (sourcing === 'internal' ? linked.data?.document.currency : external.data?.currency) ?? (historical ? 'PHP' : '')
-  const seeded = useRef(false)
-  useEffect(() => {
-    const order = external.data
-    if (!incoming || !order || seeded.current || sourcing !== 'external') return
-    seeded.current = true
-    if (order.branchId) setBranchId(order.branchId)
-    const mapped = order.lines.filter(line => Number(line.remainingQuantity) > 0)
-    setLines(mapped.map((line, index) => ({ ...blankLine(index + 1), itemId: line.itemId,
-      unitId: line.unitId, quantity: decimalEntry(line.remainingQuantity), externalLineKey: line.key })))
-    nextLine.current = mapped.length + 1
-  }, [incoming, external.data, sourcing])
   const amountOnly = credit && header.adjustmentKind === 'PriceAdjustment'
+  const openSources = !order && !!selectedCustomer && !!branchId && !!date
+  const sourceFilters = new URLSearchParams({ customer: selectedCustomer, branch: branchId,
+    q: pickerOpen ? sourceSearch : '', on: date, ...(credit ? { adjustment: header.adjustmentKind } : {}) })
+  const pick = useQuery({ queryKey: ['fiscal-documents', base, 'source-lookup', type, sourceFilters.toString()],
+    queryFn: () => api<DocumentSourceChoice[]>(path + '/customer-sources?' + sourceFilters),
+    enabled: openSources, retry: false })
+  const sourceKey = externalSelection || (!credit ? 'sample-order' : '')
+  const external = useQuery({ queryKey: ['fiscal-documents', base, 'external-source', type, sourceKey, sourceScope],
+    queryFn: () => api<ExternalSource>(base + (credit ? '/historical-credit/' : '/external-order/') + encodeURIComponent(sourceKey) + sourceScope),
+    enabled: sourcing === 'external' && !!sourceKey, retry: false })
+  const sourceCurrency = sourcing === 'internal' ? linked.data?.document.currency : external.data?.currency
+  const seeded = useRef('')
+  const native = linked.data
+  const connected = external.data
+  const selectedSource = sourcing === 'internal' ? native?.document : sourcing === 'external' ? connected : undefined
+  const selectedNumber = selectedSource?.number
+  const enteredCustomer = customerId || native?.document.customerId || connected?.customerId || ''
+  const currentSource = sourcing === 'internal' ? sourceId : sourcing === 'external' ? sourceKey : ''
+
+  function externalCreditLine(key: string): SourceLine | undefined {
+    const line = connected?.lines.find(item => item.key === key)
+    if (!line) return undefined
+    return { id: line.key, itemId: line.itemId, itemCode: line.itemCode ?? 'Original line', description: line.description ?? '',
+      unitId: line.unitId, unitCode: line.unitCode ?? '', remainingQuantity: line.remainingQuantity, quantity: line.quantity,
+      remainingAmount: line.remainingAmount ?? '0', usedQuantity: '0', usedAmount: '0', unitPrice: line.unitPrice ?? '',
+      vatPricing: line.vatPricing, vatCode: line.vatCode, discount: line.discount }
+  }
+
+  function externalLine(line: ExternalSource['lines'][number]): Partial<LineDraft> {
+    return {
+      itemId: line.itemId, unitId: line.unitId, externalLineKey: line.key, description: line.description ?? '',
+      quantity: amountOnly ? '' : decimalEntry(line.remainingQuantity),
+      adjustmentAmount: amountOnly ? decimalEntry(line.remainingAmount ?? '') : '',
+      unitPrice: decimalEntry(line.unitPrice ?? ''), vatPricing: line.vatPricing ?? '', taxGroupId: line.taxGroupId ?? '',
+      discountGroupIds: line.hasDiscount === false ? [] : null,
+    }
+  }
+
+  function nativeLine(line: SourceLine): Partial<LineDraft> {
+    return {
+      itemId: line.itemId, unitId: line.unitId, sourceLineId: line.id, description: line.description,
+      quantity: amountOnly ? '' : decimalEntry(line.remainingQuantity),
+      adjustmentAmount: amountOnly ? decimalEntry(line.remainingAmount) : '',
+      unitPrice: decimalEntry(line.unitPrice), taxGroupId: line.taxGroupId ?? '', vatPricing: line.vatPricing ?? '',
+      discountGroupIds: line.lineDiscountIds ?? null,
+    }
+  }
+
+  function eligible(line: Pick<SourceLine, 'remainingQuantity' | 'remainingAmount' | 'eligibleForCredit'>) {
+    return (!credit || line.eligibleForCredit !== false && Number(line.remainingAmount) > 0) &&
+      (amountOnly || Number(line.remainingQuantity) > 0)
+  }
+
+  useEffect(() => {
+    if (!offerSources || !openSources || !pick.isFetched || pick.isFetching) return
+    setOfferSources(false)
+    if (pick.data?.length) setPickerOpen(true)
+  }, [offerSources, openSources, pick.data, pick.isFetched, pick.isFetching])
+
+  useEffect(() => {
+    const seedKey = sourcing + ':' + currentSource + ':' + amountOnly
+    if (seeded.current === seedKey || !(sourcing === 'internal' && native || sourcing === 'external' && connected)) return
+    seeded.current = seedKey
+    if (sourcing === 'internal' && native && source === native.document.id) setBranchId(native.document.branchId)
+    if (sourcing === 'external' && connected?.branchId) setBranchId(connected.branchId)
+    const mapped = sourcing === 'internal' && native ? native.lines.filter(eligible).map(nativeLine) :
+      (connected?.lines ?? []).filter(line => amountOnly ? Number(line.remainingAmount) > 0 : Number(line.remainingQuantity) > 0)
+        .map(externalLine)
+    setLines(mapped.map(line => ({ ...blankLine(nextLine.current++), ...line })))
+  }, [sourcing, currentSource, amountOnly, native, connected, source, credit])
 
   useEffect(() => {
     if (!dirty) return
@@ -152,7 +205,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     operation.current = ''
   }
   function changeSource(value: string) {
-    modify(); setSourcing(value); setSourceId(''); setCustomerId(selectedCustomer); setSourceSearch(''); setRecipientOptions(undefined); setRecipient('')
+    modify(); setSourcing(value); setSourceId(''); setExternalSelection(''); seeded.current = ''; setCustomerId(enteredCustomer); setSourceSearch(''); setRecipientOptions(undefined); setRecipient('')
     setCurrency('')
     setCwt(emptyCwt); setStatutoryIdentity(emptyStatutoryIdentity)
     if (value === 'external' || sourcing === 'external') { setEmailBody(null); setPersonalizing(false) }
@@ -160,22 +213,48 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   }
   function changeCustomer(value: string) {
     if (value === selectedCustomer) return
-    modify(); setCustomerId(value); setSourceId(''); setSourceSearch(''); setRecipient(''); setRecipientOptions(undefined)
+    modify(); setCustomerId(value); setSourceId(''); setExternalSelection(''); seeded.current = ''; setSourceSearch('')
+    setPickerOpen(false); setOfferSources(!!value && !order); setRecipient(''); setRecipientOptions(undefined)
     setEmailBody(null); setPersonalizing(false)
     setCurrency(''); setPriceListId(''); setPaymentTermId(''); setSalePayment('')
     if (order) setHeader(previous => ({ ...previous, shippingAddress: '' }))
     setCwt(emptyCwt); setStatutoryIdentity(emptyStatutoryIdentity)
-    if (sourcing === 'internal') {
+    if (sourcing !== 'direct') {
       setLines(credit ? [] : [blankLine(nextLine.current++)])
       if (!credit) setSourcing('direct')
     }
   }
-  function selectSource(value: string) {
-    if (value === sourceId) return
-    modify(); setCustomerId(selectedCustomer); setSourceId(value); setRecipient(''); setRecipientOptions(undefined)
-    setSourcing(value || credit ? 'internal' : 'direct')
-    setCurrency('')
-    setLines(value || credit ? [] : [blankLine(nextLine.current++)])
+  function selectSource(row: DocumentSourceChoice) {
+    setPickerOpen(false); setOfferSources(false); setSourceSearch('')
+    if (row.id === currentSource) return
+    modify(); seeded.current = ''; setCustomerId(enteredCustomer); setRecipient(''); setRecipientOptions(undefined)
+    setSourcing(row.kind === 'Native' ? 'internal' : 'external')
+    setSourceId(row.kind === 'Native' ? row.id : '')
+    setExternalSelection(row.kind === 'Native' ? '' : row.id)
+    setLines([]); setCurrency(''); setPriceListId(''); setDiscounts([])
+    setCwt(emptyCwt); setStatutoryIdentity(emptyStatutoryIdentity)
+    setTab('items')
+  }
+
+  function changeBranch(value: string) {
+    if (value === branchId) return
+    if (currentSource) changeSource(credit ? 'internal' : 'direct')
+    else modify()
+    setBranchId(value)
+    if (!order && enteredCustomer) setOfferSources(true)
+  }
+
+  function changeCwtChoice(choice: CwtChoice | undefined, line: LineDraft) {
+    modify()
+    if (!choice) {
+      setLines(rows => rows.map(row => row.key === line.key ? { ...row, excludeFromCwt: true } : row))
+      if (lines.every(row => row.key === line.key || row.excludeFromCwt)) setCwt(emptyCwt)
+      return
+    }
+    if (choice.id !== cwt.choice) {
+      setCwt({ ...emptyCwt, choice: choice.id, rate: choice.rate?.toString() ?? '', atc: choice.atc ?? '', classification: choice.classification ?? '' })
+      setLines(rows => rows.map(row => ({ ...row, excludeFromCwt: row.key !== line.key })))
+    } else setLines(rows => rows.map(row => row.key === line.key ? { ...row, excludeFromCwt: false } : row))
   }
   function changeHeader(key: keyof typeof header, value: string) {
     modify(); setHeader(previous => ({ ...previous, [key]: value }))
@@ -194,7 +273,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   function input() {
     return {
       action: order ? 'CommitOnly' : 'CommitAndSend', date, branchId,
-      customerId: sourcing === 'direct' ? optional(customerId) : linked.data?.document.customerId ?? external.data?.customerId ?? null,
+      customerId: optional(enteredCustomer),
       currency: sourcing === 'direct' ? optional(currency) : null, priceListId: credit ? null : optional(priceListId), paymentTermId: credit || salePayment === 'Cash' ? null : optional(paymentTermId),
       salePayment: type === 'SalesInvoice' ? optional(salePayment) : null,
       sourceDocumentId: sourcing === 'internal' ? optional(sourceId) : null, externalOrderKey: sourcing === 'external' && !credit ? external.data?.key : null,
@@ -216,6 +295,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         taxGroupId: credit ? null : optional(line.taxGroupId), vatPricing: !credit && sourcing === "direct" ? optional(line.vatPricing ?? "") : null, discountGroupIds: credit ? null : line.discountGroupIds,
         eligibility: !credit && line.eligibility.category ? { ...line.eligibility, quantity: optional(line.eligibility.quantity) } : null,
         sourceLineId: optional(line.sourceLineId), externalLineKey: optional(line.externalLineKey),
+        excludeFromCwt: type === 'SalesInvoice' && !!cwt.choice && !!line.excludeFromCwt,
         adjustmentAmount: amountOnly ? optional(decimalEntry(line.adjustmentAmount.trim())) : null, description: optional(line.description),
         projectId: optional(line.projectId), departmentId: optional(line.departmentId), locationId: optional(line.locationId),
         accountId: optional(line.accountId), custom: line.custom,
@@ -224,7 +304,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   }
   const canReview = lines.length > 0 && lines.every(line => !!line.itemId && !!(amountOnly ? line.adjustmentAmount.trim() : line.quantity.trim())) &&
     !!branchId && !!date && (!credit || !!header.adjustmentReason.trim()) &&
-    (sourcing === 'direct' ? !!customerId : sourcing === 'internal' ? !!linked.data : !!external.data)
+    (sourcing === 'direct' ? !!customerId : sourcing === 'internal' ? !!linked.data : !!external.data && !external.data.financialReview)
   const body = canReview ? JSON.stringify(input()) : ''
   const review = calculation?.body === body && 'result' in calculation ? calculation.result : undefined
   const calculationError = calculation?.body === body && 'error' in calculation ? calculation.error : ''
@@ -341,9 +421,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         <fieldset className="doc-layout doc-fieldset" disabled={!!busy || uncertain}>
           <div className="doc-entry-fields doc-stack">
             <div className="doc-compact-header" role="group" aria-label="Transaction header">
-                {sourcing !== 'external' ? <Reference base={master} id="doc-customer" label="Customer" kind="customers"
-                  value={selectedCustomer} required onChange={changeCustomer} />
-                  : <p className="doc-note">Customer from the connected document</p>}
+                <Reference base={master} id="doc-customer" label="Customer" kind="customers"
+                  value={enteredCustomer} required onChange={changeCustomer} />
                 <Field id="doc-date" label="Document date"><Input id="doc-date" type="date" value={date}
                   onChange={e => {
                     modify()
@@ -355,7 +434,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                     options={options.branches.filter(x => !branchSearch || x.id === branchId ||
                       (x.code + ' ' + x.name).toLowerCase().includes(branchSearch.trim().toLowerCase()))
                       .map(x => ({ value: x.id, label: x.code + ' · ' + x.name }))}
-                    choose={value => { modify(); setBranchId(value) }} />
+                    choose={changeBranch} />
                 </Field>
                 <Field id="doc-currency" label="Currency">
                   {sourcing === 'direct' ? <SearchDropdown id="doc-currency" label="Currency" value={currency}
@@ -366,26 +445,24 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                     : <Input id="doc-currency" readOnly value={sourceCurrency} placeholder="From source" />}
                 </Field>
             </div>
-            {(credit || showSource) && <div className="doc-source-header">
-                {showSource && <>
-                  <Field id="doc-source" label={credit ? 'Original Sales Invoice' : 'Committed Sales Order'}>
-                    <SearchDropdown id="doc-source" label={credit ? 'Original Sales Invoice' : 'Committed Sales Order'}
-                      value={sourceId} loading={pick.isFetching} onSearch={setSourceSearch}
-                      emptyLabel={credit ? 'Select the original invoice' : 'Select a Sales Order (optional)'}
-                      options={[
-                        ...(sourceId && linked.data && !pick.data?.some(document => document.id === sourceId)
-                          ? [{ value: sourceId, label: linked.data.document.number + ' · ' + linked.data.document.date }] : []),
-                        ...(pick.data?.map(document => ({ value: document.id, label: document.number + ' · ' + document.date })) ?? []),
-                      ]} choose={selectSource} />
-                  </Field>
-                </>}
+            {(credit || selectedNumber || (openSources && !!pick.data?.length)) && <div className="doc-source-header">
+                {!order && openSources && (selectedNumber || !!pick.data?.length) && <div className="doc-actions">
+                  <Button type="button" variant="light" onClick={() => { setSourceSearch(''); setPickerOpen(true) }}>
+                    {selectedNumber ? 'Change source' : credit ? 'Choose Sales Invoice' : 'Choose Sales Order'}
+                  </Button>
+                  {selectedNumber && <span className="doc-source-reference">{selectedNumber}</span>}
+                  {!credit && currentSource && <Button type="button" variant="ghost" onClick={() => changeSource('direct')}>Use direct entry</Button>}
+                </div>}
                 {credit && <>
                   <Field id="adjustment-kind" label="Adjustment type"><Select id="adjustment-kind" value={header.adjustmentKind}
                     onChange={e => changeHeader('adjustmentKind', e.target.value)}><option value="Return">Quantity return</option>
                     <option value="PriceAdjustment">Price adjustment amount</option></Select></Field>
                 </>}
             </div>}
-            {(pick.isError || linked.isError) && <ErrorState>{errorMessage(pick.error ?? linked.error)}</ErrorState>}
+            {(!pickerOpen && pick.isError || linked.isError) && <ErrorState>{errorMessage(pick.error ?? linked.error)}</ErrorState>}
+            {pickerOpen && <DocumentSourcePicker credit={credit} rows={pick.data ?? []} search={sourceSearch} setSearch={setSourceSearch}
+              loading={pick.isFetching} error={pick.isError ? errorMessage(pick.error) : undefined}
+              select={selectSource} close={() => { setPickerOpen(false); setSourceSearch('') }} />}
             <Tabs.Root className="doc-entry-tabs" value={tab} onValueChange={setTab}>
               <Tabs.List className="doc-entry-tablist" aria-label="Transaction entry">
                 <Tabs.Trigger value="items">Items</Tabs.Trigger>
@@ -394,28 +471,24 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 {!order && <Tabs.Trigger value="delivery">Delivery</Tabs.Trigger>}
               </Tabs.List>
               <Tabs.Content value="items" className="doc-entry-tabpanel" data-document-tab="items" forceMount>
-                {sourcing === 'internal' && linked.data && <details key={sourceId} open className="doc-source-options">
+                {sourcing === 'internal' && linked.data && <details key={sourceId} className="doc-source-options">
                   <summary>Available lines from {linked.data.document.number}</summary>
                   <ul className="doc-source-lines">{linked.data.lines.map(line => <li key={line.id}>
                     <div><strong>{line.itemCode}</strong> · {line.description}
                       <small>{transactionNumber(line.remainingQuantity)} {line.unitCode} remaining{credit && ' · ' + linked.data.document.currency + ' ' + transactionNumber(line.remainingAmount) + ' creditable'}</small>
                     </div>
                     <Button type="button" variant="light"
-                      disabled={lines.some(row => row.sourceLineId === line.id) || (credit && amountOnly ? Number(line.remainingAmount) <= 0 : Number(line.remainingQuantity) <= 0)}
-                      onClick={() => append({
-                        itemId: line.itemId, unitId: line.unitId, sourceLineId: line.id, quantity: decimalEntry(line.remainingQuantity),
-                        ...(credit ? {} : { description: line.description, unitPrice: decimalEntry(line.unitPrice), taxGroupId: line.taxGroupId ?? '',
-                          discountGroupIds: line.lineDiscountIds ?? null }),
-                      })}>Add {line.itemCode} from source</Button>
+                      disabled={!eligible(line) || lines.some(row => row.sourceLineId === line.id)}
+                      onClick={() => append(nativeLine(line))}>Add {line.itemCode} from source</Button>
                   </li>)}</ul>
                   <Link className="text-link" to={documentsRoot + '/' + sourceType + '/' + sourceId} target="_blank" rel="noreferrer">View source document</Link>
                 </details>}
               {sourcing === 'external' && (external.isError ? <ErrorState>{errorMessage(external.error)}</ErrorState> : external.data && <div className="doc-stack doc-source-options">
-                <p>{external.data.number} · {external.data.connector}</p>{historical && external.data.lines.map(line => <p key={line.key}>Remaining eligible quantity {transactionNumber(line.remainingQuantity)} · PHP {transactionNumber(line.remainingAmount)}</p>)}{external.data.financialReview && <ErrorState>{external.data.financialReview}</ErrorState>}
+                <p>{external.data.number} · {external.data.connector}</p>{credit && external.data.lines.map(line => <p key={line.key}>Remaining eligible quantity {transactionNumber(line.remainingQuantity)} · PHP {transactionNumber(line.remainingAmount)}</p>)}{external.data.financialReview && <ErrorState>{external.data.financialReview}</ErrorState>}
                 {external.data.marketplace && <p>Invoice total PHP {transactionNumber(external.data.marketplace.invoiceTotal)} · Marketplace settlement PHP {transactionNumber(external.data.marketplace.settlement)}</p>}
                 <div className="doc-actions">{external.data.lines.map(line =>
-                  <Button type="button" variant="light" key={line.key} disabled={Number(line.remainingQuantity) <= 0 || lines.some(row => row.externalLineKey === line.key)}
-                    onClick={() => append({ itemId: line.itemId, unitId: line.unitId, quantity: decimalEntry(line.remainingQuantity), externalLineKey: line.key })}>{incoming ? 'Add connected source line' : 'Add external fixture line'}</Button>)}</div></div>)}
+                  <Button type="button" variant="light" key={line.key} disabled={(amountOnly ? Number(line.remainingAmount) <= 0 : Number(line.remainingQuantity) <= 0) || lines.some(row => row.externalLineKey === line.key)}
+                    onClick={() => append(externalLine(line))}>{incoming ? 'Add connected source line' : 'Add external fixture line'}</Button>)}</div></div>)}
             <section className="doc-entry" aria-labelledby="doc-entry-title">
               <div className="doc-entry-header">
                 <h2 id="doc-entry-title">{credit ? 'Lines to credit' : 'Line items'}</h2>
@@ -425,13 +498,17 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   <span className="doc-note">{lines.length} {lines.length === 1 ? 'line' : 'lines'}</span>
                 </div>
               </div>
-              <div className={credit ? 'doc-line-grid doc-credit-line doc-column-headings' : 'doc-line-grid doc-column-headings'} aria-hidden="true">
-                <span>#</span><span>Item or service</span><span>{amountOnly ? 'Credit amount' : 'Qty'}</span>
-                {!credit && <><span>UOM</span><span>Unit price</span><span>Discount</span><span>VAT code</span></>}
-                <span>Amount{review ? ' (' + review.currency + ')' : ''}</span><span />
+              <div className="doc-grid-scroll" role="region" aria-label="Transaction line grid" tabIndex={0}>
+              <div className="doc-line-grid doc-column-headings" aria-hidden="true">
+                <span>Item or Service</span><span>Qty</span>
+                <span>UOM</span><span>Unit Price</span><span>Discount</span><span>VAT Inclusive/Exclusive</span><span>VAT Code</span><span>EWT</span>
+                <span>Amount{review ? ' (' + review.currency + ')' : ''}</span>
               </div>
               {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} calculated={review?.lines.find(result => result.position === index + 1)} type={type} master={master} menu={menu.data}
-                linked={sourcing === 'internal'} insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined} source={linked.data?.lines.find(x => x.id === line.sourceLineId)} amountOnly={amountOnly}
+                cwt={cwt.choice} cwtChoices={cwtChoices} selectCwt={value => changeCwtChoice(cwtChoices.find(choice => choice.id === value), line)}
+                linked={sourcing !== 'direct'} insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined}
+                source={line.sourceLineId ? linked.data?.lines.find(x => x.id === line.sourceLineId) :
+                  credit && line.externalLineKey ? externalCreditLine(line.externalLineKey) : undefined} amountOnly={amountOnly}
                 change={value => {
                   modify()
                   const category = value.eligibility?.category
@@ -442,6 +519,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   setLines(current => current.map(item => item.key === line.key ? { ...item, ...value } : item))
                 }}
                 remove={lines.length > 1 || sourcing !== 'direct' ? () => { modify(); setLines(previous => previous.filter(x => x.key !== line.key)) } : undefined} />)}
+              </div>
               {!lines.length && <p className="doc-entry-empty">{sourcing === 'internal' && !selectedCustomer
                 ? 'Select a customer to find source documents.' : 'Add the lines to include from the source document.'}</p>}
               {sourcing === 'direct' && <div className="doc-entry-footer">
@@ -510,7 +588,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             </Tabs.Content>
             {!credit && <Tabs.Content value="tax" className="doc-entry-tabpanel doc-options-panel" data-document-tab="tax" forceMount>
               {type === 'SalesInvoice' && <InvoiceFiscalFields choices={cwtChoices} cwt={cwt}
-                changeCwt={value => { modify(); setCwt(value) }} identity={statutoryIdentity}
+                changeCwt={value => { modify(); if (value.choice !== cwt.choice) setLines(rows => rows.map(row => ({ ...row, excludeFromCwt: false }))); setCwt(value) }} identity={statutoryIdentity}
                 changeIdentity={value => { modify(); setStatutoryIdentity(value) }} />}
               <DiscountSelections id="doc-document-discounts" label="Document discount" base={master} values={discounts}
                 change={values => { modify(); setDiscounts(values) }} />

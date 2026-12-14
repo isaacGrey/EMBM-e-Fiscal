@@ -1,12 +1,13 @@
 import { Trash2 } from 'lucide-react'
+import { SearchDropdown } from '@/components/search-dropdown'
 import { Button, Field, Input, Select } from '@/components/ui'
 import { asList, asText, optionLabel, type MasterFields, type MasterMenu, type MasterValue } from '@/lib/master-data'
-import { decimalEntry, transactionNumber, type DocumentLine, type DocumentType, type SourceLine } from '@/lib/document-api'
+import { decimalEntry, transactionNumber, type CwtChoice, type DocumentLine, type DocumentType, type SourceLine } from '@/lib/document-api'
 import { EditorField, Reference } from './master-fields'
 
 export type Eligibility = { category: string; quantity: string; identityChecked: boolean; exclusiveUse: boolean; itemCovered: boolean; supportingEvidenceChecked: boolean; competingPromotion: boolean; programRequirementsChecked?: boolean }
 export type LineDraft = {
-  key: number; itemId: string; unitId: string; quantity: string; unitPrice: string; taxGroupId: string; vatPricing?: string; discountGroupIds: string[] | null
+  key: number; itemId: string; unitId: string; quantity: string; unitPrice: string; taxGroupId: string; vatPricing?: string; discountGroupIds: string[] | null; excludeFromCwt?: boolean
   sourceLineId: string; externalLineKey: string; adjustmentAmount: string; description: string
   projectId: string; departmentId: string; locationId: string; accountId: string; custom: MasterFields; eligibility: Eligibility
 }
@@ -54,9 +55,9 @@ export function DiscountSelections({ id, label, base, values, change }: {
   </div>
 }
 
-export function DocumentLineFields({ line, index, type, master, menu, source, linked, amountOnly, calculated, change, remove, insert }: {
+export function DocumentLineFields({ line, index, type, master, menu, source, linked, amountOnly, calculated, cwt, cwtChoices, selectCwt, change, remove, insert }: {
   line: LineDraft; index: number; type: DocumentType; master: string; menu?: MasterMenu; source?: SourceLine
-  linked: boolean; amountOnly: boolean; calculated?: DocumentLine; change: (value: Partial<LineDraft>) => void; remove?: () => void; insert?: () => void
+  linked: boolean; amountOnly: boolean; calculated?: DocumentLine; cwt: string; cwtChoices: CwtChoice[]; selectCwt: (value: string) => void; change: (value: Partial<LineDraft>) => void; remove?: () => void; insert?: () => void
 }) {
   const id = 'document-line-' + line.key
   const credit = type === 'CreditMemo'
@@ -69,72 +70,74 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
   }
   return <fieldset className="doc-line">
     <legend>Line {index + 1}</legend>
-    <div className={credit ? 'doc-line-grid doc-credit-line' : 'doc-line-grid'}>
-      <span className="doc-row-number" aria-hidden="true">{index + 1}</span>
+    <div className="doc-line-grid">
       <div className="doc-item-cell">
-        {source ? <div className="doc-line-source">
-          <strong>{source.itemCode}</strong><span>{source.description}</span>
-          <small>{transactionNumber(source.remainingQuantity)} {source.unitCode} remaining{credit && ' · ' + transactionNumber(source.remainingAmount) + ' creditable'}</small>
-          {credit && <small>Original unit price {transactionNumber(source.unitPrice)}</small>}
-        </div> : credit ? <span className="doc-line-source">Original invoice line</span> :
+        {source ? <span className="doc-line-value" title={source.description}>{source.itemCode} · {source.description}</span>
+          : credit ? <span className="doc-line-value">Original invoice line</span> :
           <Reference base={master} kind="items" id={id + '-item'} label={'Item for line ' + (index + 1)}
             value={line.itemId} onChange={itemId => change({ itemId, unitId: '', vatPricing: '' })} required disabled={linked} />}
       </div>
-      {amountOnly ? <Field id={id + '-amount'} label={'Credit amount for line ' + (index + 1)}>
-        <Input id={id + '-amount'} value={line.adjustmentAmount} onChange={event => change({ adjustmentAmount: event.target.value })}
-          onBlur={() => formatEntry('adjustmentAmount')} inputMode="decimal" placeholder={source ? transactionNumber(source.remainingAmount) : ''} required />
-      </Field> : <Field id={id + '-qty'} label="Quantity">
+      {amountOnly ? <span className="doc-line-value" aria-label="Quantity does not change">—</span> : <Field id={id + '-qty'} label="Quantity">
         <Input id={id + '-qty'} aria-label={'Quantity for line ' + (index + 1)} value={line.quantity} onChange={event => change({ quantity: event.target.value })}
           onBlur={() => formatEntry('quantity')} inputMode="decimal" required />
       </Field>}
-      {!credit && <>
+      {credit ? <>
+        <span className="doc-line-value">{source?.unitCode || calculated?.unitCode || '—'}</span>
+        <span className="doc-line-value">{transactionNumber(source?.unitPrice ?? calculated?.unitPrice)}</span>
+        <span className="doc-line-value">{transactionNumber(source?.discount ?? calculated?.commercialDiscount)}</span>
+        <span className="doc-line-value">{source?.vatPricing ?? 'Original'}</span>
+        <span className="doc-line-value">{source?.vatCode ?? 'Original'}</span>
+        <span className="doc-line-value">Original</span>
+      </> : <>
         <Reference base={master} kind="units" id={id + '-unit'} label={'Unit for line ' + (index + 1)}
           value={line.unitId} onChange={unitId => change(linked ? { unitId, unitPrice: '' } : { unitId })} emptyLabel="Base unit" />
         <Field id={id + '-price'} label="Unit price">
           <Input id={id + '-price'} aria-label={'Unit price override for line ' + (index + 1)} value={line.unitPrice} onChange={event => change({ unitPrice: event.target.value })}
             onBlur={() => formatEntry('unitPrice')} inputMode="decimal" placeholder={calculated ? transactionNumber(calculated.unitPrice) : 'Default price'} />
         </Field>
-        <div className="doc-line-breakdown">
-          <Reference base={master} kind="discount-groups" id={id + '-quick-discount'} label={'Discount for line ' + (index + 1)}
-            value={multiple ? 'multiple' : discounts === null ? '' : discounts[0] ?? 'none'} disabled={multiple}
-            extraOptions={discountOptions} emptyLabel="Default discount"
-            onChange={value => change({ discountGroupIds: !value ? null : value === 'none' ? [] : [value] })} />
-          {calculated && <output aria-label={'Applied commercial discount for line ' + (index + 1)}>
-            Discount {transactionNumber(calculated.commercialDiscount)}{Number(calculated.statutoryDiscount) !== 0 && ' · Statutory ' + transactionNumber(calculated.statutoryDiscount)}
-          </output>}
-        </div>
-        <div className="doc-line-breakdown">
-          <Reference base={master} kind="tax-groups" id={id + '-tax'} label={'VAT code for line ' + (index + 1)}
-            value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Default VAT code" />
-          <Field id={id + '-vat-pricing'} label={'VAT pricing for line ' + (index + 1)}>
-            <Select id={id + '-vat-pricing'} value={line.vatPricing ?? ''} disabled={linked}
-              onChange={event => change({ vatPricing: event.target.value })}>
-              <option value="">{calculated?.terms?.inclusive != null
-                ? (linked ? 'From source · ' : 'Default · ') + (calculated.terms.inclusive ? 'VAT inclusive' : 'VAT exclusive')
-                : linked ? 'From source' : 'Use default'}</option>
-              <option value="Exclusive">VAT exclusive</option>
-              <option value="Inclusive">VAT inclusive</option>
-            </Select>
-          </Field>
-          {calculated?.terms?.inclusive && <output aria-label={'Embedded VAT for line ' + (index + 1)}>
-            Embedded VAT {transactionNumber(calculated.vat)}
-          </output>}
-        </div>
+        <Reference base={master} kind="discount-groups" id={id + '-quick-discount'} label={'Discount for line ' + (index + 1)}
+          value={multiple ? 'multiple' : discounts === null ? '' : discounts[0] ?? 'none'} disabled={multiple}
+          extraOptions={discountOptions} emptyLabel="Default discount"
+          onChange={value => change({ discountGroupIds: !value ? null : value === 'none' ? [] : [value] })} />
+        <Field id={id + '-vat-pricing'} label={'VAT pricing for line ' + (index + 1)}>
+          <Select id={id + '-vat-pricing'} value={line.vatPricing ?? ''} disabled={linked}
+            onChange={event => change({ vatPricing: event.target.value })}>
+            <option value="">{calculated?.terms?.inclusive != null
+              ? 'Default · ' + (calculated.terms.inclusive ? 'Inclusive' : 'Exclusive')
+              : linked ? 'From source' : 'Use default'}</option>
+            <option value="Exclusive">VAT exclusive</option>
+            <option value="Inclusive">VAT inclusive</option>
+          </Select>
+        </Field>
+        <Reference base={master} kind="tax-groups" id={id + '-tax'} label={'VAT code for line ' + (index + 1)}
+          value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Default VAT code" />
+        {type === 'SalesInvoice' ? <Field id={id + '-ewt'} label={'EWT for line ' + (index + 1)}>
+          <SearchDropdown id={id + '-ewt'} label={'EWT for line ' + (index + 1)} value={line.excludeFromCwt ? '' : cwt}
+            emptyLabel="None" onSearch={() => {}} choose={selectCwt}
+            options={cwtChoices.map(choice => ({ value: choice.id, label: choice.label }))} />
+        </Field> : <span className="doc-line-value">At invoicing</span>}
       </>}
-      <div className="doc-line-total"><span>Amount</span><output aria-label={'Amount for line ' + (index + 1)}>{calculated ? transactionNumber(calculated.total) : '—'}</output></div>
-      {remove ? <Button className="doc-remove-line" type="button" variant="ghost" aria-label={'Remove line ' + (index + 1)} title={'Remove line ' + (index + 1)} onClick={remove}>
-        <Trash2 aria-hidden="true" size={17} />
-      </Button> : <span aria-hidden="true" />}
+      <div className="doc-line-total">
+        {amountOnly ? <Field id={id + '-amount'} label={'Credit amount for line ' + (index + 1)}>
+          <Input id={id + '-amount'} value={line.adjustmentAmount} onChange={event => change({ adjustmentAmount: event.target.value })}
+            onBlur={() => formatEntry('adjustmentAmount')} inputMode="decimal" placeholder={source ? transactionNumber(source.remainingAmount) : ''} required />
+        </Field> : <output aria-label={'Amount for line ' + (index + 1)}>{calculated ? transactionNumber(calculated.total) : '—'}</output>}
+        {remove && <Button className="doc-remove-line" type="button" variant="ghost" aria-label={'Remove line ' + (index + 1)}
+          title={'Remove line ' + (index + 1)} onClick={remove}><Trash2 aria-hidden="true" size={15} /></Button>}
+      </div>
     </div>
-    {calculated && <dl className="doc-line-amounts" aria-label={'Calculated amounts for line ' + (index + 1)}>
-      {[
-        ['Gross sales', calculated.gross], ...(credit ? [['Discount', calculated.commercialDiscount]] : []),
-        ['Net sales', calculated.netSales], ['VAT', calculated.vat], ['Creditable withholding', calculated.incomeWithholding],
-        ['Withholding VAT', calculated.vatWithholding],
-      ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{transactionNumber(value)}</dd></div>)}
-    </dl>}
     <details className="doc-line-options"><summary>Line options</summary>
       <div className="doc-stack">
+        {source && <span>{transactionNumber(source.remainingQuantity)} {source.unitCode} remaining
+          {credit && ' · ' + transactionNumber(source.remainingAmount) + ' creditable'}</span>}
+        {calculated && <dl className="doc-line-amounts" aria-label={'Calculated amounts for line ' + (index + 1)}>
+          {[
+            ['Gross sales', calculated.gross], ['Discount', calculated.commercialDiscount],
+            ['Statutory discount', calculated.statutoryDiscount], ['Net sales', calculated.netSales],
+            [calculated.terms?.inclusive ? 'Embedded VAT' : 'VAT', calculated.vat],
+            ['EWT', calculated.incomeWithholding], ['Withholding VAT', calculated.vatWithholding],
+          ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{transactionNumber(value)}</dd></div>)}
+        </dl>}
         {!credit && <>
           <div className="doc-grid">
             <Field id={id + '-description'} label={'Description for line ' + (index + 1)}>

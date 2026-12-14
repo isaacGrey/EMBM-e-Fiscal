@@ -53,14 +53,22 @@ export type DocumentDetail = {
 export type SourceLine = {
   id: string; itemId: string; itemCode: string; description: string; unitId: string; unitCode: string; remainingQuantity: string
   usedQuantity: string; usedAmount: string; remainingAmount: string; unitPrice: string; quantity: string
-  taxGroupId?: string | null; lineDiscountIds?: string[] | null
+  taxGroupId?: string | null; lineDiscountIds?: string[] | null; eligibleForCredit?: boolean
+  vatPricing?: string | null; vatCode?: string | null; discount?: string
 }
-export type SourceDocument = { document: DocumentReceipt; partialFulfillment: boolean; lines: SourceLine[] }
+export type DocumentSourceChoice = {
+  id: string; number: string; date: string; reference?: string | null; currency: string; status: string
+  total?: string | null; usedAmount?: string | null; remainingAmount?: string | null; provider?: string | null
+  kind: 'Native' | 'ExternalOrder' | 'ExternalInvoice'
+}
+export type SourceDocument = { document: DocumentReceipt; partialFulfillment: boolean; lines: SourceLine[]; reference?: string | null }
 export type ExternalSource = {
   financialReview?: string | null;
   key: string; number: string; connector: string; account: string; customerId: string; currency?: string; branchId?: string
   marketplace?: { invoiceTotal: string; settlement: string; mappingVersion: number } | null
-  lines: { key: string; itemId: string; unitId: string; quantity: string; remainingQuantity: string; remainingAmount?: string }[]
+  lines: { key: string; itemId: string; unitId: string; quantity: string; remainingQuantity: string; remainingAmount?: string
+    itemCode?: string; unitCode?: string; description?: string; unitPrice?: string | null; vatPricing?: string | null; vatCode?: string | null; discount?: string
+    taxGroupId?: string | null; hasDiscount?: boolean | null }[]
 }
 export type EmailPreview = { subject: string; body: string; brand: string; signature: string; footer: string; recipient: string | null; preview: boolean }
 export const procedureName = (type: DocumentType) => type === 'SalesOrder' ? 'Save' : 'Save & Send'

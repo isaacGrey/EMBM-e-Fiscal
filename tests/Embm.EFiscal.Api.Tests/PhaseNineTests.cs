@@ -256,6 +256,12 @@ public sealed partial class IdentityTenantTests
         var source = await Json(owner, company.Path + "/historical-credit/" + reference);
         Assert.Equal("1.5", source.GetProperty("lines")[0].GetProperty("remainingQuantity").GetString());
         Assert.Equal("168", source.GetProperty("lines")[0].GetProperty("remainingAmount").GetString());
+        var choices = company.Path + $"/CreditMemo/customer-sources?customer={company.Customer}&branch={company.Branch}&q=fixture-MNL-HIST";
+        var available = Assert.Single((await Json(owner, choices)).EnumerateArray());
+        Assert.Equal("ExternalInvoice", available.GetProperty("kind").GetString());
+        Assert.Equal(reference, available.GetProperty("id").GetGuid());
+        Assert.Equal("168", available.GetProperty("remainingAmount").GetString());
+        Assert.Equal(balance, await Balance(owner, company.Subscriber));
 
         var input = Input(company, "CreditMemo") with
         {

@@ -23,7 +23,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             "warehouseReference", "Warehouse references and partial fulfillment settings belong to Sales Orders.");
         Need(type == "CreditMemo" || input.AdjustmentKind is null && input.AdjustmentReason is null,
             "adjustmentReason", "Adjustment fields belong to Credit Memos.");
-        Need(type == "SalesInvoice" || input.Cwt is null && input.StatutoryIdentity is null,
+        Need(type == "SalesInvoice" || input.Cwt is null && input.StatutoryIdentity is null && input.Lines!.All(line => !line.ExcludeFromCwt),
             "invoice", "Use CWT and statutory ID and signature on a Sales Invoice.");
         Need(input.SalePayment is null || type == "SalesInvoice" && input.SalePayment is "Cash" or "Charge",
             "salePayment", "Choose Cash Sales or Charge Sales on an invoice.");
@@ -39,6 +39,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             && x.Id == input.BranchId, ct);
         Need(branch is not null, "branchId", "Select a company branch.");
         var source = await relationships.Source(subscriber, companyId, input.SourceDocumentId, type == "CreditMemo" ? "SalesInvoice" : "SalesOrder", ct);
+        Need(source is null || source.BranchId == branch!.Id, "sourceDocumentId", "Use an original document from the selected branch.");
         var historical = input.HistoricalInvoiceReferenceId is Guid reference
             ? await historicalCredits.Read(subscriber, companyId, reference, ct) : null;
         Need(input.HistoricalInvoiceReferenceId is null || historical is not null &&
@@ -111,7 +112,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
                 requestedCustomer, input.PriceListId, external?.Marketplace?.Inputs(input) ?? input.Lines!.Select(x => new PreviewLine(x.ItemId, x.UnitId, x.Quantity, x.UnitPrice,
                     x.TaxGroupId, x.DiscountGroupIds, x.Eligibility, x.VatPricing ??
                         (source?.Lines.SingleOrDefault(line => line.Id == x.SourceLineId)?.Terms is { } terms && terms.TryGetProperty("inclusive", out var inclusive)
-                            ? inclusive.GetBoolean() ? "Inclusive" : "Exclusive" : null))).ToArray(), input.DocumentDiscountIds), ct, input.PaymentTermId,
+                            ? inclusive.GetBoolean() ? "Inclusive" : "Exclusive" : external?.Lines.SingleOrDefault(line => line.Key == x.ExternalLineKey)?.VatPricing))).ToArray(), input.DocumentDiscountIds), ct, input.PaymentTermId,
                 useDefaultPaymentTerm: input.SalePayment != "Cash");
             external?.Marketplace?.Verify(input, financial);
             var person = financial.Customer!;
@@ -162,7 +163,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
                     VatableSales = amounts.Taxable, ExemptSales = amounts.Exempt, ZeroRatedSales = amounts.ZeroRated, NonVatSales = amounts.NonVat,
                     Vat = amounts.Vat, Total = amounts.InvoiceTotal, IncomeWithholding = amounts.IncomeWithholding, VatWithholding = amounts.VatWithholding,
                     Terms = Freeze(new { item = new { line.Item.Id, line.Item.Code, line.Item.Name, line.Item.Revision, values = SafeData(line.Item.Data) },
-                        unit = new { unit.Id, unit.Code, unit.Name, unit.Revision }, line.Tax.Rule, line.Tax.Classification, line.Tax.Inclusive, statutoryVatRelief,
+                        unit = new { unit.Id, unit.Code, unit.Name, unit.Revision }, line.Tax.Rule, line.Tax.Classification, line.Tax.Inclusive, statutoryVatRelief, excludeFromCwt = request.ExcludeFromCwt,
                         line.Price.PriceEntryId, line.Price.PriceListId, line.Price.PriceEntryRevision, line.Price.PriceListRevision,
                         discounts = line.Discounts.Select(x => new { x.Rule, amount = Money(x.Amount), eligible = Money(x.EligibleAmount), x.Scope }), extra })
                 });
@@ -177,7 +178,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
         if (input.Cwt is { } withholding)
         {
             Need(external?.Marketplace is null, "cwt", "Use buyer-confirmed CWT on an invoice outside the marketplace settlement workflow.");
-            cwt = await InvoiceFiscalDetails.ApplyCwt(db, document, withholding, input.Date, ct);
+            cwt = await InvoiceFiscalDetails.ApplyCwt(db, document, withholding, input.Lines!, input.Date, ct);
             Accumulate(document);
         }
         var identity = type == "SalesInvoice" ? InvoiceFiscalDetails.Statutory(document, input) : null;

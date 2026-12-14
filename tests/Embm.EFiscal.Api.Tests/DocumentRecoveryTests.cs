@@ -26,6 +26,12 @@ public sealed partial class IdentityTenantTests
         var inv = Input(f, "SalesInvoice", "2") with { Date = ManilaToday() };
         var issued = await CommitDocument(owner, f, "SalesInvoice", inv, await DocPreview(owner, f, "SalesInvoice", inv));
         var source = issued.GetProperty("id").GetGuid();
+        var choices = f.Path + $"/CreditMemo/customer-sources?customer={f.Customer}&branch={f.Branch}&on={inv.Date:yyyy-MM-dd}&q=SI-000001";
+        var posted = Assert.Single((await Json(owner, choices)).EnumerateArray());
+        Assert.Equal(source, posted.GetProperty("id").GetGuid());
+        Assert.Equal("224", posted.GetProperty("remainingAmount").GetString());
+        Assert.Equal("0", posted.GetProperty("usedAmount").GetString());
+        Assert.Equal(starting - 1, await Balance(owner, f.Subscriber));
         var invoiceStructuredPath = f.Path + "/SalesInvoice/" + source + "/structured";
         var structured = await Json(owner, invoiceStructuredPath);
         Assert.Equal("Valid", structured.GetProperty("validation").GetProperty("internalSchema").GetString());
@@ -57,6 +63,10 @@ public sealed partial class IdentityTenantTests
         Assert.Equal("Original buyer", preview.GetProperty("parties").GetProperty("customer").GetProperty("name").GetString());
         var memo = await CommitDocument(owner, f, "CreditMemo", credit, preview);
         Assert.Equal("CM-000001", memo.GetProperty("number").GetString());
+        var remaining = Assert.Single((await Json(owner, choices)).EnumerateArray());
+        Assert.Equal("112", remaining.GetProperty("remainingAmount").GetString());
+        Assert.Equal("112", remaining.GetProperty("usedAmount").GetString());
+        Assert.Equal("Partially credited", remaining.GetProperty("status").GetString());
         var memoPath = f.Path + "/CreditMemo/" + memo.GetProperty("id").GetGuid();
         var memoStructured = await Json(owner, memoPath + "/structured");
         Assert.Equal("Valid", memoStructured.GetProperty("validation").GetProperty("internalSchema").GetString());
