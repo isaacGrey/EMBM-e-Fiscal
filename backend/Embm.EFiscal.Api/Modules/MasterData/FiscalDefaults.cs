@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Security.Cryptography;
+using System.Text;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
 using Microsoft.EntityFrameworkCore;
@@ -86,6 +88,20 @@ internal static class FiscalDefaults
 
     internal static IEnumerable<FiscalChoice> PublishedChoices(FiscalDefaultsVersion row) =>
         Catalog(Edits(row)).Where(x => row.ChoiceIds.Contains(x.Id));
+
+    internal static Guid? LineDiscountId(FiscalChoice choice) =>
+        choice.Group == "Discount" && choice.Rate is > 0 and <= 100 &&
+        (choice.Id == "commercial-5" || choice is { Classification: "Commercial", Treatment: "Line" })
+            ? new Guid(SHA256.HashData(Encoding.UTF8.GetBytes("efiscal:published-line-discount:" + choice.Id)).AsSpan(0, 16))
+            : null;
+
+    internal static ResolvedRule LineDiscount(FiscalDefaultsVersion row, FiscalChoice choice, Guid id) =>
+        new(new MasterRecord { Id = id, Kind = "discount-groups", Code = choice.Id.ToUpperInvariant() },
+            new MasterRevision { Revision = row.Revision, Name = choice.Label, Data = JsonSerializer.SerializeToElement(new
+            {
+                category = "Commercial", scope = "Line", method = "Percentage",
+                amount = choice.Rate!.Value, priority = 10, combination = "Exclusive", taxTreatment = "ReduceBase"
+            }) });
 
     public static void MapFiscalDefaults(this WebApplication app)
     {

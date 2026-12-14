@@ -29,4 +29,5 @@
   overflow-wrap: anywhere;
 }
 .record-search-menu [aria-selected=true] { background: var(--desk-stone); color: var(--desk-accent); }
+.record-search-menu [aria-disabled=true] { cursor: not-allowed; }
 .record-search-menu p { font-size: .8rem; padding: .2rem; }

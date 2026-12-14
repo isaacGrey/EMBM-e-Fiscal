@@ -68,7 +68,8 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
                 var calculated = new CalculationLine(item, price, tax, quantity, FinancialMath.Round(raw, currency.Precision, tax.Rounding));
                 var inherited = item.Data.Ref("discountGroup") ?? group?.Data.Ref("discountGroup");
                 var discountIds = line.DiscountGroupIds ?? (inherited is Guid defaultId ? [defaultId] : []);
-                foreach (var discount in await rules.Discounts(discountIds, ct))
+                foreach (var discount in await rules.Discounts(discountIds, ct,
+                    allowPublished: line.DiscountGroupIds is not null && input.Purpose is ("SalesOrder" or "SalesInvoice")))
                     FinancialRules.ApplyLine(calculated, discount, line.Eligibility, customer, group, input.Date, currency.Precision);
                 resolved.Add(calculated);
             }

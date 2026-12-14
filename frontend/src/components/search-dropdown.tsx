@@ -4,7 +4,7 @@ import { Popover } from 'radix-ui'
 import { Button, Input } from './ui'
 import './search-dropdown.css'
 
-type Option = { value: string; label: string }
+type Option = { value: string; label: string; disabled?: boolean }
 
 export function SearchDropdown({ id, label, options, value, emptyLabel = "Select an option", disabled, required, loading, onSearch, choose }: {
   id: string; label: string; options: Option[]; value: string; emptyLabel?: string; disabled?: boolean; required?: boolean; loading?: boolean; onSearch: (search: string) => void; choose: (value: string) => void
@@ -38,7 +38,7 @@ export function SearchDropdown({ id, label, options, value, emptyLabel = "Select
     if (event.key === 'Escape') close()
     if (event.key === 'ArrowDown') setHighlight(index => Math.min(index + 1, Math.max(matches.length - 1, 0)))
     if (event.key === 'ArrowUp') setHighlight(index => Math.max(index - 1, 0))
-    if (event.key === 'Enter' && !loading && matches[highlight]) select(matches[highlight].value)
+    if (event.key === 'Enter' && !loading && matches[highlight] && !matches[highlight].disabled) select(matches[highlight].value)
   }
 
   return <Popover.Root open={open} onOpenChange={changeOpen}>
@@ -58,7 +58,8 @@ export function SearchDropdown({ id, label, options, value, emptyLabel = "Select
         }} />
       <ul id={list} role="listbox" aria-label={label + ' results'} aria-busy={loading}>
         {!loading && matches.map(({ value, label }, index) => <li key={value} id={list + '-' + index} role="option" data-option-value={value}
-          aria-selected={highlight === index} onPointerMove={() => setHighlight(index)} onClick={() => select(value)}>{label}</li>)}
+          aria-selected={highlight === index} aria-disabled={matches[index].disabled} onPointerMove={() => setHighlight(index)}
+          onClick={() => { if (!matches[index].disabled) select(value) }}>{label}</li>)}
       </ul>
       {(loading || matches.every(option => !option.value)) && <p role="status">{loading ? 'Searching…' : 'No matching records.'}</p>}
       </Popover.Content>

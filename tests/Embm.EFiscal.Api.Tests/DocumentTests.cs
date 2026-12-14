@@ -270,6 +270,18 @@ public sealed partial class IdentityTenantTests
             {
                 var choices = (await Json(client, MasterPath(company.Subscriber, company.Company))).GetProperty("fiscalChoices");
                 Assert.Equal(published, choices.EnumerateArray().Select(x => x.GetProperty("id").GetString()));
+                var presets = (await Json(client, MasterPath(company.Subscriber, company.Company))).GetProperty("lineDiscountPresets");
+                var promo = Assert.Single(presets.EnumerateArray(), x => x.GetProperty("id").GetString() == "custom-promo");
+                Assert.Equal(3.5m, promo.GetProperty("rate").GetDecimal());
+                Assert.Contains(presets.EnumerateArray(), x => x.GetProperty("transactionId").ValueKind == JsonValueKind.Null);
+                foreach (var type in new[] { "SalesOrder", "SalesInvoice" })
+                {
+                    var draft = Input(company, type);
+                    var discounted = draft with { Lines = [draft.Lines![0] with { DiscountGroupIds = [promo.GetProperty("transactionId").GetGuid()] }] };
+                    var quote = await DocPreview(client, company, type, discounted);
+                    Assert.Equal("3.5", quote.GetProperty("totals").GetProperty("commercialDiscount").GetString());
+                    Assert.Equal("108.08", quote.GetProperty("totals").GetProperty("total").GetString());
+                }
                 var options = await Json(client, company.Path + "/SalesInvoice/options");
                 Assert.Contains(options.GetProperty("cwtChoices").EnumerateArray(), x => x.GetProperty("id").GetString() == "custom-cwt");
                 Assert.Contains(options.GetProperty("cwtChoices").EnumerateArray(), x => x.GetProperty("id").GetString() == "wht-services" &&

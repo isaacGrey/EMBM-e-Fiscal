@@ -774,3 +774,5 @@ Production AccountingSuite access still requires the approved signed distributio
 Sales Order and Sales Invoice entry now open published discount presets beside the line grid. Authorized users can review and save a company discount group from the existing editor and select the saved active group in the transaction. The company permission, effective-date and statutory eligibility rules continue to govern use.
 
 The production frontend build passed. Edge verified that the Sales Order form loaded and saved a commercial preset through the company API, then confirmed that both transaction forms could select the new group.
+
+Published commercial line discounts can now be selected directly in either transaction's Discount dropdown. The calculator resolves the published rate on the server and carries its revision in the document snapshot. Statutory entries remain visible for reference and require a company-authorized rule. Edge verified both dropdowns with a Transaction Encoder, and the PostgreSQL fiscal defaults test verified both transaction previews using a published preset at its configured rate.

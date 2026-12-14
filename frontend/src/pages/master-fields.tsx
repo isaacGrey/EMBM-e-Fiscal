@@ -7,7 +7,7 @@ import { asList, asObject, asText, masterQueryKey, optionLabel, type LookupRow, 
 
 export function Reference({ base, kind, id, label, value, onChange, required = false, disabled = false, emptyLabel = 'Select a record', error, extraOptions = [], accountType, dimensionType }: {
   base: string; kind: string; id: string; label: string; value: string; onChange: (value: string) => void
-  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string; extraOptions?: { value: string; label: string }[]; accountType?: string; dimensionType?: string
+  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string; extraOptions?: { value: string; label: string; disabled?: boolean }[]; accountType?: string; dimensionType?: string
 }) {
   const [search, setSearch] = useState('')
   const params = new URLSearchParams()
