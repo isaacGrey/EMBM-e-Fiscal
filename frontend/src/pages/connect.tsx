@@ -12,6 +12,7 @@ import { coverageRoot } from '@/lib/reconciliation-api'
 const catalogPath = connectRoot + '/marketplace'
 const time = (value: string) => manilaTimestamp.format(new Date(value))
 const label = (value: string) => value.replace(/([a-z])([A-Z])/g, '$1 $2')
+const availability = (item: ConnectorCard) => item.accountingSuiteOffer?.developmentSetupAvailable ? 'Available for testing' : item.availability
 const money = (value: number) => new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(value)
 type Settings = { base: string; master: string; branches: Branch[]; branch?: string }
 type Rows<T> = { items: T[] }
@@ -65,7 +66,7 @@ function Marketplace({ base }: { base: string }) {
     </div></Card>
     {items.length === 0 ? <p>No connectors match these filters.</p> : <div className="connect-cards">{items.map(item => <Card className="workspace-card connect-card" key={item.code}>
       <div className="connect-title"><ConnectorMark connector={item} /><div><h3>{item.name}</h3><p>{item.category}</p></div></div>
-      <div className="connect-actions"><Badge tone={item.development ? 'warning' : 'neutral'}>{item.availability}</Badge>
+      <div className="connect-actions"><Badge tone={item.development ? 'warning' : 'neutral'}>{availability(item)}</Badge>
         {item.priority === 'Primary' && <Badge>Priority</Badge>}</div>
       <p>{item.description}</p>
       <div className="connect-actions"><Button asChild variant="light"><Link to={catalogPath + '/' + item.code}>View Details<span className="sr-only"> for {item.name}</span></Link></Button>
@@ -83,7 +84,7 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
   return <div className="connect-stack"><Link className="back-link" to={catalogPath}><ChevronLeft size={16} /> Back to marketplace</Link>
     <Card className="workspace-card"><div className="connect-title"><ConnectorMark connector={item} /><div>
       <h2>{item.name}</h2><p>{item.category} · Version {item.version}</p></div></div>
-      <Badge tone={item.development ? 'warning' : 'neutral'}>{item.availability}</Badge><p>{item.description}</p>
+      <Badge tone={item.development ? 'warning' : 'neutral'}>{availability(item)}</Badge><p>{item.description}</p>
       <dl className="workspace-definitions">
         <div><dt>Implementation</dt><dd>{item.deployment}</dd></div><div><dt>Editions</dt><dd>{item.editions.join(', ') || 'Pending verification'}</dd></div>
         <div><dt>Regions</dt><dd>{item.regions.join(', ') || 'Pending verification'}</dd></div><div><dt>Authorization</dt><dd>{item.authentication.join(', ') || 'Pending verification'}</dd></div>
@@ -92,12 +93,12 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
       <h3>Connection requirements</h3><ul>{item.requirements.map(value => <li key={value}>{value}</li>)}</ul>
       {!!item.documentation.length && <ul>{item.documentation.map((link, index) => <li key={link}><a className="text-link" href={link} target="_blank" rel="noreferrer">Provider documentation {index + 1}</a></li>)}</ul>}
       {item.canConnect && !settings.wizard && <Button asChild><Link to={catalogPath + '/' + item.code + '/connect'}>Connect</Link></Button>}
-      {!item.canConnect && <p>Connection setup is unavailable for the current company.</p>}
+      {!item.canConnect && !item.accountingSuiteOffer?.developmentSetupAvailable && <p>Connection setup is unavailable for the current company.</p>}
     </Card>
     {item.accountingSuiteOffer && <Card className="workspace-card connect-stack">
       <h3>AccountingSuite connection</h3>
       <dl className="workspace-definitions">
-        <div><dt>AccountingSuite access</dt><dd>{item.accountingSuiteOffer.includedInCurrentPlan ? 'Eligible when released' : 'Ask EMBM eFiscal about adding this connection'}</dd></div>
+        <div><dt>AccountingSuite access</dt><dd>{item.accountingSuiteOffer.developmentSetupAvailable ? 'Test setup available' : item.accountingSuiteOffer.includedInCurrentPlan ? 'Eligible when released' : 'Ask EMBM eFiscal about adding this connection'}</dd></div>
         <div><dt>Windows bridge registrations</dt><dd>{item.accountingSuiteOffer.maxRegistrationsPerSubscriber} per subscriber account</dd></div>
       </dl>
       <p>Use the Windows bridge for your company’s approved AccountingSuite database. Database credentials are entered on that computer.</p>
@@ -110,7 +111,7 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
           <li>Ask your AccountingSuite administrator to publish OData for a test copy of that company’s database on its Windows host.</li>
           <li>Use a dedicated test account with read access to the published data. Enter the credentials in the local Windows prompt.</li>
         </ol>
-        <h4>When live connection is available</h4>
+        <h4>Set up the Windows bridge</h4>
         <ol>
           <li>Have the eFiscal Account Owner register the approved Windows bridge.</li>
           <li>Bind the verified database to the matching Company File and confirm customer, item, unit and tax mappings.</li>

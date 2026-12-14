@@ -696,7 +696,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await owner.getByLabel('Search integrations').fill('AccountingSuite')
     await owner.getByRole('link', { name: 'View Details for AccountingSuite / 1C' }).click()
     await expect(owner.getByText('1 per subscriber account', { exact: true })).toBeVisible()
-    await expect(owner.getByText('Connection setup is unavailable for the current company.')).toBeVisible()
+    await expect(owner.getByText('Available for testing', { exact: true })).toBeVisible()
     await expect(owner.getByRole('link', { name: 'Review subscription' })).toHaveAttribute('href', '/portal/client/subscription')
     await owner.getByText('How to connect AccountingSuite', { exact: true }).click()
     await expect(owner.getByRole('heading', { name: 'Prepare your test database' })).toBeVisible()
