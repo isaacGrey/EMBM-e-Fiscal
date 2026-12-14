@@ -7,7 +7,7 @@ import { InvoicePermitFields, SerialInput, permitValues } from './invoice-permit
 
 const emptyCompany: CompanyInput = { code: '', registeredName: '', tradeName: '', businessClassification: '', address: '', email: '', phone: '' }
 const emptyTaxpayer: TaxpayerInput = { tin: '', vatStatus: '', rdoCode: '', effectiveFrom: '', registrationDetails: '', permitReference: '' }
-export const emptyBranch: BranchInput = { type: 'HeadOffice', code: '', name: '', address: '', taxRegistration: '', rdoCode: '', contact: '' }
+export const emptyBranch: BranchInput = { type: 'HeadOffice', code: '', name: '', address: '', taxRegistration: '', rdoCode: '', contact: '', requireClass: false }
 
 type Spec<T> = { name: keyof T & string; label: string; maxLength?: number; required?: boolean; type?: string; pattern?: string }
 const companyFields: Spec<CompanyInput>[] = [
@@ -19,7 +19,7 @@ const companyFields: Spec<CompanyInput>[] = [
   { name: 'email', label: 'Business Email', maxLength: 254, type: 'email', required: true },
   { name: 'phone', label: 'Contact Number', maxLength: 30, type: 'tel', required: true },
 ]
-const branchFields: Spec<BranchInput>[] = [
+const branchFields: Spec<Omit<BranchInput, 'requireClass'>>[] = [
   { name: 'code', label: 'Branch Code', maxLength: 20, required: true, pattern: '[A-Za-z0-9][A-Za-z0-9\\-]{1,19}' },
   { name: 'name', label: 'Registered Branch Name', maxLength: 150, required: true },
   { name: 'address', label: 'Branch Address', maxLength: 300, required: true },
@@ -70,12 +70,15 @@ export function TaxpayerFields({ value, change, rdos }: { value: TaxpayerInput; 
 }
 
 export function BranchFields({ value, change, rdos }: { value: BranchInput; change: (value: BranchInput) => void; rdos: RdoReference[] }) {
+  const { requireClass, ...details } = value
   return <div className="form-grid">
     <Field id="branch-type" label="Location Type"><Select id="branch-type" value={value.type} onChange={event => change({ ...value, type: event.target.value })}>
       <option value="HeadOffice">Head Office</option><option value="Branch">Branch</option>
     </Select></Field>
-    <Fields prefix="branch" specs={branchFields} value={value} change={change} />
+    <Fields prefix="branch" specs={branchFields} value={details} change={next => change({ ...next, requireClass })} />
     <RdoSelect id="branch-rdo" options={rdos} value={value.rdoCode} change={code => change({ ...value, rdoCode: code })} />
+    <label className="connect-check"><input type="checkbox" checked={value.requireClass}
+      onChange={event => change({ ...value, requireClass: event.target.checked })} /> Require Class on transactions</label>
   </div>
 }
 

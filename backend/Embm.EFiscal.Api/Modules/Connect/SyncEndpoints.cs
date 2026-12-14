@@ -29,7 +29,17 @@ internal static partial class ClientConnectEndpoints
         var routes = await db.SyncDestinations.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company)
             .OrderBy(x => x.DocumentType).ThenBy(x => x.BranchId).Take(100)
             .Select(x => new { x.Id, x.ProfileId, profile = x.Profile.Name, x.BranchId, x.DocumentType, x.Enabled, x.Automatic, x.Scenario,
-                connection = x.Profile.Connection.Name, x.Profile.Connection.ExternalResourceName, health = x.Profile.Connection.Status }).ToArrayAsync(ct);
+                connection = x.Profile.Connection.Name, x.Profile.Connection.ExternalResourceName, health = x.Profile.Connection.Status,
+                connectorCode = x.Profile.Connection.Version.Connector.Code }).ToArrayAsync(ct);
+        if (routes.Any(x => x.connectorCode == AccountingSuiteRegistration.Code))
+        {
+            var suite = await SuiteConnection(db, subscriber, company, ct);
+            routes = routes.Select(route => route.connectorCode == AccountingSuiteRegistration.Code ? route with
+            {
+                health = !route.Enabled ? "Disabled" : suite?.Documents.Any(x => x.DocumentType == route.DocumentType) == true
+                    ? "Connected" : suite is null ? "Setup required" : suite.Status == "Connected" ? "Mapping Review Required" : suite.Status
+            } : route).ToArray();
+        }
         var windows = await db.SyncDestinationWindows.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company)
             .OrderByDescending(x => x.Start).ThenBy(x => x.Id).Take(100)
             .Select(x => new { x.Id, x.ProfileId, profile = x.Profile.Name, x.BranchId, x.DocumentType, x.Start, x.End, x.Automatic,

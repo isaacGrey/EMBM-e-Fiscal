@@ -4,9 +4,10 @@ export type ConnectorConfiguration = {
   documentation: string[]; requirements: string[]; authentication: string[]; priority: string; logoLabel: string;
   capabilities: Capability[]; origins: string[]; manualOperations: { method: string; path: string }[];
 }
+export type SuiteConnectionStatus = { status: string; documents: { documentType: string; automatic: boolean }[] }
 export type ConnectorCard = ConnectorConfiguration & {
   versionId: string; connectorId: string; version: number; code: string; category: string; availability: string; development: boolean; canConnect: boolean;
-  accountingSuiteOffer?: { includedInCurrentPlan: boolean; maxRegistrationsPerSubscriber: number; canReviewSubscription: boolean; checkoutAvailable: boolean; developmentSetupAvailable?: boolean } | null;
+  accountingSuiteOffer?: { includedInCurrentPlan: boolean; maxRegistrationsPerSubscriber: number; canReviewSubscription: boolean; checkoutAvailable: boolean; developmentSetupAvailable?: boolean; connection?: SuiteConnectionStatus | null } | null;
 }
 export type Operation = { method: string; path: string; parameters: { name: string; location: string; required: boolean; schema: unknown }[];
   request?: unknown; response?: unknown }

@@ -106,13 +106,20 @@ internal static class MasterEndpoints
         return Results.Ok(new { items = rows.Select(x => ToRow(x, definition)), total, page = number, pageSize = 25 });
     }
 
-    private static async Task<IResult> Lookup(Guid subscriber, Guid company, string kind, string? q, Guid? include, string? accountType,
+    private static async Task<IResult> Lookup(Guid subscriber, Guid company, string kind, string? q, Guid? include, string? accountType, string? dimensionType,
         HttpContext http, EfiscalDbContext db, MasterRegistry registry, CancellationToken ct)
     {
         var definition = Definition(kind);
         if (definition is null || await Authorize(subscriber, company, definition.Read, http, db, ct) is null) return TenantAccess.Missing();
         if (!ApiSupport.Optional(q, 120)) return ApiSupport.Invalid("q", "Use a shorter search.");
         var query = registry.Scope(subscriber, company).AsNoTracking().Where(x => x.Kind == kind);
+        if (kind == "dimensions" && !string.IsNullOrEmpty(dimensionType))
+        {
+            if (!definition.Fields.Single(field => field.Key == "dimensionType").Choices!.Contains(dimensionType))
+                return ApiSupport.Invalid("dimensionType", "Choose an available dimension type.");
+            var dimension = JsonSerializer.Serialize(new { dimensionType });
+            query = query.Where(x => EF.Functions.JsonContains(x.Data, dimension));
+        }
         if (kind == "accounts" && !string.IsNullOrEmpty(accountType))
         {
             var types = accountType.Split(',');

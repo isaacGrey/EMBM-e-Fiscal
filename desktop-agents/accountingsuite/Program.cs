@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 try
 {
     if (args.Length < 2 || !OperatingSystem.IsWindows())
-        throw new BridgeError("Use the Windows bridge commands key, configure, enroll, once or run with an absolute local state directory.");
+        throw new BridgeError("Use key, configure, enroll, set-invoice-control, once or run with an absolute local state directory.");
     using var state = new BridgeState(args[1]);
     if (args is ["key", _])
     {
@@ -47,6 +47,14 @@ try
         state.Configure(new(api, registrationId, provider, Guid.NewGuid(), anchorId, username,
             new NetworkCredential("", password).Password, creditAnchor));
         Console.WriteLine("Protected local settings saved.");
+        return 0;
+    }
+    if (args is ["set-invoice-control", _, var anchorKey])
+    {
+        if (!Guid.TryParse(anchorKey, out var control) || control == Guid.Empty)
+            throw new BridgeError("Supply a valid posted synthetic Sales Invoice reference key.");
+        state.SetInvoiceControl(control);
+        Console.WriteLine("Protected control invoice updated.");
         return 0;
     }
     using var agent = new ReadOnlyBridge(state);

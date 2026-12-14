@@ -1,16 +1,22 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Embm.EFiscal.AccountingSuite;
 
 internal sealed record BridgeResource(Guid ResourceId, string Schema);
 internal sealed record SuiteInvoiceReferences(Guid Customer, Guid BillTo, Guid ShipTo, Guid Currency, Guid ArAccount,
-    Guid Terms, Guid Location, Guid Product, Guid UnitSet, Guid Unit, Guid Tax, Guid TaxRate)
+    Guid Terms, Guid Location, Guid Product, Guid UnitSet, Guid Unit, Guid Tax, Guid TaxRate,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? HeaderClass = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? LineClass = null)
 {
+    [JsonIgnore]
+    public bool HasClass => HeaderClass.HasValue || LineClass.HasValue;
+
     public bool Complete => new[] { Customer, BillTo, ShipTo, Currency, ArAccount, Terms, Location,
         Product, UnitSet, Unit, Tax, TaxRate }.All(x => x != Guid.Empty);
 }
-internal sealed record SuiteInvoiceMapping(Guid CustomerId, Guid ItemId, Guid UnitId, Guid BranchId, SuiteInvoiceReferences References);
+internal sealed record SuiteInvoiceMapping(Guid CustomerId, Guid ItemId, Guid UnitId, Guid BranchId, SuiteInvoiceReferences References, Guid? ClassId = null);
 internal sealed record SuiteReferenceObservation(SuiteInvoiceReferences Invoice, bool CreditMemo);
 internal sealed record SuiteTask(Guid Id, Guid Lease, string Stage, Guid? DraftKey, string Entity, JsonElement Payload);
 internal sealed record SuiteAction(Guid Id, Guid Lease, string Step, SuiteObservation? Observation = null);

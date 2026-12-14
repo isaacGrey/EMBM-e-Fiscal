@@ -100,9 +100,9 @@ export function BranchSettings(props: ConfigProps & { rdos: RdoReference[]; bran
   return <>
     <Card className="workspace-card"><h2>Branch Management</h2>
       <Table className="workspace-table" aria-label="Company branches">
-        <thead><tr><th scope="col">Code</th><th scope="col">Registered branch</th><th scope="col">Location type</th>{props.editable && <th scope="col">Action</th>}</tr></thead>
+        <thead><tr><th scope="col">Code</th><th scope="col">Registered branch</th><th scope="col">Location type</th><th scope="col">Transaction Class</th>{props.editable && <th scope="col">Action</th>}</tr></thead>
         <tbody>{props.branches.map(branch => <tr key={branch.id}><td>{branch.code}</td><td>{branch.name}</td>
-          <td>{branch.type === 'HeadOffice' ? 'Head Office' : 'Branch'}</td>
+          <td>{branch.type === 'HeadOffice' ? 'Head Office' : 'Branch'}</td><td>{branch.requireClass ? 'Required' : 'Optional'}</td>
           {props.editable && <td><button className="text-link" type="button" onClick={() => setPicked(branch.id)}>Edit {branch.code}</button></td>}
         </tr>)}</tbody>
       </Table>

@@ -8,7 +8,7 @@ export type TemplateChoice = { id: string | null; name: string; version: number 
 export type CwtChoice = { id: string; label: string; rate: number | null; company?: boolean; atc?: string; classification?: string }
 export type DocumentOptions = {
   canWrite: boolean; canCommit: boolean; canExport: boolean; canResend: boolean; canBuyCredits: boolean; development: boolean
-  availableCredits: number | null; billingChargePhp: number | null; branches: Choice[]; currencies: Choice[]
+  availableCredits: number | null; billingChargePhp: number | null; branches: (Choice & { requireClass: boolean })[]; currencies: Choice[]
   cwtChoices: CwtChoice[]
   templates: { id: string; name: string; kind: 'pdf' | 'email'; isDefault: boolean; currentVersion: number }[]
 }
@@ -45,7 +45,7 @@ export type DeliveryAttempt = {
 }
 export type DocumentDetail = {
   document: DocumentReceipt; totals: Record<string, string>; dueDate: string; precision: number; exchangeRate: string
-  parties: { seller: DocumentParty; customer: DocumentParty; branchCode: string; branchName: string }; header: Record<string, unknown>
+  parties: { seller: DocumentParty; customer: DocumentParty; branchCode: string; branchName: string }; header: Record<string, unknown> & { class?: Choice }
   numbering: Record<string, unknown>; templates: { pdf?: TemplateChoice; email?: TemplateChoice }; lines: DocumentLine[]
   rendering: string; electronicDelivery: string; accounting: string; accountingConfirmed: boolean; regulator: string; file?: { sha256: string; renderedAt: string }
   related: DocumentReceipt[]; delivery: DeliveryAttempt[]; audit: { actor: string; actorId?: string; action: string; at: string }[]
@@ -61,7 +61,7 @@ export type DocumentSourceChoice = {
   total?: string | null; usedAmount?: string | null; remainingAmount?: string | null; provider?: string | null
   kind: 'Native' | 'ExternalOrder' | 'ExternalInvoice'
 }
-export type SourceDocument = { document: DocumentReceipt; partialFulfillment: boolean; lines: SourceLine[]; reference?: string | null }
+export type SourceDocument = { document: DocumentReceipt; class?: Choice; partialFulfillment: boolean; lines: SourceLine[]; reference?: string | null }
 export type ExternalSource = {
   financialReview?: string | null;
   key: string; number: string; connector: string; account: string; customerId: string; currency?: string; branchId?: string

@@ -90,43 +90,47 @@ internal static partial class ClientConnectEndpoints
     private static bool MockAccess(HttpContext http) => Grant(http).Subscriber.DevelopmentFixture &&
         http.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment();
 
-    private static async Task<IResult> Catalog(Guid subscriber, HttpContext http, ConnectionRuntime runtime, CancellationToken ct)
+    private static async Task<IResult> Catalog(Guid subscriber, Guid company, HttpContext http, EfiscalDbContext db, ConnectionRuntime runtime, CancellationToken ct)
     {
         var plan = await runtime.Plan(subscriber, ct);
         var rows = await runtime.Catalog().AsNoTracking().Where(x => MockAccess(http) || !x.Adapter.StartsWith("mock-"))
             .OrderBy(x => x.Category).ThenBy(x => x.Connector.Code).Take(250).ToArrayAsync(ct);
         List<object> items = [];
-        foreach (var row in rows) items.Add(await CatalogCard(row, Grant(http), runtime, plan, LegacyBilling(http), MockAccess(http), ct));
+        foreach (var row in rows) items.Add(await CatalogCard(row, company, Grant(http), db, runtime, plan, LegacyBilling(http), MockAccess(http), ct));
         return Results.Ok(new { items, connectorLimit = plan?.ConnectorLimit ?? 0 });
     }
 
-    private static async Task<IResult> Detail(Guid subscriber, string code, HttpContext http, ConnectionRuntime runtime, CancellationToken ct)
+    private static async Task<IResult> Detail(Guid subscriber, Guid company, string code, HttpContext http, EfiscalDbContext db, ConnectionRuntime runtime, CancellationToken ct)
     {
         var version = await runtime.Catalog().AsNoTracking().SingleOrDefaultAsync(x => x.Connector.Code == code, ct);
         if (version is null || IsMock(version.Adapter) && !MockAccess(http)) return TenantAccess.Missing();
-        return Results.Ok(await CatalogCard(version, Grant(http), runtime, await runtime.Plan(subscriber, ct), LegacyBilling(http), MockAccess(http), ct));
+        return Results.Ok(await CatalogCard(version, company, Grant(http), db, runtime, await runtime.Plan(subscriber, ct), LegacyBilling(http), MockAccess(http), ct));
     }
 
     private static bool LegacyBilling(HttpContext http) => Modules.Billing.BillingCatalog.CheckoutEnabled(
         http.RequestServices.GetRequiredService<IWebHostEnvironment>(), http.RequestServices.GetRequiredService<IConfiguration>());
 
-    private static async Task<object> CatalogCard(ConnectorVersion v, TenantGrant grant, ConnectionRuntime runtime,
+    private static async Task<object> CatalogCard(ConnectorVersion v, Guid company, TenantGrant grant, EfiscalDbContext db, ConnectionRuntime runtime,
         Modules.Billing.PlanVersion? plan, bool checkout, bool developmentFixture, CancellationToken ct)
     {
         var cfg = Read(v);
+        var accountingSuite = v.Connector.Code == AccountingSuiteRegistration.Code;
+        var entitled = accountingSuite && await runtime.AccountingSuiteAllowed(grant.Subscriber, plan, ct);
+        var configured = developmentFixture && entitled && !v.Connector.Disabled && v.Connector.Lifecycle is not "Retired";
+        var connection = configured ? await SuiteConnection(db, grant.Subscriber.Id, company, ct) : null;
         return new { versionId = v.Id, connectorId = v.ConnectorId, v.Connector.Code, version = v.Number, v.Category,
             availability = v.Connector.Lifecycle == "Retired" ? "Retired" : v.Connector.Disabled ? "Temporarily Unavailable" : v.Connector.Lifecycle ?? v.Availability,
             cfg.Name, cfg.Description, cfg.LogoLabel, cfg.Deployment, cfg.Editions, cfg.Regions, cfg.ApiVersion, cfg.Documentation,
             cfg.Authentication, cfg.Requirements, cfg.Capabilities, cfg.Priority, development = IsMock(v.Adapter),
-            accountingSuiteOffer = v.Connector.Code == AccountingSuiteRegistration.Code ? new
+            accountingSuiteOffer = accountingSuite ? new
             {
-                includedInCurrentPlan = await runtime.AccountingSuiteAllowed(grant.Subscriber, plan, ct),
+                includedInCurrentPlan = entitled,
+                connection,
                 maxRegistrationsPerSubscriber = 1,
                 canReviewSubscription = checkout && grant.Subscriber.Billing != ConnectionRequests.Manual && grant.Grants.Contains("Billing.View"),
                 checkoutAvailable = false,
-                developmentSetupAvailable = developmentFixture && grant.IsOwner && !v.Connector.Disabled &&
-                    grant.Grants.Contains(Manage) && grant.Grants.Contains(Mapping) &&
-                    await runtime.AccountingSuiteAllowed(grant.Subscriber, plan, ct)
+                developmentSetupAvailable = configured && grant.IsOwner &&
+                    grant.Grants.Contains(Manage) && grant.Grants.Contains(Mapping)
             } : null,
             canConnect = v.Connector.Lifecycle is null && grant.Grants.Contains(Manage) && await runtime.Allows(grant, v, plan, ct) };
     }
@@ -424,7 +428,9 @@ internal static partial class ClientConnectEndpoints
 
     private static object Present(ExternalConnection link, ConnectorVersion version) => new
     {
-        link.Id, link.BranchId, link.Name, link.ExternalAccountId, link.ExternalResourceId, link.ExternalResourceName, link.ResourceType,
+        link.Id, link.BranchId, name = version.Connector?.Code == AccountingSuiteRegistration.Code &&
+            link.Name == "AccountingSuite Development" ? "AccountingSuite" : link.Name,
+        link.ExternalAccountId, link.ExternalResourceId, link.ExternalResourceName, link.ResourceType,
         link.ConnectorId, link.ConnectorVersionId, connector = Read(version).Name, connectorCode = version.Connector?.Code, version = version.Number,
         capabilities = Read(version).Capabilities.Where(x => x.Verification == "Development Verified").Select(x => x.Code),
         development = IsMock(version.Adapter), status = version.Connector?.Disabled == true && link.Status != "Disconnected" ? "Suspended" : link.Status,

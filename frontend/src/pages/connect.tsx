@@ -12,7 +12,9 @@ import { coverageRoot } from '@/lib/reconciliation-api'
 const catalogPath = connectRoot + '/marketplace'
 const time = (value: string) => manilaTimestamp.format(new Date(value))
 const label = (value: string) => value.replace(/([a-z])([A-Z])/g, '$1 $2')
-const availability = (item: ConnectorCard) => item.accountingSuiteOffer?.developmentSetupAvailable ? 'Available for testing' : item.availability
+const availability = (item: ConnectorCard) => item.accountingSuiteOffer?.connection?.status ??
+  (item.accountingSuiteOffer?.developmentSetupAvailable ? 'Setup required' : item.availability)
+const suiteLabel = (status: string) => status === 'Connected' ? 'Manage connection' : 'Set up AccountingSuite'
 const money = (value: number) => new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(value)
 type Settings = { base: string; master: string; branches: Branch[]; branch?: string }
 type Rows<T> = { items: T[] }
@@ -48,7 +50,7 @@ function ConnectorMark({ connector }: { connector: ConnectorCard }) {
 function Marketplace({ base }: { base: string }) {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('')
-  const query = useQuery({ queryKey: ['connect', base, 'catalog'], queryFn: () => api<Rows<ConnectorCard>>(base + '/catalog'), retry: false })
+  const query = useQuery({ queryKey: ['connect', base, 'catalog'], queryFn: () => api<Rows<ConnectorCard>>(base + '/catalog'), refetchInterval: 10_000, retry: false })
   if (query.isPending) return <LoadingState label="Loading connector catalog…" />
   if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
   const categories = [...new Set(query.data.items.map(x => x.category))]
@@ -57,7 +59,7 @@ function Marketplace({ base }: { base: string }) {
     [x.name, x.description, x.code, ...x.editions].join(' ').toLowerCase().includes(term))
   return <div className="connect-stack">
     <Card className="workspace-card connect-intro"><span className="connect-mark"><Plug size={22} /></span><div>
-      <h2>EMBM EFiscal Connect</h2><p>Find accounting systems and stores that can supply data for your company’s invoicing workflows.</p>
+      <h2>EMBM EFiscal Connect</h2><p>Connect accounting systems and sales channels to your company’s invoicing workflows.</p>
     </div></Card>
     <Card className="workspace-card"><div className="connect-grid">
       <Field id="connect-search" label="Search integrations"><Input id="connect-search" type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Platform or edition" /></Field>
@@ -66,10 +68,13 @@ function Marketplace({ base }: { base: string }) {
     </div></Card>
     {items.length === 0 ? <p>No connectors match these filters.</p> : <div className="connect-cards">{items.map(item => <Card className="workspace-card connect-card" key={item.code}>
       <div className="connect-title"><ConnectorMark connector={item} /><div><h3>{item.name}</h3><p>{item.category}</p></div></div>
-      <div className="connect-actions"><Badge tone={item.development ? 'warning' : 'neutral'}>{availability(item)}</Badge>
+      <div className="connect-actions"><Badge tone={availability(item) === 'Connected' ? 'success' : item.development ? 'warning' : 'neutral'}>{availability(item)}</Badge>
         {item.priority === 'Primary' && <Badge>Priority</Badge>}</div>
       <p>{item.description}</p>
       <div className="connect-actions"><Button asChild variant="light"><Link to={catalogPath + '/' + item.code}>View Details<span className="sr-only"> for {item.name}</span></Link></Button>
+      {item.accountingSuiteOffer?.developmentSetupAvailable && <Button asChild>
+        <Link to={catalogPath + '/accountingsuite#accountingsuite-setup'}>{suiteLabel(availability(item))}</Link>
+      </Button>}
       {item.canConnect && <Button asChild><Link to={catalogPath + '/' + item.code + '/connect'}>Connect<span className="sr-only"> {item.name}</span></Link></Button>}</div>
     </Card>)}</div>}
   </div>
@@ -77,7 +82,7 @@ function Marketplace({ base }: { base: string }) {
 
 function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean }) {
   const query = useQuery({ queryKey: ['connect', settings.base, 'catalog', settings.code],
-    queryFn: () => api<ConnectorCard>(settings.base + '/catalog/' + settings.code), retry: false })
+    queryFn: () => api<ConnectorCard>(settings.base + '/catalog/' + settings.code), refetchInterval: settings.code === 'accountingsuite' ? 10_000 : false, retry: false })
   const connections = useQuery({ queryKey: ['connect', settings.base, 'connections'],
     queryFn: () => api<Rows<Connection> & { canManage: boolean }>(settings.base + '/connections'), retry: false })
   const configured = connections.data?.canManage ? connections.data.items.filter(row =>
@@ -88,7 +93,7 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
   return <div className="connect-stack"><Link className="back-link" to={catalogPath}><ChevronLeft size={16} /> Back to marketplace</Link>
     <Card className="workspace-card"><div className="connect-title"><ConnectorMark connector={item} /><div>
       <h2>{item.name}</h2><p>{item.category} · Version {item.version}</p></div></div>
-      <Badge tone={item.development ? 'warning' : 'neutral'}>{availability(item)}</Badge><p>{item.description}</p>
+      <Badge tone={availability(item) === 'Connected' ? 'success' : item.development ? 'warning' : 'neutral'}>{availability(item)}</Badge><p>{item.description}</p>
       <dl className="workspace-definitions">
         <div><dt>Implementation</dt><dd>{item.deployment}</dd></div><div><dt>Editions</dt><dd>{item.editions.join(', ') || 'Pending verification'}</dd></div>
         <div><dt>Regions</dt><dd>{item.regions.join(', ') || 'Pending verification'}</dd></div><div><dt>Authorization</dt><dd>{item.authentication.join(', ') || 'Pending verification'}</dd></div>
@@ -104,10 +109,18 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
     {item.accountingSuiteOffer && <Card className="workspace-card connect-stack">
       <h3>AccountingSuite connection</h3>
       <dl className="workspace-definitions">
-        <div><dt>AccountingSuite access</dt><dd>{item.accountingSuiteOffer.developmentSetupAvailable ? 'Test setup available' : item.accountingSuiteOffer.includedInCurrentPlan ? 'Eligible when released' : 'Ask EMBM eFiscal about adding this connection'}</dd></div>
+        <div><dt>Connection status</dt><dd>{item.accountingSuiteOffer.connection?.status ?? (item.accountingSuiteOffer.developmentSetupAvailable ? 'Setup required' : item.accountingSuiteOffer.includedInCurrentPlan ? 'Production approval required' : 'Ask EMBM eFiscal about adding this connection')}</dd></div>
         <div><dt>Windows bridge registrations</dt><dd>{item.accountingSuiteOffer.maxRegistrationsPerSubscriber} per subscriber account</dd></div>
       </dl>
-      <p>Use the Windows bridge for your company’s approved AccountingSuite database. Database credentials are entered on that computer.</p>
+      <p>Send documents from eFiscal to your approved AccountingSuite database through the Windows bridge. Enter database credentials on the Windows host.</p>
+      {!!item.accountingSuiteOffer.connection?.documents.length && <>
+        <dl className="workspace-definitions">
+          {item.accountingSuiteOffer.connection.documents.map(route => <div key={route.documentType}>
+            <dt>{label(route.documentType)}</dt><dd>{route.automatic ? 'Automatic sync' : 'Manual sync'}</dd>
+          </div>)}
+        </dl>
+        <Link className="text-link" to={connectRoot + '/synchronization'}>View synchronization results</Link>
+      </>}
       {item.accountingSuiteOffer.canReviewSubscription && <div><Button variant="light" asChild><Link to="/portal/client/subscription">Review subscription</Link></Button></div>}
       <details>
         <summary>How to connect AccountingSuite</summary>
@@ -135,9 +148,9 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
 
 type SuiteBridge = {
   id: string; installedAdapters: { code: string }[]; status: string; observedResourceId?: string
-  observedSchema?: string; boundResourceId?: string; invoiceReferencesAvailable: boolean; creditMemoAvailable?: boolean
+  observedSchema?: string; boundResourceId?: string; invoiceReferencesAvailable: boolean; creditMemoAvailable?: boolean; classMappingRequired?: boolean
 }
-type SuiteMapping = { version: number; branchId: string; customerId: string; itemId: string; unitId: string; automatic: boolean }
+type SuiteMapping = { version: number; branchId: string; customerId: string; itemId: string; unitId: string; classId?: string | null; automatic: boolean }
 
 function AccountingSuiteSetup(settings: Settings) {
   const { base } = settings
@@ -148,7 +161,7 @@ function AccountingSuiteSetup(settings: Settings) {
   const query = useQuery({ queryKey: [path], queryFn: () => api<Rows<SuiteBridge>>(path), refetchInterval: 10_000, retry: false })
   const bridge = query.data?.items.find(row => row.status !== 'Revoked' && row.installedAdapters.some(adapter => adapter.code === 'accountingsuite'))
   return <Card className="workspace-card connect-stack">
-    <h3>AccountingSuite test connection</h3>
+    <h3 id="accountingsuite-setup">AccountingSuite Windows bridge</h3>
     {query.isPending && <LoadingState label="Loading Windows bridge…" />}
     {query.isError && <ErrorState>{errorMessage(query.error)}</ErrorState>}
     {!bridge && query.isSuccess && <form className="connect-stack" onSubmit={event => {
@@ -156,6 +169,7 @@ function AccountingSuiteSetup(settings: Settings) {
       void action.run(async () => {
         await api(path, 'POST', { publicKeyFingerprint: fingerprint, agentVersion: '1.0', installedAdapters: [{ code: 'accountingsuite', version: '1' }] })
         await client.invalidateQueries({ queryKey: [path] })
+        await client.invalidateQueries({ queryKey: ['connect', base, 'catalog'] })
       })
     }}>
       <Field id="acs-key" label="Windows bridge public key fingerprint"><Input id="acs-key" value={fingerprint}
@@ -163,12 +177,13 @@ function AccountingSuiteSetup(settings: Settings) {
       <div><Button type="submit" disabled={action.busy}>Register Windows bridge</Button></div>
     </form>}
     {bridge && <>
-      <p role="status">{bridge.status}</p>
+      <p role="status">{bridge.status === 'Bound Read Only' ? 'Infobase verified' : bridge.status}</p>
       <Field id="acs-registration" label="Registration ID"><Input id="acs-registration" value={bridge.id} readOnly /></Field>
       {bridge.status === 'Awaiting Binding' && <div><Button type="button" disabled={action.busy} onClick={() => void action.run(async () => {
         await api(path + '/' + bridge.id + '/bind-resource', 'POST', { resourceId: bridge.observedResourceId, schema: bridge.observedSchema })
         await client.invalidateQueries({ queryKey: [path] })
-      })}>Bind the approved test infobase</Button></div>}
+        await client.invalidateQueries({ queryKey: ['connect', base, 'catalog'] })
+      })}>Bind the approved infobase</Button></div>}
       {bridge.status === 'Bound Read Only' && bridge.invoiceReferencesAvailable &&
         <AccountingSuiteMapping {...settings} bridge={bridge} />}
       <details><summary>Revoke Windows bridge</summary>
@@ -176,6 +191,7 @@ function AccountingSuiteSetup(settings: Settings) {
         <Button type="button" variant="light" disabled={action.busy} onClick={() => void action.run(async () => {
           await api(path + '/' + bridge.id + '/revoke', 'POST')
           await client.invalidateQueries({ queryKey: [path] })
+        await client.invalidateQueries({ queryKey: ['connect', base, 'catalog'] })
         })}>Revoke registration</Button>
       </details>
     </>}
@@ -204,7 +220,7 @@ function SuiteMappingContent(settings: Settings & {
   query: { isPending: boolean; isError: boolean; error: unknown; data?: { mapping: SuiteMapping | null } }
 }) {
   const { query } = settings
-  if (query.isPending) return <LoadingState label="Loading Sales Invoice mapping…" />
+  if (query.isPending) return <LoadingState label="Loading AccountingSuite mapping…" />
   if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
   const initial = query.data?.mapping ?? null
   return <SuiteMappingForm key={settings.documentType + (initial?.version ?? 0)} {...settings} initial={initial} />
@@ -217,6 +233,8 @@ function SuiteMappingForm({ base, master, branches, branch, bridge, path, docume
   const [customerId, setCustomer] = useState(initial?.customerId ?? '')
   const [itemId, setItem] = useState(initial?.itemId ?? '')
   const [unitId, setUnit] = useState(initial?.unitId ?? '')
+  const [classId, setClass] = useState(initial?.classId ?? '')
+  const requiresClass = bridge.classMappingRequired || branches.some(option => option.id === branchId && option.requireClass)
   const [automatic, setAutomatic] = useState(initial?.automatic ?? false)
   const action = useAction()
   const client = useQueryClient()
@@ -225,7 +243,7 @@ function SuiteMappingForm({ base, master, branches, branch, bridge, path, docume
     event.preventDefault()
     void action.run(async () => {
       await api(path, 'PUT', { registrationId: bridge.id, branchId, customerId, itemId, unitId,
-        expectedVersion: initial?.version ?? 0, enableAutomatic: automatic, documentType })
+        expectedVersion: initial?.version ?? 0, enableAutomatic: automatic, documentType, classId: classId || null })
       await client.invalidateQueries({ queryKey: [path, bridge.id, documentType] })
       await client.invalidateQueries({ queryKey: ['connect', base] })
     })
@@ -239,9 +257,11 @@ function SuiteMappingForm({ base, master, branches, branch, bridge, path, docume
       <Reference base={master} id="acs-customer" kind="customers" label="Company customer" required value={customerId} onChange={setCustomer} />
       <Reference base={master} id="acs-item" kind="items" label="Company item" required value={itemId} onChange={setItem} />
       <Reference base={master} id="acs-unit" kind="units" label="Company unit" required value={unitId} onChange={setUnit} />
+      <Reference base={master} id="acs-class" kind="dimensions" dimensionType="Class" label="Company Class"
+        required={requiresClass} value={classId} onChange={setClass} emptyLabel={requiresClass ? 'Select a Class' : 'Optional'} />
     </div>
     <label><input type="checkbox" checked={automatic} onChange={event => setAutomatic(event.target.checked)} /> Queue new {documentLabel}s automatically</label>
-    <div><Button type="submit" disabled={action.busy || !branchId}>Approve {documentLabel} mapping</Button></div>
+    <div><Button type="submit" disabled={action.busy || !branchId || requiresClass && !classId}>Approve {documentLabel} mapping</Button></div>
     {action.error && <ErrorState>{action.error}</ErrorState>}
   </form>
 }

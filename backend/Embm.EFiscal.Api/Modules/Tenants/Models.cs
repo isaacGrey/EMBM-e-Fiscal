@@ -84,6 +84,7 @@ public sealed class Branch
     public string Address { get; set; } = "";
     public string? TaxRegistration { get; set; }
     public string? Contact { get; set; }
+    public bool RequireClass { get; set; }
 }
 public sealed class RdoReference
 {

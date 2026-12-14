@@ -91,14 +91,18 @@ function DestinationSettings({ base, branches }: { base: string; branches: Branc
       await cache.invalidateQueries({ queryKey: ['accounting-sync', base] })
     }, window.start ? 'Destination window approved' : 'Accounting destination saved')
   }
+  const genericSettings = routes.data.routes.some(route => route.connectorCode !== 'accountingsuite') ||
+    !routes.data.routes.some(route => route.connectorCode === 'accountingsuite') || options.data.items.some(x => x.direction === 'Outbound')
   return <Card className="workspace-card connect-stack"><h2>Accounting destinations</h2>
     <p>Choose one destination for each document type and branch scope. A branch rule takes precedence over the company default.</p>
     {routes.data.routes.length > 0 && <ScrollTable name="Accounting destinations"><thead><tr><th>Document type</th><th>Branch</th><th>External company</th><th>Health</th><th>Policy</th></tr></thead>
       <tbody>{routes.data.routes.map(route => <tr key={route.id}><td>{documentKindLabels[route.documentType]}</td>
         <td>{branches.find(x => x.id === route.branchId)?.name ?? 'Company-wide'}</td><td>{route.externalResourceName}</td><td>{route.health}</td>
-        <td>{route.enabled ? route.automatic ? 'Automatic' : 'Manual' : 'Disabled'} <Button type="button" variant="light" onClick={() => {
-          setType(route.documentType); setBranch(route.branchId ?? ''); setProfile(route.profileId); setEnabled(route.enabled); setAutomatic(route.automatic); setScenario(route.scenario)
-        }}>Edit</Button></td></tr>)}</tbody></ScrollTable>}
+        <td>{route.enabled ? route.automatic ? 'Automatic' : 'Manual' : 'Disabled'} {route.connectorCode === 'accountingsuite'
+          ? <Link className="text-link" to={connectRoot + '/marketplace/accountingsuite#accountingsuite-setup'}>Manage</Link>
+          : <Button type="button" variant="light" onClick={() => {
+            setType(route.documentType); setBranch(route.branchId ?? ''); setProfile(route.profileId); setEnabled(route.enabled); setAutomatic(route.automatic); setScenario(route.scenario)
+          }}>Edit</Button>}</td></tr>)}</tbody></ScrollTable>}
     {routes.data.windows.length > 0 && <ScrollTable name="Accounting destination history"><thead><tr>
       <th>Document type</th><th>Branch</th><th>Destination</th><th>From</th><th>Through</th><th>State</th><th>Approval reason</th>
     </tr></thead><tbody>{routes.data.windows.map(row => <tr key={row.id}>
@@ -106,7 +110,7 @@ function DestinationSettings({ base, branches }: { base: string; branches: Branc
       <td>{row.connection}</td><td>{row.start}</td><td>{row.end ?? 'Open-ended'}</td>
       <td>{row.start > manilaDate() ? 'Future' : row.end && row.end < manilaDate() ? 'Previous' : 'Active'}</td><td>{row.reason}</td>
     </tr>)}</tbody></ScrollTable>}
-    <form className="connect-stack" onSubmit={save}><div className="connect-grid">
+    {genericSettings && <form className="connect-stack" onSubmit={save}><div className="connect-grid">
       <Field id="destination-type" label="Destination document type"><Select id="destination-type" value={type} onChange={e => { setType(e.target.value as DocumentKind); setProfile('') }}>
         {documentKinds.map(x => <option key={x} value={x}>{documentKindLabels[x]}</option>)}</Select></Field>
       <Field id="destination-branch" label="Destination branch"><Select id="destination-branch" value={branch} onChange={e => setBranch(e.target.value)}>
@@ -137,7 +141,7 @@ function DestinationSettings({ base, branches }: { base: string; branches: Branc
     </div>{actions.error && <ErrorState>{actions.error}</ErrorState>}{actions.notice && <p role="status">{actions.notice}</p>}
       <div className="connect-actions"><Button type="submit" disabled={!profile || actions.busy}>{window.start ? 'Approve destination window' : 'Save accounting destination'}</Button>
         <Link className="text-link" to={connectRoot + '/field-mapping'}>Open Field Mapping</Link></div>
-    </form>
+    </form>}
   </Card>
 }
 

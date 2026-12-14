@@ -56,10 +56,17 @@ internal sealed class BridgeState : IDisposable
 
     public void Configure(BridgeConfiguration settings)
     {
+        Save(sequencePath, "0"u8);
+        SaveConfiguration(settings);
+    }
+
+    public void SetInvoiceControl(Guid anchor) => SaveConfiguration(Read() with { Anchor = anchor });
+
+    private void SaveConfiguration(BridgeConfiguration settings)
+    {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(settings, BridgeProtocol.Json);
         try
         {
-            Save(sequencePath, "0"u8);
             Save(configurationPath, ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser));
         }
         finally { CryptographicOperations.ZeroMemory(bytes); }

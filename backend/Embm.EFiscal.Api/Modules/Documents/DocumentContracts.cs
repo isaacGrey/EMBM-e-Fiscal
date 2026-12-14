@@ -25,7 +25,8 @@ internal record DocumentInput(string? Action, DateOnly Date, Guid BranchId, Guid
     string? EmailBody = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CwtInput? Cwt = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StatutoryIdentity? StatutoryIdentity = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SalePayment = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SalePayment = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ClassId = null);
 internal record CommitInput(string? Key, string? Confirmation, DocumentInput? Document);
 internal record SeriesInput(Guid? BranchId, DateOnly EffectiveFrom, string? Prefix, int Digits, long InitialNumber, int ExpectedRevision);
 internal record ResendInput(string? Key, string? Recipient);
@@ -45,7 +46,9 @@ internal record DocumentHeader(string? Remarks, string? AdjustmentReason, string
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CwtSnapshot? Cwt = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StatutoryIdentity? StatutoryIdentity = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InvoicePermitStamp? InvoicePermit = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SalePayment = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SalePayment = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentClass? Class = null);
+internal sealed record DocumentClass(Guid Id, string Code, string Name, int Revision);
 
 internal static class DocumentRules
 {

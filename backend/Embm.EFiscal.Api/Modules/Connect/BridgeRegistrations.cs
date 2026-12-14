@@ -138,6 +138,7 @@ internal static partial class ClientConnectEndpoints
         row.RevokedAt, row.ObservedResourceId, row.ObservedSchema, row.BoundResourceId, row.BoundSchema, row.BoundAt,
         invoiceReferencesAvailable = AccountingSuiteBridge.References(row)?.Invoice is not null && AccountingSuiteBridge.Fresh(row),
         creditMemoAvailable = AccountingSuiteBridge.References(row)?.CreditMemo == true && AccountingSuiteBridge.Fresh(row),
+        classMappingRequired = AccountingSuiteBridge.References(row)?.Invoice.HasClass == true && AccountingSuiteBridge.Fresh(row),
         status = AccountingSuiteBridge.Status(row)
     };
 }

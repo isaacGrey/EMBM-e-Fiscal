@@ -72,7 +72,13 @@ internal sealed class ReadOnlyBridge(BridgeState state) : IDisposable
         var references = new SuiteInvoiceReferences(Key(value, "Company_Key"), Key(value, "BillTo_Key"), Key(value, "ShipTo_Key"),
             Key(value, "Currency_Key"), Key(value, "ARAccount_Key"), Key(value, "Terms_Key"), Key(value, "Location_Key"),
             Key(line, "Product_Key"), Key(line, "UnitSet_Key"), Key(line, "Unit_Key"), Key(vat[0], "Tax_Key"), Key(vat[0], "Rate_Key"));
-        return references.Complete ? references : null;
+        var headerClass = Key(value, "Class_Key");
+        var lineClass = Key(line, "Class_Key");
+        return references.Complete ? references with
+        {
+            HeaderClass = headerClass == Guid.Empty ? null : headerClass,
+            LineClass = lineClass == Guid.Empty ? null : lineClass
+        } : null;
     }
 
     private async Task<bool> VerifyCreditControl(SuiteInvoiceReferences references, CancellationToken ct)

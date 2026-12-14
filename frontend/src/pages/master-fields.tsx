@@ -5,14 +5,15 @@ import { SearchDropdown } from '@/components/search-dropdown'
 import { api, errorMessage } from '@/lib/account-api'
 import { asList, asObject, asText, masterQueryKey, optionLabel, type LookupRow, type MasterField, type MasterMenu, type MasterValue } from '@/lib/master-data'
 
-export function Reference({ base, kind, id, label, value, onChange, required = false, disabled = false, emptyLabel = 'Select a record', error, extraOptions = [], accountType }: {
+export function Reference({ base, kind, id, label, value, onChange, required = false, disabled = false, emptyLabel = 'Select a record', error, extraOptions = [], accountType, dimensionType }: {
   base: string; kind: string; id: string; label: string; value: string; onChange: (value: string) => void
-  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string; extraOptions?: { value: string; label: string }[]; accountType?: string
+  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string; extraOptions?: { value: string; label: string }[]; accountType?: string; dimensionType?: string
 }) {
   const [search, setSearch] = useState('')
   const params = new URLSearchParams()
   if (search) params.set('q', search)
   if (accountType) params.set('accountType', accountType)
+  if (dimensionType) params.set('dimensionType', dimensionType)
   if (value && !extraOptions.some(option => option.value === value)) params.set('include', value)
   const suffix = params.toString()
   const query = useQuery({ queryKey: [...masterQueryKey(base), 'lookup', kind, suffix],

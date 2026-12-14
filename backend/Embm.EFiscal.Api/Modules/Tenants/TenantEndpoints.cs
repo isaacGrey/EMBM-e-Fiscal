@@ -13,7 +13,7 @@ public sealed record CompanyInput(string Code, string RegisteredName, string? Tr
     string Address, string Email, string Phone);
 public sealed record TaxpayerInput(string Tin, string VatStatus, string RdoCode, DateOnly EffectiveFrom,
     string? RegistrationDetails, string? PermitReference);
-public sealed record BranchInput(string Type, string Code, string Name, string Address, string? TaxRegistration, string? RdoCode, string? Contact);
+public sealed record BranchInput(string Type, string Code, string Name, string Address, string? TaxRegistration, string? RdoCode, string? Contact, bool? RequireClass = null);
 public sealed record FirstDocumentSeries(string Type, string Prefix, int Digits, long InitialNumber, DateOnly EffectiveFrom);
 public sealed record CreateCompanyRequest(CompanyInput Company, TaxpayerInput Taxpayer, BranchInput Branch,
     string? Logo = null, FirstDocumentSeries[]? Numbering = null, Guid? OperationId = null,
@@ -533,9 +533,12 @@ public static partial class TenantEndpoints
     private static void ApplyTax(TaxpayerProfile t, TaxpayerInput i) =>
         (t.Tin, t.VatStatus, t.RegistrationDetails, t.PermitReference, t.VerificationStatus, t.IssuanceStatus) =
         (i.Tin.Trim(), i.VatStatus, i.RegistrationDetails?.Trim(), i.PermitReference?.Trim(), VerificationStatus.NotVerified, IssuanceStatus.Disabled);
-    private static void ApplyBranch(Branch b, BranchInput i) =>
+    private static void ApplyBranch(Branch b, BranchInput i)
+    {
         (b.Type, b.Code, b.Name, b.Address, b.TaxRegistration, b.Contact) =
-        (i.Type, i.Code.Trim().ToUpperInvariant(), i.Name.Trim(), i.Address.Trim(), i.TaxRegistration?.Trim(), i.Contact?.Trim());
+            (i.Type, i.Code.Trim().ToUpperInvariant(), i.Name.Trim(), i.Address.Trim(), i.TaxRegistration?.Trim(), i.Contact?.Trim());
+        if (i.RequireClass is bool requireClass) b.RequireClass = requireClass;
+    }
 
     private static bool ValidCode(string? code) => ApiSupport.Text(code, 20) && CodePattern().IsMatch(code!.Trim());
     internal static DateOnly ManilaDate() => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Manila").DateTime);

@@ -63,7 +63,7 @@ export type SubmittedCompanyProfile = {
   logo?: string | null
 }
 export type TaxpayerInput = { tin: string; vatStatus: string; rdoCode: string; effectiveFrom: string; registrationDetails: string; permitReference: string }
-export type BranchInput = { type: string; code: string; name: string; address: string; taxRegistration: string; rdoCode: string; contact: string }
+export type BranchInput = { type: string; code: string; name: string; address: string; taxRegistration: string; rdoCode: string; contact: string; requireClass: boolean }
 export type Branch = Omit<BranchInput, 'rdoCode'> & { id: string }
 export type CompanyList = { companies: { id: string; code: string; registeredName: string }[]; permissions: string[]; canAddCompany: boolean }
 export type RdoReference = { code: string; name: string; developmentFixture: boolean }

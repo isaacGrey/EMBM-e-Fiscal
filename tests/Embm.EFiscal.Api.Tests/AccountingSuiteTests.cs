@@ -205,21 +205,33 @@ public sealed partial class IdentityTenantTests
         challenge.EnsureSuccessStatusCode();
         var token = (await challenge.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challenge").GetString();
         await Expect(Send("enroll", Message(BridgeProtocol.Enroll) with { Challenge = token, PublicKey = Convert.ToBase64String(publicKey) }), HttpStatusCode.OK);
-        var keys = Enumerable.Range(0, 12).Select(_ => Guid.NewGuid()).ToArray();
+        var keys = Enumerable.Range(0, 14).Select(_ => Guid.NewGuid()).ToArray();
         var references = new SuiteInvoiceReferences(keys[0], keys[1], keys[2], keys[3], keys[4], keys[5], keys[6], keys[7],
-            keys[8], keys[9], keys[10], keys[11]);
+            keys[8], keys[9], keys[10], keys[11], keys[12], keys[13]);
         var resource = new BridgeResource(Guid.NewGuid(), new string('A', 64));
         await Expect(Send("heartbeat", Message(BridgeProtocol.Heartbeat) with { Resource = resource, InvoiceReferences = references }), HttpStatusCode.OK);
         await Expect(Mutate(owner, $"{registrations}/{id:D}/bind-resource", resource), HttpStatusCode.OK);
+        async Task<JsonElement> Connection() => (await Json(owner, connect + "/catalog/accountingsuite"))
+            .GetProperty("accountingSuiteOffer").GetProperty("connection");
+        Assert.Equal("Awaiting Mapping", (await Connection()).GetProperty("status").GetString());
+        var classId = await Add(owner, MasterPath(company.Subscriber, company.Company), "dimensions", "ACS-CLASS",
+            new { dimensionType = "Class" });
         await Expect(Mutate(owner, connect + "/accountingsuite/mappings", new SuiteMappingInput(id, company.Branch,
-            company.Customer, company.Item, company.Unit, 0, true, "SalesInvoice"), HttpMethod.Put), HttpStatusCode.OK);
+            company.Customer, company.Item, company.Unit, 0, true, "SalesInvoice", classId), HttpMethod.Put), HttpStatusCode.OK);
+        var connection = await Connection();
+        Assert.Equal("Connected", connection.GetProperty("status").GetString());
+        var ready = Assert.Single(connection.GetProperty("documents").EnumerateArray());
+        Assert.Equal("SalesInvoice", ready.GetProperty("documentType").GetString());
+        Assert.True(ready.GetProperty("automatic").GetBoolean());
 
         var wallet = await Balance(owner, company.Subscriber);
-        var form = Input(company, "SalesInvoice");
+        var form = Input(company, "SalesInvoice") with { ClassId = classId };
         var invoice = await CommitDocument(owner, company, "SalesInvoice", form, await DocPreview(owner, company, "SalesInvoice", form));
         var document = invoice.GetProperty("id").GetGuid();
         var detail = connect + $"/accounting/jobs/{document:D}";
         var create = await Claim("New");
+        Assert.Equal(keys[12], create.Payload.GetProperty("Class_Key").GetGuid());
+        Assert.Equal(keys[13], create.Payload.GetProperty("LineItems")[0].GetProperty("Class_Key").GetGuid());
         await Expect(Permit(create, "Create"), HttpStatusCode.NoContent);
         await Expect(Permit(create, "Create"), HttpStatusCode.Conflict);
         var providerId = Guid.NewGuid();
@@ -250,6 +262,13 @@ public sealed partial class IdentityTenantTests
         Assert.Contains("Mismatch", register.GetRawText());
         Assert.Equal("Synchronized", (await Json(owner, detail)).GetProperty("status").GetString());
         Assert.Equal(wallet - 1, await Balance(owner, company.Subscriber));
+        await Expect(Send("heartbeat", Message(BridgeProtocol.Heartbeat) with
+        {
+            Resource = resource with { Schema = new string('B', 64) }, InvoiceReferences = references
+        }), HttpStatusCode.OK);
+        connection = await Connection();
+        Assert.Equal("Resource Changed", connection.GetProperty("status").GetString());
+        Assert.Empty(connection.GetProperty("documents").EnumerateArray());
     }
 
     [PostgresFact]

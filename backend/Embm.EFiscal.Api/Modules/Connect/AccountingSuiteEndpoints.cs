@@ -135,8 +135,15 @@ internal static class AccountingSuiteInvoice
         var source = JsonSerializer.SerializeToNode(draft, BridgeProtocol.Json)!.AsObject();
         var header = source["header"]!.DeepClone().AsObject();
         var refs = mapping.References;
+        var terms = DocumentRules.Read<DocumentHeader>(invoice.Snapshot.Header);
+        if (terms.Class?.Id != mapping.ClassId || refs.HasClass &&
+            (terms.Class is null || refs.HeaderClass is null || refs.LineClass is null))
+            return null;
+        var headerClass = terms.Class is not null ? refs.HeaderClass : null;
+        var lineClass = terms.Class is not null ? refs.LineClass : null;
         var credit = invoice.Type == "CreditMemo";
-        if (credit && (sourceLink is null || DocumentRules.Read<DocumentHeader>(invoice.Snapshot.Header).AdjustmentKind != "Return"))
+        if (credit && (sourceLink is null || sourceLink.HeaderClass != headerClass || sourceLink.LineClass != lineClass ||
+            terms.AdjustmentKind != "Return"))
             return null;
         header["Date"] = invoice.Date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + "T00:00:00";
         header["Company_Key"] = refs.Customer;
@@ -145,6 +152,7 @@ internal static class AccountingSuiteInvoice
         header["Currency_Key"] = refs.Currency;
         header["Terms_Key"] = refs.Terms;
         header["Location_Key"] = refs.Location;
+        if (headerClass is Guid providerHeaderClass) header["Class_Key"] = providerHeaderClass;
         if (invoice.Type == "SalesOrder")
         {
             header.Remove("DueDate");
@@ -177,6 +185,7 @@ internal static class AccountingSuiteInvoice
             line["UnitSet_Key"] = refs.UnitSet;
             line["Unit_Key"] = refs.Unit;
             line["Location_Key"] = refs.Location;
+            if (lineClass is Guid providerLineClass) line["Class_Key"] = providerLineClass;
             if (sourceLink is not null)
             {
                 if (!Guid.TryParse(line["LineID"]!.GetValue<string>(), out var lineId) ||
@@ -259,4 +268,4 @@ internal static class AccountingSuiteInvoice
         FinancialMath.Round(net * 0.12m, 2) == line.Vat && line.Total == net + line.Vat;
 }
 
-internal sealed record SuiteSource(Guid Id, Dictionary<Guid, Guid> Lines);
+internal sealed record SuiteSource(Guid Id, Dictionary<Guid, Guid> Lines, Guid? HeaderClass = null, Guid? LineClass = null);

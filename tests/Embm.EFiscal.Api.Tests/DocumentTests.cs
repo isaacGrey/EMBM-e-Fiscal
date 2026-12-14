@@ -425,6 +425,42 @@ public sealed partial class IdentityTenantTests
     }
 
     [PostgresFact]
+    public async Task BranchClassRequirementIsScopedAndOriginalClassIsPinned()
+    {
+        using var owner = await BillingBuyer();
+        var f = await PaidCompany(owner, "CLASS");
+        using var provisioner = await ConnectorVendor(TenantEndpoints.OnboardClients);
+        var branches = $"/api/vendor/onboarding/{f.Subscriber}/companies/{f.Company}/branches";
+        using var savedBranch = await Mutate(provisioner, branches, Branch("CLASSREQ") with { RequireClass = true });
+        Assert.Equal(HttpStatusCode.Created, savedBranch.StatusCode);
+        var requiredBranch = (await savedBranch.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var master = MasterPath(f.Subscriber, f.Company);
+        var classId = await Add(owner, master, "dimensions", "CLASS", new { dimensionType = "Class" });
+        var department = await Add(owner, master, "dimensions", "DEPT", new { dimensionType = "Department" });
+        var choices = await Json(owner, master + "/dimensions/lookup?dimensionType=Class&include=" + department);
+        Assert.Equal(classId, Assert.Single(choices.EnumerateArray()).GetProperty("id").GetGuid());
+
+        var order = Input(f, "SalesOrder") with { Date = ManilaToday() };
+        await DocPreview(owner, f, "SalesOrder", order);
+        order = order with { BranchId = requiredBranch };
+        await Expect(Mutate(owner, f.Path + "/SalesOrder/preview", order), HttpStatusCode.BadRequest);
+        await Expect(Mutate(owner, f.Path + "/SalesOrder/preview", order with { ClassId = department }), HttpStatusCode.BadRequest);
+        var invoice = Input(f, "SalesInvoice") with { BranchId = requiredBranch, Date = order.Date, ClassId = classId };
+        await Expect(Mutate(owner, f.Path + "/SalesInvoice/preview", invoice with { ClassId = null }), HttpStatusCode.BadRequest);
+        var receipt = await CommitDocument(owner, f, "SalesInvoice", invoice, await DocPreview(owner, f, "SalesInvoice", invoice));
+        var id = receipt.GetProperty("id").GetGuid();
+        var original = await Json(owner, f.Path + $"/SalesInvoice/{id}/source-lines");
+        Assert.Equal(classId, original.GetProperty("class").GetProperty("id").GetGuid());
+
+        var credit = Input(f, "CreditMemo") with { BranchId = requiredBranch, Date = invoice.Date, SourceDocumentId = id,
+            AdjustmentKind = "Return", AdjustmentReason = "Synthetic return",
+            Lines = [new(f.Item, f.Unit, "1", null, null, null, null, SourceLineId: original.GetProperty("lines")[0].GetProperty("id").GetGuid())] };
+        var cloned = await CommitDocument(owner, f, "CreditMemo", credit, await DocPreview(owner, f, "CreditMemo", credit));
+        var detail = await Json(owner, f.Path + "/CreditMemo/" + cloned.GetProperty("id").GetGuid());
+        Assert.Equal(classId, detail.GetProperty("header").GetProperty("class").GetProperty("id").GetGuid());
+    }
+
+    [PostgresFact]
     public async Task ZeroBalanceOrderCanSaveAndConcurrentInvoicesCannotOverallocateItsLines()
     {
         using var owner = await BillingBuyer();

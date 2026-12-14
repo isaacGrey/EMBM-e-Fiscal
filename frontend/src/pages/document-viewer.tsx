@@ -80,6 +80,7 @@ export function DocumentViewer({ base, type, id, options, readOnly }: { base: st
     ...(result.accountingConfirmed ? [['Accounting synchronization', statusName(result.accounting)] as [string, string]] : []),
     ['BIR reporting', statusName(result.regulator)],
   ]
+  if (result.header.class) details.push(['Class', result.header.class.code + ' · ' + result.header.class.name])
   if (result.header.salePayment === 'Cash' || result.header.salePayment === 'Charge')
     details.push(['Payment method', result.header.salePayment === 'Cash' ? 'Cash sales' : 'Charge sales'])
   const external = result.header.externalSource as { account?: string; externalCompany?: string; recordId?: string;

@@ -104,7 +104,7 @@ internal static class MasterSchema
             [E("accountType", "Account type", true, "Asset", "Liability", "Equity", "Revenue", "Expense"),
              F("description", "Description", "multiline", max: 600)]),
         new("dimensions", "Accounting Dimensions", View, Configure, false,
-            [E("dimensionType", "Dimension type", true, "Project", "Department", "Location", "AccountReference", "Other"),
+            [E("dimensionType", "Dimension type", true, "Project", "Department", "Location", "Class", "AccountReference", "Other"),
              F("description", "Description"), F("externalCode", "External mapping code", max: 120)]),
         new("custom-fields", "Custom Fields", View, Custom, false,
         [

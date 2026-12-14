@@ -40,6 +40,17 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
         Need(branch is not null, "branchId", "Select a company branch.");
         var source = await relationships.Source(subscriber, companyId, input.SourceDocumentId, type == "CreditMemo" ? "SalesInvoice" : "SalesOrder", ct);
         Need(source is null || source.BranchId == branch!.Id, "sourceDocumentId", "Use an original document from the selected branch.");
+        var classification = source is null ? null : Read<DocumentHeader>(source.Snapshot.Header).Class;
+        Need(classification is null || input.ClassId is null || input.ClassId == classification.Id,
+            "classId", "Use the original document’s Class.");
+        if (classification is null && input.ClassId.HasValue)
+        {
+            var choice = await registry.Scope(subscriber, companyId).AsNoTracking().SingleOrDefaultAsync(x =>
+                x.Id == input.ClassId && x.Kind == "dimensions" && x.Active, ct);
+            Need(choice?.Data.Str("dimensionType") == "Class", "classId", "Select an active Class from this company.");
+            classification = new DocumentClass(choice!.Id, choice.Code, choice.Name, choice.Revision);
+        }
+        Need(!branch!.RequireClass || classification is not null, "classId", "Select a Class for this branch.");
         var historical = input.HistoricalInvoiceReferenceId is Guid reference
             ? await historicalCredits.Read(subscriber, companyId, reference, ct) : null;
         Need(input.HistoricalInvoiceReferenceId is null || historical is not null &&
@@ -197,7 +208,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             source?.Number ?? historical?.Number ?? external?.Number, term, exchange, headerCustom,
             external is null ? historical?.Evidence : new { external.Connector, external.Account, external.ExternalCompany, external.RecordId, external.SourceAt, external.Number, marketplace = external.Marketplace,
                 lines = external.Lines.Select(x => new { x.Key, x.Quantity, x.PreviouslyInvoiced }) }, ExactPdfUnitPrice: true,
-            Cwt: cwt, StatutoryIdentity: identity, InvoicePermit: permitBlock is null ? permit : null, SalePayment: salePayment);
+            Cwt: cwt, StatutoryIdentity: identity, InvoicePermit: permitBlock is null ? permit : null, SalePayment: salePayment, Class: classification);
         document.Snapshot = new FiscalDocumentSnapshot { SubscriberId = subscriber, CompanyId = companyId, DocumentId = document.Id,
             Parties = Freeze(new DocumentParties(seller, customer, branch.Code, branch.Name, branch.Address)), Header = Freeze(headerSnap),
             Templates = Freeze(templates), Delivery = Freeze(delivery), Numbering = Freeze(series is null ? null : new

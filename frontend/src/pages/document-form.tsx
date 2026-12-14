@@ -52,6 +52,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const [branchId, setBranchId] = useState(branch ?? options.branches[0]?.id ?? '')
   const numberingPath = documentsRoot + '/numbering?' + new URLSearchParams({ type, branch: branchId, date })
   const [customerId, setCustomerId] = useState('')
+  const [classId, setClassId] = useState('')
   const [currency, setCurrency] = useState('')
   const [priceListId, setPriceListId] = useState('')
   const [paymentTermId, setPaymentTermId] = useState('')
@@ -119,6 +120,9 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const sourceCurrency = sourcing === 'internal' ? linked.data?.document.currency : external.data?.currency
   const seeded = useRef('')
   const native = linked.data
+  const sourceClass = sourcing === 'internal' ? native?.class : undefined
+  const chosenClass = sourceClass?.id || classId
+  const requireClass = options.branches.some(branch => branch.id === branchId && branch.requireClass)
   const connected = external.data
   const selectedSource = sourcing === 'internal' ? native?.document : sourcing === 'external' ? connected : undefined
   const selectedNumber = selectedSource?.number
@@ -241,6 +245,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     if (currentSource) changeSource(credit ? 'internal' : 'direct')
     else modify()
     setBranchId(value)
+    setClassId('')
     if (!order && enteredCustomer) setOfferSources(true)
   }
 
@@ -273,7 +278,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   function input() {
     return {
       action: order ? 'CommitOnly' : 'CommitAndSend', date, branchId,
-      customerId: optional(enteredCustomer),
+      customerId: optional(enteredCustomer), classId: optional(chosenClass),
       currency: sourcing === 'direct' ? optional(currency) : null, priceListId: credit ? null : optional(priceListId), paymentTermId: credit || salePayment === 'Cash' ? null : optional(paymentTermId),
       salePayment: type === 'SalesInvoice' ? optional(salePayment) : null,
       sourceDocumentId: sourcing === 'internal' ? optional(sourceId) : null, externalOrderKey: sourcing === 'external' && !credit ? external.data?.key : null,
@@ -303,7 +308,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     }
   }
   const canReview = lines.length > 0 && lines.every(line => !!line.itemId && !!(amountOnly ? line.adjustmentAmount.trim() : line.quantity.trim())) &&
-    !!branchId && !!date && (!credit || !!header.adjustmentReason.trim()) &&
+    !!branchId && !!date && (!requireClass || !!chosenClass) && (!credit || !!header.adjustmentReason.trim()) &&
     (sourcing === 'direct' ? !!customerId : sourcing === 'internal' ? !!linked.data : !!external.data && !external.data.financialReview)
   const body = canReview ? JSON.stringify(input()) : ''
   const review = calculation?.body === body && 'result' in calculation ? calculation.result : undefined
@@ -444,6 +449,11 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                     choose={value => { modify(); setCurrency(value) }} />
                     : <Input id="doc-currency" readOnly value={sourceCurrency} placeholder="From source" />}
                 </Field>
+                {sourceClass ? <Field id="doc-class" label="Class"><Input id="doc-class" readOnly
+                  value={sourceClass.code + ' · ' + sourceClass.name} /></Field> :
+                  <Reference base={master} id="doc-class" label="Class" kind="dimensions" dimensionType="Class"
+                    value={classId} required={requireClass} emptyLabel={requireClass ? 'Select a Class' : 'Optional'}
+                    onChange={value => { modify(); setClassId(value) }} />}
             </div>
             {(credit || selectedNumber || (openSources && !!pick.data?.length)) && <div className="doc-source-header">
                 {!order && openSources && (selectedNumber || !!pick.data?.length) && <div className="doc-actions">
@@ -634,7 +644,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 <span>{order ? 'Order total' : 'Net amount due'}</span>
                 {!canPost(review) && <a className="text-link" href="#doc-review-title">Review requirements</a>}
               </> : <span>{error || calculationError ? <a className="text-link" href="#doc-review-title">Review requirements</a> :
-                credit ? 'Select an invoice and add lines to credit.' : 'Select a customer and enter at least one line.'}</span>}
+                requireClass && !chosenClass ? 'Select a Class for this branch.' : credit ? 'Select an invoice and add lines to credit.' : 'Select a customer and enter at least one line.'}</span>}
             </div>
             <div className="doc-actions">
               {!order && <Button type="button" variant="light" disabled={!canReview} onClick={() => void preview('pdf')}>Preview PDF</Button>}

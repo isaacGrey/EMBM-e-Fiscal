@@ -156,8 +156,23 @@ internal static class AccountingSuiteJobs
             x.CompanyId == op.CompanyId && x.Kind == (credit ? "CreditInvoice" : "InvoiceOrder") && ids.Contains(x.LineId) && x.SourceLineId.HasValue)
             .Select(x => new { x.LineId, Source = x.SourceLineId!.Value }).ToArrayAsync(ct);
         if (allocations.Length != ids.Length || allocations.Select(x => x.LineId).Distinct().Count() != ids.Length) return (null, false);
-        return (new SuiteSource(externalOrder, allocations.ToDictionary(x => x.LineId, x => x.Source)), false);
+        var links = allocations.ToDictionary(x => x.LineId, x => x.Source);
+        if (!credit) return (new SuiteSource(externalOrder, links), false);
+
+        var observed = await db.SyncOperations.AsNoTracking().Where(x => x.Id == identity.OperationId && x.SubscriberId == op.SubscriberId &&
+            x.CompanyId == op.CompanyId && x.DocumentId == sourceId).Select(x => x.BridgeObservation).SingleOrDefaultAsync(ct);
+        if (observed is not { } original || SpecImport.Get(original, "LineItems") is not { ValueKind: JsonValueKind.Array } lines)
+            return (null, false);
+        var requested = links.Values.ToHashSet();
+        var matched = lines.EnumerateArray().Where(line =>
+            Guid.TryParse(SpecImport.Str(line, "LineID"), out var id) && requested.Contains(id)).ToArray();
+        var classes = matched.Select(ProviderClass).Distinct().ToArray();
+        if (matched.Length != requested.Count || classes.Length != 1) return (null, false);
+        return (new SuiteSource(externalOrder, links, ProviderClass(original), classes[0]), false);
     }
+
+    private static Guid? ProviderClass(JsonElement value) =>
+        Guid.TryParse(SpecImport.Str(value, "Class_Key"), out var key) && key != Guid.Empty ? key : null;
 
     private static void Finish(EfiscalDbContext db, DocumentOutboxMessage job, DocumentProcessing processing, SyncAttempt attempt,
         DateTimeOffset now, string status, string? category, string? evidence = null)

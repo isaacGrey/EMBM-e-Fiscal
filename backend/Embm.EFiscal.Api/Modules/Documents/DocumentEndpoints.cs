@@ -59,7 +59,7 @@ internal static partial class DocumentEndpoints
             .Where(x => x.SubscriberId == subscriber && x.CompanyId == company && x.DocumentType == typeName && x.Kind == "email")
             .OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Kind, x.IsDefault, x.CurrentVersion }).ToArrayAsync(ct);
         var branches = await db.Branches.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company)
-            .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name }).ToArrayAsync(ct);
+            .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name, x.RequireClass }).ToArrayAsync(ct);
         var canWrite = scope.Grant.Subscriber.Status == CommercialStatus.Active && scope.Grant.Grants.Contains(Permission(type, true));
         var billing = canWrite ? await service.MeteredTerms(scope.Grant, type, ct) : null;
         var currencies = canWrite && type != "CreditMemo" ? await db.MasterRecords.AsNoTracking()
@@ -252,7 +252,7 @@ internal static partial class DocumentEndpoints
             if (customer.HasValue && doc.CustomerId != customer || branch.HasValue && doc.BranchId != branch)
                 return TenantAccess.Missing();
             var used = await documents.Allocated(subscriber, company, doc.Lines.Select(x => x.Id).ToArray(), ct);
-            return Results.Ok(new { document = DocumentDtos.Receipt(doc), doc.PartialFulfillment, reference = SourceReference(doc), lines = doc.Lines.OrderBy(x => x.Position).Select(x =>
+            return Results.Ok(new { document = DocumentDtos.Receipt(doc), doc.PartialFulfillment, reference = SourceReference(doc), @class = Read<DocumentHeader>(doc.Snapshot.Header).Class, lines = doc.Lines.OrderBy(x => x.Position).Select(x =>
             {
                 var allocations = used.GetValueOrDefault(x.Id);
                 var quantity = type == "SalesOrder" ? allocations.Quantity / x.BaseFactor : allocations.Quantity;
