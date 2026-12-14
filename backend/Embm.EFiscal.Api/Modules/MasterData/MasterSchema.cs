@@ -20,7 +20,7 @@ internal static class MasterSchema
     private static MasterField R(string key, string label, string kind, bool req = false) => new(key, label, "reference", req, Reference: kind);
 
     private static MasterField[] Defaults() => [
-        R("taxGroup", "Default tax group", "tax-groups"), R("discountGroup", "Default discount group", "discount-groups"),
+        R("taxGroup", "Default VAT code", "tax-groups"), R("discountGroup", "Default discount group", "discount-groups"),
         R("priceList", "Default price list", "price-lists"), R("paymentTerm", "Default payment term", "payment-terms")];
 
     private static MasterField[] Dates() => [F("effectiveFrom", "Effective from", "date", true), F("effectiveThrough", "Effective through", "date")];
@@ -35,7 +35,7 @@ internal static class MasterSchema
             F("shippingAddress", "Shipping address", "multiline", max: 600), F("contact", "Contact person"), F("email", "Email", "email"),
             F("invoiceRecipients", "Additional invoice emails", "emails"), F("mobile", "Mobile number", max: 40), F("telephone", "Telephone", max: 40),
             R("group", "Customer group", "customer-groups"), R("currency", "Default currency", "currencies"),
-            ..Defaults(), F("custom", "Custom fields", "custom-values"), F("external", "External accounting references", "external")
+            ..Defaults().Where(field => field.Key != "discountGroup"), F("custom", "Custom fields", "custom-values"), F("external", "External accounting references", "external")
         ]),
         new("customer-groups", "Customer Groups", "Customers.View", "Customers.Manage", true,
             [F("description", "Description", "multiline", max: 600), ..Defaults()]),
@@ -44,7 +44,10 @@ internal static class MasterSchema
             E("itemType", "Item type", true, "Goods", "Services"), F("description", "Description", "multiline", max: 600),
             R("category", "Item category", "item-categories"), R("unit", "Base unit", "units", true),
             F("price", "Default selling price", "decimal", true), R("currency", "Currency", "currencies"),
-            R("taxGroup", "Default tax group", "tax-groups"), R("discountGroup", "Default discount group", "discount-groups"),
+            R("taxGroup", "Default VAT code", "tax-groups"), R("discountGroup", "Default discount group", "discount-groups"),
+            E("vatPricing", "Default VAT pricing", false, "Exclusive", "Inclusive"),
+            R("inventoryAccount", "Inventory account", "accounts"), R("costAccount", "Cost of goods sold account", "accounts"),
+            R("salesAccount", "Sales account", "accounts"), R("expenseAccount", "Expense account", "accounts"),
             R("account", "Accounting account reference", "dimensions"), F("barcode", "Barcode", max: 64),
             F("custom", "Custom fields", "custom-values"), F("external", "External item references", "external")
         ]),
@@ -52,20 +55,26 @@ internal static class MasterSchema
         new("units", "Units of Measure", "Items.View", "Items.Manage", true, [F("symbol", "Symbol", max: 24)]),
         new("item-units", "Item Unit Conversions", "Items.View", "Items.Manage", true,
             [R("item", "Item", "items", true), R("unit", "Alternate unit", "units", true), F("factor", "Base units per alternate unit", "decimal", true)]),
-        new("tax-groups", "Tax Groups", "TaxGroups.View", "TaxGroups.Manage", true,
+        new("tax-groups", "VAT Codes", "TaxGroups.View", "TaxGroups.Manage", true,
         [
             F("description", "Description", "multiline", max: 600),
             E("classification", "Classification", true, "VATable", "VATExempt", "ZeroRated", "NonVAT", "Other"),
             F("subjectToPercentageTax", "Sales subject to percentage tax on the invoice breakdown", "boolean"),
-            E("treatment", "Price treatment", true, "Exclusive", "Inclusive"), E("rounding", "Rounding", true, "HalfAway", "HalfEven"),
+            E("treatment", "Price treatment", false, "Exclusive", "Inclusive"), E("rounding", "Rounding", true, "HalfAway", "HalfEven"),
             F("components", "Tax components", "components"), R("category", "Applicable item category", "item-categories"),
             R("customerGroup", "Applicable customer group", "customer-groups"),
             F("mapping", "Accounting tax mapping reference"), F("authority", "Regulatory template", "authority"),
             F("source", "Company regulatory reference", "multiline", max: 600), F("companyAuthorized", "Authorize this verified rule for the company", "boolean"), ..Dates()
         ], true),
+        new("ewt-codes", "EWT", "TaxGroups.View", "TaxGroups.Manage", true,
+        [
+            F("description", "Income-payment description", req: true), F("atc", "Alphanumeric Tax Code", req: true, max: 12),
+            R("account", "Withholding account", "accounts", true),
+            E("percentage", "Percentage", true, "0.5", "1", "2", "5", "10", "15", "20"), ..Dates()
+        ], true),
         new("discount-groups", "Discount Groups", "DiscountGroups.View", "DiscountGroups.Manage", true,
         [
-            E("category", "Discount category", true, "Commercial", "SeniorCitizen", "PWD", "SoloParent", "AthleteCoach", "OtherStatutory"),
+            E("category", "Discount category", true, "Commercial", "SeniorCitizen", "PWD", "SoloParent", "AthleteCoach", "MedalOfValor", "OtherStatutory"),
             E("method", "Calculation method", true, "Percentage", "Fixed"), F("amount", "Rate % or fixed amount", "decimal", true),
             F("maximum", "Maximum discount", "decimal"), F("minimumQuantity", "Minimum quantity", "decimal"),
             E("scope", "Scope", true, "Line", "Document"), F("priority", "Calculation priority", "integer", true),

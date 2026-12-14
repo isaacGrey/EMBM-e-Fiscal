@@ -4,7 +4,7 @@ import { Field, Input } from './ui'
 export type InvoicePermit = {
   revision: number; permitNumber: string; issuedOn: string; validFrom: string; validThrough: string
   prefix: string; digits: number; firstSerial: number; lastSerial: number; authorityToPrint?: string | null
-  authorityToPrintIssuedOn?: string | null; accreditationNumber?: string | null
+  authorityToPrintIssuedOn?: string | null; ocn?: string | null; accreditationNumber?: string | null
 }
 
 const fields = [
@@ -16,8 +16,9 @@ const fields = [
   ['digits', 'Serial digits', 'number', true],
   ['firstSerial', 'First approved serial', 'number', true],
   ['lastSerial', 'Last approved serial', 'number', true],
-  ['authorityToPrint', 'Authority to Print / OCN', 'text', false],
+  ['authorityToPrint', 'Authority to Print (ATP)', 'text', false],
   ['authorityToPrintIssuedOn', 'ATP issue date', 'date', false],
+  ['ocn', 'OCN', 'text', false],
   ['accreditationNumber', 'Accreditation number', 'text', false],
 ] as const
 
@@ -69,6 +70,6 @@ export function permitValues(form: FormData, series?: PermitSeries): Omit<Invoic
     prefix: series?.prefix ?? value('prefix'), digits: series?.digits ?? Number(value('digits')),
     firstSerial: series?.firstSerial ?? Number(value('firstSerial')), lastSerial: Number(value('lastSerial')),
     authorityToPrint: value('authorityToPrint') || null, authorityToPrintIssuedOn: value('authorityToPrintIssuedOn') || null,
-    accreditationNumber: value('accreditationNumber') || null,
+    ocn: value('ocn') || null, accreditationNumber: value('accreditationNumber') || null,
   }
 }

@@ -5,7 +5,7 @@ export const documentsRoot = '/portal/client/documents'
 export const documentPath = (type: DocumentType, id: string, readOnly = false) => documentsRoot + '/' + type + '/' + id + (readOnly ? '?view=report' : '')
 export type Choice = { id: string; code: string; name: string }
 export type TemplateChoice = { id: string | null; name: string; version: number }
-export type CwtChoice = { id: string; label: string; rate: number | null; company?: boolean }
+export type CwtChoice = { id: string; label: string; rate: number | null; company?: boolean; atc?: string; classification?: string }
 export type DocumentOptions = {
   canWrite: boolean; canCommit: boolean; canExport: boolean; canResend: boolean; canBuyCredits: boolean; development: boolean
   availableCredits: number | null; billingChargePhp: number | null; branches: Choice[]; currencies: Choice[]
@@ -47,7 +47,7 @@ export type DocumentDetail = {
   document: DocumentReceipt; totals: Record<string, string>; dueDate: string; precision: number; exchangeRate: string
   parties: { seller: DocumentParty; customer: DocumentParty; branchCode: string; branchName: string }; header: Record<string, unknown>
   numbering: Record<string, unknown>; templates: { pdf?: TemplateChoice; email?: TemplateChoice }; lines: DocumentLine[]
-  rendering: string; electronicDelivery: string; accounting: string; regulator: string; file?: { sha256: string; renderedAt: string }
+  rendering: string; electronicDelivery: string; accounting: string; accountingConfirmed: boolean; regulator: string; file?: { sha256: string; renderedAt: string }
   related: DocumentReceipt[]; delivery: DeliveryAttempt[]; audit: { actor: string; actorId?: string; action: string; at: string }[]
 }
 export type SourceLine = {

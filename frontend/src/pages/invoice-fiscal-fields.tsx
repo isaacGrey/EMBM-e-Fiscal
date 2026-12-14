@@ -1,5 +1,6 @@
 import { useEffect, useRef, type PointerEvent } from 'react'
 import { Button, Field, Input, Select } from '@/components/ui'
+import { SearchDropdown } from '@/components/search-dropdown'
 import type { CwtChoice } from '@/lib/document-api'
 
 export const emptyCwt = { choice: '', buyerConfirmed: false, atc: '', classification: '', rate: '', taxBase: '', reference: '' }
@@ -20,21 +21,22 @@ export function InvoiceFiscalFields({ choices, cwt, changeCwt, identity, changeI
     ['reference', 'Buyer withholding reference', 120],
   ] as const
   return <>
-    <details><summary>Creditable withholding tax (CWT)</summary>
+    <details><summary>Expanded withholding tax (EWT)</summary>
       <div className="doc-stack">
-        <Field id="invoice-cwt" label="Creditable withholding tax"><Select id="invoice-cwt" value={cwt.choice}
-          onChange={event => {
-            const choice = choices.find(item => item.id === event.target.value)
-            changeCwt({ ...emptyCwt, choice: choice?.id ?? '', rate: choice?.rate?.toString() ?? '' })
-          }}>
-          <option value="">No CWT</option>
-          {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}{choice.company ? ` · ${choice.rate}% · Company` : ''}</option>)}
-        </Select></Field>
+        <Field id="invoice-cwt" label="Expanded withholding tax">
+          <SearchDropdown id="invoice-cwt" label="Expanded withholding tax" value={cwt.choice}
+            options={choices.map(choice => ({ value: choice.id, label: choice.label + (choice.company ? ' · ' + choice.rate + '%' : '') }))}
+            emptyLabel="None" onSearch={() => {}} choose={value => {
+              const choice = choices.find(item => item.id === value)
+              changeCwt({ ...emptyCwt, choice: choice?.id ?? '', rate: choice?.rate?.toString() ?? '',
+                atc: choice?.atc ?? '', classification: choice?.classification ?? '' })
+            }} />
+        </Field>
         {selected && <>
           <div className="doc-grid">{cwtInputs.map(([key, title, max]) => <Field key={key} id={'invoice-cwt-' + key} label={title}>
             <Input id={'invoice-cwt-' + key} value={cwt[key]} maxLength={max}
               inputMode={key === 'rate' || key === 'taxBase' ? 'decimal' : undefined}
-              readOnly={key === 'rate' && selected.rate !== null}
+              readOnly={(key === 'rate' && selected.rate !== null) || (key === 'atc' && !!selected.atc) || (key === 'classification' && !!selected.classification)}
               onChange={event => changeCwt({ ...cwt, [key]: event.target.value })} />
           </Field>)}</div>
           <label className="doc-check"><input type="checkbox" checked={cwt.buyerConfirmed}
@@ -44,13 +46,16 @@ export function InvoiceFiscalFields({ choices, cwt, changeCwt, identity, changeI
         </>}
       </div>
     </details>
-    <details><summary>Statutory discount ID and signature</summary>
+    <details open={identity.category ? true : undefined}><summary>Statutory discount ID and signature</summary>
       <div className="doc-stack">
         <Field id="invoice-discount-id-type" label="Statutory discount category"><Select id="invoice-discount-id-type" value={identity.category}
           onChange={event => changeIdentity({ ...emptyStatutoryIdentity, category: event.target.value })}>
           <option value="">No statutory discount</option>
           <option value="SeniorCitizen">Senior Citizen</option>
           <option value="PWD">Person with Disability (PWD)</option>
+          <option value="AthleteCoach">National Athlete or Coach (NAAC)</option>
+          <option value="MedalOfValor">Medal of Valor (MOV)</option>
+          <option value="SoloParent">Solo Parent</option>
         </Select></Field>
         {identity.category && <>
           <Field id="invoice-discount-id" label="Statutory or government-issued ID number">

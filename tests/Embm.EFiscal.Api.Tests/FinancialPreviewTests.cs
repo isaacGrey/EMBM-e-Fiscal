@@ -201,6 +201,63 @@ public sealed partial class IdentityTenantTests
 
 public sealed class FinancialMathTests
 {
+    [Theory]
+    [InlineData("AthleteCoach", RegulatoryCatalog.AthleteCoach, "VATable", "ReduceBase", 20, 89600)]
+    [InlineData("SoloParent", RegulatoryCatalog.SoloParent, "VATable", "VATExempt", 10, 90000)]
+    [InlineData("MedalOfValor", RegulatoryCatalog.MedalOfValor, "NonVAT", "ReduceBase", 20, 80000)]
+    public void StatutoryProgramsRequireSeparateEvidenceAndKeepTheirOwnVatTreatment(string category, string authority,
+        string classification, string taxTreatment, int rate, int total)
+    {
+        var item = new MasterRecord { Name = "Synthetic covered goods", Data = JsonSerializer.SerializeToElement(new { itemType = "Goods" }) };
+        var customer = new MasterRecord { Data = JsonSerializer.SerializeToElement(new { classification = "Individual" }) };
+        var record = new MasterRecord { Code = "PROGRAM" };
+        var revision = new MasterRevision { Name = "Synthetic statutory rule", Revision = 1, Data = JsonSerializer.SerializeToElement(new
+        {
+            category, authority, taxTreatment, method = "Percentage", amount = rate, scope = "Line",
+            combination = "Exclusive", companyAuthorized = true, item = item.Id
+        }) };
+        var selected = new ResolvedRule(record, revision);
+        var taxable = classification == "VATable";
+        var tax = new TaxTreatment(classification, taxable, MidpointRounding.AwayFromZero,
+            taxable ? [new("VAT", "NetSales", 12m)] : [], selected.Snapshot());
+        var line = new CalculationLine(item, new(0, Guid.Empty, 1m, null, null), tax, 1m, taxable ? 112000m : 100000m);
+        var eligibility = new EligibilityProof(category, null, true, true, true, true, false);
+        var date = new DateOnly(2026, 12, 1);
+        Assert.Throws<MasterValidation>(() => FinancialRules.ApplyLine(line, selected, eligibility, customer, null, date, 2));
+        FinancialRules.ApplyLine(line, selected, eligibility with { ProgramRequirementsChecked = true }, customer, null, date, 2);
+        var actual = FinancialMath.Tax(line, 2);
+        Assert.Equal(total, actual.InvoiceTotal);
+        Assert.Equal(category == "AthleteCoach" ? 9600m : 0m, actual.Vat);
+    }
+
+    [Theory]
+    [InlineData("VATable")]
+    [InlineData("VATExempt")]
+    [InlineData("ZeroRated")]
+    [InlineData("NonVAT")]
+    public void StatutoryArithmeticPreservesTheApplicableTaxClassification(string classification)
+    {
+        var item = new MasterRecord { Name = "Synthetic statutory fixture" };
+        var rule = new RuleSnapshot(Guid.Empty, "TEST", "Synthetic arithmetic rule", 1, null, null, new { });
+        var inclusive = classification == "VATable";
+        var tax = new TaxTreatment(classification, inclusive, MidpointRounding.AwayFromZero,
+            inclusive ? [new("VAT", "NetSales", 12m)] : [], rule);
+        var line = new CalculationLine(item, new(0, Guid.Empty, 1m, null, null), tax, 1m, inclusive ? 112000m : 100000m);
+        if (inclusive)
+        {
+            line.StatutoryPortion = 112000m;
+            line.StatutoryBase = 100000m;
+        }
+        line.Discounts.Add(new(rule, "Exclusive", 20000m, 100000m, "Statutory"));
+        var actual = FinancialMath.Tax(line, 2);
+        Assert.Equal(80000m, actual.InvoiceTotal);
+        Assert.Equal(0m, actual.Vat);
+        Assert.Equal(0m, actual.IncomeWithholding);
+        Assert.Equal(classification is "VATable" or "VATExempt" ? 80000m : 0m, actual.Exempt);
+        Assert.Equal(classification == "NonVAT" ? 80000m : 0m, actual.NonVat);
+        Assert.Equal(classification == "ZeroRated" ? 80000m : 0m, actual.ZeroRated);
+    }
+
     [Fact]
     public void ReferenceArithmeticDistinguishesFinalRoundingFromRoundedSubtraction()
     {

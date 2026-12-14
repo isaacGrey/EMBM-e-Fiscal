@@ -38,8 +38,8 @@ export function CompanySetup({ base, details, grants, branch }: { base: string; 
       description: 'Upload the item list with units, pricing, and default rules.', permission: 'Items.View' },
     { title: 'Chart of accounts', path: 'master-data/accounts', status: 'Set up',
       description: 'Upload the accounting account codes for this company.', permission: 'Accounts.View' },
-    { title: 'Tax groups and classifications', path: 'master-data/tax-groups', status: 'Review',
-      description: 'Review published VAT choices and set up company tax groups.', permission: 'TaxGroups.View' },
+    { title: 'VAT codes and classifications', path: 'master-data/tax-groups', status: 'Review',
+      description: 'Review published VAT choices and set up company VAT codes.', permission: 'TaxGroups.View' },
     { title: 'Withholding tax', path: 'master-data/withholding-reference', status: 'Review',
       description: 'Review withholding references and applicable company rules.', permission: 'TaxGroups.View' },
     { title: 'Discount groups', path: 'master-data/discount-groups', status: 'Review',
@@ -74,7 +74,7 @@ export function CompanySetup({ base, details, grants, branch }: { base: string; 
         <Link className="text-link" to={masterRoot + '/customers'}>Customers</Link>
         <Link className="text-link" to={masterRoot + '/items'}>Items</Link>
         <Link className="text-link" to={masterRoot + '/units'}>Units of measure</Link>
-        <Link className="text-link" to={masterRoot + '/tax-groups'}>Tax groups</Link>
+        <Link className="text-link" to={masterRoot + '/tax-groups'}>VAT codes</Link>
       </div>}
     </Card>}
     {setupGroups.map(group => {

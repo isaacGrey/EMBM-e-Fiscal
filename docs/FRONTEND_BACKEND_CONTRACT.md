@@ -125,6 +125,12 @@ Both offers allocate 5,000 credits at activation and expire the lot with the ann
 
 Routes are relative to `/api/workspace/{subscriber}/companies/{company}/master-data`. Customer sessions, company grants and the existing CSRF header apply. Mutations take the subscriber lock and recheck access.
 
+Company records expose VAT Codes on the existing `tax-groups` route. New VAT code forms configure classification and components. Previously stored price treatments remain readable by older clients and supply a fallback for older item records. New direct transaction lines may send `vatPricing` as `Inclusive` or `Exclusive`. The server resolves the item's preference and pins the effective result in the line terms. Source-linked invoices inherit the original order line's pricing treatment.
+
+The `ewt-codes` master record uses the existing tax management permission and effective-revision model. It supplies the ATC, income-payment description, account reference and rate to date-scoped invoice options. Application still requires buyer-confirmed evidence and a valid base net of VAT. Account lookups support classification filtering. PHP remains an implicit built-in currency and appears alongside the configured currency records in Master Data.
+
+Invoice permit administration accepts an optional branch scope and separate OCN. A branch permit takes priority over the company-wide permit and the applicable authorization is pinned on commitment. The PDF preview resolves the same financial and template settings without consuming a credit or reserving a number. The committed client viewer displays delivery attempts in the Transaction Log. It exposes accounting synchronization when a confirmed destination record exists. The structured invoice, delivery and audit evidence remain in their existing authorized contracts.
+
 | Route | Behavior |
 | --- | --- |
 | GET / | Authorized record definitions, editor fields, RDO references, permitted custom definitions, statutory reference catalog, and the published `fiscalChoices` visible to this company role. |

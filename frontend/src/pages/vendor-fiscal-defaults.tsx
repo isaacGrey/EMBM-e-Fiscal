@@ -13,7 +13,7 @@ import './documents.css'
 const path = '/vendor/fiscal-defaults'
 const queryKey = ['vendor-fiscal-defaults']
 const groups = [
-  ['VAT', 'Value-added tax', 'Clients can load these choices into their company tax groups.'],
+  ['VAT', 'Value-added tax', 'Clients can load these choices into their company VAT codes.'],
   ['WHT', 'Withholding tax', 'Clients see these references in their withholding setup. Eligibility and rates require company review.'],
   ['Discount', 'Discounts', 'Clients can load supported presets or review source references in their company discount groups.'],
 ] as const

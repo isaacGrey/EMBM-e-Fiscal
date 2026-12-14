@@ -21,12 +21,13 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
   const custom = menu.customFields.filter(field => asList(field.data.recordTypes).includes(definition.key))
   const path = base + '/' + definition.key
   const change = (key: string, value: MasterValue) => setValues(prior => ({ ...prior, [key]: value }))
-  const vatChoices = menu.fiscalChoices.filter(choice => choice.group === 'VAT' || choice.group === 'WHT' && choice.rate != null)
+  const vatChoices = menu.fiscalChoices.filter(choice => choice.group === 'VAT' && choice.id !== 'inclusive')
   const discountChoices = menu.fiscalChoices.filter(choice => choice.group === 'Discount')
   const discountReferences = menu.regulatoryReferences.filter(rule => discountChoices.some(choice => choice.id === rule.id))
   const presets = discountReferences.filter(rule => rule.verificationStatus === 'VerifiedScope' && rule.discountCategory)
   const commercial = discountChoices.find(choice => choice.id === 'commercial-5')
   const fields = definition.fields.filter(field =>
+    field.key !== 'treatment' && (definition.key !== 'items' || values.itemType !== 'Services' || !['inventoryAccount', 'costAccount', 'barcode'].includes(field.key)) &&
     (field.key !== 'tradeName' || values.classification !== 'Individual' || !!values.tradeName) &&
     (field.key !== 'evidence' || values.category !== 'Commercial' || !!values.evidence) &&
     (field.key !== 'maximum' || values.method !== 'Fixed' || !!values.maximum))
@@ -43,15 +44,13 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     const publishedChoice = vatChoices.find(choice => choice.id === taxPreset)
     const customChoice = publishedChoice?.rate != null ? publishedChoice : undefined
     if (customChoice?.classification && customChoice.treatment) {
-      const withholding = customChoice.group === 'WHT'
       setCode(customChoice.id.toUpperCase())
       setName(customChoice.label)
       setActive(false)
-      setValues({ effectiveFrom: manilaDate(), classification: withholding ? 'Other' : customChoice.classification,
-        treatment: withholding ? 'Exclusive' : customChoice.treatment, rounding: 'HalfAway', companyAuthorized: false,
+      setValues({ effectiveFrom: manilaDate(), classification: customChoice.classification,
+        treatment: 'Exclusive', rounding: 'HalfAway', companyAuthorized: false,
         description: customChoice.note ?? '',
-        components: withholding ? [{ kind: customChoice.classification, basis: customChoice.treatment, rate: String(customChoice.rate) }]
-          : customChoice.classification === 'VATable' ? [{ kind: 'VAT', basis: 'NetSales', rate: String(customChoice.rate) }] : [] })
+        components: customChoice.classification === 'VATable' ? [{ kind: 'VAT', basis: 'NetSales', rate: String(customChoice.rate) }] : [] })
       return
     }
     const nonVat = taxPreset === 'non-vat'
@@ -60,7 +59,7 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     setActive(false)
     setValues({
       effectiveFrom: manilaDate(), classification: nonVat ? 'NonVAT' : 'VATable',
-      treatment: taxPreset === 'inclusive' ? 'Inclusive' : 'Exclusive', rounding: 'HalfAway',
+      treatment: 'Exclusive', rounding: 'HalfAway',
       authority: nonVat ? 'PH-NONVAT-SELLER' : 'PH-NIRC-STANDARD-VAT', description: publishedChoice?.note ?? '',
       components: nonVat ? [] : [{ kind: 'VAT', basis: 'NetSales', rate: '12' }], companyAuthorized: false,
     })
@@ -95,7 +94,7 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     setActive(false)
     setValues({
       effectiveFrom: manilaDate(), category: rule.discountCategory, method: 'Percentage', amount: String(rule.discountRate),
-      scope: 'Line', priority: '10', combination: 'Exclusive', taxTreatment: 'VATExempt',
+      scope: 'Line', priority: '10', combination: 'Exclusive', taxTreatment: ['AthleteCoach', 'MedalOfValor'].includes(rule.discountCategory) ? 'ReduceBase' : 'VATExempt',
       authority: rule.id, companyAuthorized: false, evidence: publishedChoice?.note ?? '',
     })
   }
@@ -105,6 +104,12 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     setBusy(true); setError(''); setErrors({})
     try {
       const data = { ...values }
+      if (definition.key === 'customers') delete data.discountGroup
+      if (definition.key === 'items' && data.itemType === 'Services') {
+        delete data.inventoryAccount
+        delete data.costAccount
+        delete data.barcode
+      }
       if (definition.fields.some(field => field.type === 'custom-values')) {
         const permitted = new Set(custom.map(row => row.code))
         data.custom = Object.fromEntries(Object.entries(asObject(values.custom)).filter(([field]) => permitted.has(field)))

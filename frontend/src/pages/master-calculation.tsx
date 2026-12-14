@@ -6,7 +6,7 @@ import { optionLabel } from '@/lib/master-data'
 import { Reference } from './master-fields'
 
 type Eligibility = { category: string; quantity: string; identityChecked: boolean; exclusiveUse: boolean; itemCovered: boolean; supportingEvidenceChecked: boolean; competingPromotion: boolean }
-type Entry = { key: number; itemId: string; unitId: string; quantity: string; unitPrice: string; taxGroupId: string; discountGroupIds: string[] | null; eligibility: Eligibility }
+type Entry = { key: number; itemId: string; unitId: string; quantity: string; unitPrice: string; taxGroupId: string; vatPricing?: string; discountGroupIds: string[] | null; eligibility: Eligibility }
 type Quote = { name: string; unitPrice: string; baseFactor: string; currency: string }
 type Result = {
   currency: { code: string; exchangeRate: string; precision: number; source: string }; dueDate: string; postingDirection: number
@@ -48,7 +48,7 @@ export function CalculationPreview({ base }: { base: string }) {
     clear(); setBusy(true)
     try {
       const lines = entries.map(row => ({ itemId: row.itemId, unitId: row.unitId || null, quantity: row.quantity,
-        unitPrice: row.unitPrice || null, taxGroupId: row.taxGroupId || null, discountGroupIds: row.discountGroupIds,
+        unitPrice: row.unitPrice || null, taxGroupId: row.taxGroupId || null, vatPricing: row.vatPricing || null, discountGroupIds: row.discountGroupIds,
         eligibility: row.eligibility.category ? { ...row.eligibility, quantity: row.eligibility.quantity || null } : null }))
       setResult(await api<Result>(base + '/calculate', 'POST', { ...context(), purpose, lines, documentDiscountIds: discounts }))
     } catch (failure) { setError(errorMessage(failure)) }
@@ -95,8 +95,13 @@ export function CalculationPreview({ base }: { base: string }) {
                 <Input id={'calculation-price-' + line.key} inputMode="decimal" value={line.unitPrice} placeholder="Resolved price"
                   onChange={event => change(line.key, { unitPrice: event.target.value })} />
               </Field>
-              <Reference base={base} kind="tax-groups" id={'calculation-tax-' + line.key} label={'Tax group for line ' + (index + 1)}
+              <Reference base={base} kind="tax-groups" id={'calculation-tax-' + line.key} label={'VAT code for line ' + (index + 1)}
                 value={line.taxGroupId} onChange={value => change(line.key, { taxGroupId: value })} emptyLabel="Use applicable default" />
+              <Field id={'calculation-vat-pricing-' + line.key} label={'VAT pricing for line ' + (index + 1)}>
+                <Select id={'calculation-vat-pricing-' + line.key} value={line.vatPricing ?? ''} onChange={event => change(line.key, { vatPricing: event.target.value })}>
+                  <option value="">Use default</option><option value="Exclusive">VAT exclusive</option><option value="Inclusive">VAT inclusive</option>
+                </Select>
+              </Field>
             </div>
             <details className="master-history"><summary>Line discounts and eligibility</summary>
               <label className="master-check"><input type="checkbox" checked={line.discountGroupIds === null}

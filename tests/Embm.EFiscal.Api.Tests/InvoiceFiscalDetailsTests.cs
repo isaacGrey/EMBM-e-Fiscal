@@ -12,6 +12,67 @@ namespace Embm.EFiscal.Api.Tests;
 public sealed partial class IdentityTenantTests
 {
     [PostgresFact]
+    public async Task InvoiceVatPricingAndCompanyEwtUseTheAuthoritativeNetSalesBase()
+    {
+        using var owner = await BillingBuyer();
+        var company = await PaidCompany(owner, "VAT-PRICING");
+        var master = MasterPath(company.Subscriber, company.Company);
+        var account = await Add(owner, master, "accounts", "EWT-RECEIVABLE", new { accountType = "Asset" });
+        var ewt = await Add(owner, master, "ewt-codes", "EWT-TEST", new
+        {
+            description = "Synthetic qualifying payment", atc = "QA100", percentage = "1", account, effectiveFrom = "2026-01-01"
+        });
+        var choices = (await Json(owner, company.Path + "/SalesInvoice/options?date=2026-12-01"))
+            .GetProperty("cwtChoices").EnumerateArray();
+        Assert.Contains(choices, x => x.GetProperty("id").GetString() == ewt.ToString() &&
+            x.GetProperty("atc").GetString() == "QA100");
+        var input = Input(company, "SalesInvoice") with { Date = new(2026, 12, 1) };
+        var template = input.Lines![0] with { UnitPrice = "112000" };
+        var before = await Balance(owner, company.Subscriber);
+        foreach (var (pricing, basis, outputVat, withheld, invoiceTotal, due) in new[]
+        {
+            ("Inclusive", "100000", "12000", "1000", "112000", "111000"),
+            ("Exclusive", "112000", "13440", "1120", "125440", "124320")
+        })
+        {
+            var form = input with
+            {
+                Lines = [template with { VatPricing = pricing }],
+                Cwt = new(ewt.ToString(), true, "QA100", "Synthetic qualifying payment", "1", basis, "QA-EWT-REFERENCE")
+            };
+            var review = await DocPreview(owner, company, "SalesInvoice", form);
+            var totals = review.GetProperty("totals");
+            foreach (var (field, expected) in new[] { ("netSales", basis), ("vat", outputVat),
+                ("incomeWithholding", withheld), ("total", invoiceTotal), ("amountDue", due) })
+                Assert.Equal(expected, totals.GetProperty(field).GetString());
+            await Expect(Mutate(owner, company.Path + "/SalesInvoice/preview",
+                form with { Cwt = form.Cwt! with { Atc = "MISMATCH" } }), HttpStatusCode.BadRequest);
+        }
+        var category = await Add(owner, master, "item-categories", "PUBLICATION", new { description = "Synthetic qualifying publications" });
+        var exemption = await Add(owner, master, "tax-groups", "BOOK-EXEMPT", new
+        {
+            classification = "VATExempt", rounding = "HalfAway", effectiveFrom = "2026-01-01", category,
+            authority = RegulatoryCatalog.Books, companyAuthorized = true, components = Array.Empty<object>()
+        });
+        var book = await Add(owner, master, "items", "BOOK", new
+        {
+            itemType = "Goods", unit = company.Unit, price = "100000", taxGroup = exemption, category
+        });
+        var mixed = await DocPreview(owner, company, "SalesInvoice", input with
+        {
+            Lines = [template with { VatPricing = "Inclusive" }, template with
+            {
+                ItemId = book, UnitPrice = null, TaxGroupId = exemption,
+                Eligibility = new("CoveredPublication", null, false, false, true, true, false)
+            }]
+        });
+        Assert.Equal("100000", mixed.GetProperty("totals").GetProperty("vatableSales").GetString());
+        Assert.Equal("100000", mixed.GetProperty("totals").GetProperty("vatExemptSales").GetString());
+        Assert.Equal("212000", mixed.GetProperty("totals").GetProperty("total").GetString());
+        Assert.Equal(before, await Balance(owner, company.Subscriber));
+    }
+
+    [PostgresFact]
     public async Task CompanyFiscalOptionsCannotBeReadOrAppliedOutsideTheirCompany()
     {
         using var owner = await BillingBuyer();
@@ -88,15 +149,18 @@ public sealed partial class IdentityTenantTests
         using var vendor = await ConnectorVendor(TenantEndpoints.OnboardClients);
         var today = ManilaToday();
         var permitPath = $"/api/vendor/onboarding/{f.Subscriber}/companies/{f.Company}/invoice-permit";
+        var prefix = vatStatus == "VAT" ? "HQ-" : "SI-";
         var permit = new InvoicePermitInput(0, "QA-PTI-FIXTURE", today.AddDays(-1), today, today.AddDays(30),
-            "SI-", 6, 20, 20, "QA-ATP-FIXTURE", today.AddDays(-1), "QA-ACCREDITATION", ConfigureNumbering: true);
+            prefix, 6, 20, 20, "QA-ATP-FIXTURE", today.AddDays(-1), "QA-ACCREDITATION", ConfigureNumbering: true,
+            Ocn: "QA-OCN", BranchId: vatStatus == "VAT" ? f.Branch : null);
+        var scopePath = permitPath + (permit.BranchId is Guid branch ? "?branchId=" + branch : "");
         await Expect(Mutate(owner, permitPath, permit, HttpMethod.Put), HttpStatusCode.Forbidden);
         await Expect(Mutate(vendor, permitPath.Replace(f.Company.ToString(), Guid.NewGuid().ToString()), permit, HttpMethod.Put),
             HttpStatusCode.NotFound);
         await Expect(Mutate(vendor, permitPath, permit with { LastSerial = 1_000_000 }, HttpMethod.Put), HttpStatusCode.BadRequest);
         await Expect(Mutate(vendor, permitPath, permit, HttpMethod.Put), HttpStatusCode.OK);
         await Expect(Mutate(vendor, permitPath, permit, HttpMethod.Put), HttpStatusCode.Conflict);
-        Assert.Equal("SI-000020", (await Json(vendor, permitPath)).GetProperty("nextInvoiceNumber").GetString());
+        Assert.Equal(prefix + "000020", (await Json(vendor, scopePath)).GetProperty("nextInvoiceNumber").GetString());
 
         if (vatStatus == "NonVAT")
             await Expect(Mutate(vendor, $"/api/vendor/onboarding/{f.Subscriber}/companies/{f.Company}/taxpayer",
@@ -146,19 +210,25 @@ public sealed partial class IdentityTenantTests
         Assert.Equal(due, amounts.GetProperty("amountDue").GetString());
         using var pdf = await Mutate(owner, basePath + "/pdf-preview", input);
         Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
+        if (Environment.GetEnvironmentVariable("EFISCAL_PHASE6_PDF_OUTPUT") is { Length: > 0 } output)
+        {
+            Directory.CreateDirectory(output);
+            await File.WriteAllBytesAsync(Path.Combine(output, "statutory-permit-" + vatStatus + ".pdf"), await pdf.Content.ReadAsByteArrayAsync());
+        }
         using var previewFile = PdfReader.Open(await pdf.Content.ReadAsStreamAsync(), PdfDocumentOpenMode.Import);
         Assert.True(previewFile.PageCount > 0);
         Assert.Equal(before, await Balance(owner, f.Subscriber));
 
         var posted = await CommitDocument(owner, f, type, input, preview);
         var invoicePath = basePath + "/" + posted.GetProperty("id").GetGuid();
-        Assert.Equal("SI-000020", posted.GetProperty("number").GetString());
+        Assert.Equal(prefix + "000020", posted.GetProperty("number").GetString());
         var record = await Json(owner, invoicePath);
         var header = record.GetProperty("header");
         Assert.False(header.TryGetProperty("statutoryIdentity", out _));
         Assert.Equal("QA123", header.GetProperty("cwt").GetProperty("atc").GetString());
         Assert.Equal(payment, header.GetProperty("salePayment").GetString());
         Assert.Equal("QA-PTI-FIXTURE", header.GetProperty("invoicePermit").GetProperty("permitNumber").GetString());
+        Assert.Equal("QA-OCN", header.GetProperty("invoicePermit").GetProperty("ocn").GetString());
         Assert.Contains(record.GetProperty("audit").EnumerateArray(), x => x.GetProperty("action").GetString() == "Documents.CreditableWithholdingRecorded");
         await Db(async db =>
         {
@@ -175,7 +245,7 @@ public sealed partial class IdentityTenantTests
         await Expect(Mutate(vendor, permitPath, permit with { ExpectedRevision = 1 }, HttpMethod.Put), HttpStatusCode.BadRequest);
         await Expect(Mutate(vendor, permitPath, permit with { ExpectedRevision = 1, PermitNumber = "QA-NEW-PTI", LastSerial = 25 }, HttpMethod.Put),
             HttpStatusCode.OK);
-        Assert.Equal("SI-000021", (await Json(vendor, permitPath)).GetProperty("nextInvoiceNumber").GetString());
+        Assert.Equal(prefix + "000021", (await Json(vendor, scopePath)).GetProperty("nextInvoiceNumber").GetString());
         var afterChange = await Json(owner, invoicePath);
         Assert.Equal("QA-PTI-FIXTURE", afterChange.GetProperty("header").GetProperty("invoicePermit").GetProperty("permitNumber").GetString());
     }

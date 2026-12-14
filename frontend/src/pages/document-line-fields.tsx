@@ -4,9 +4,9 @@ import { asList, asText, optionLabel, type MasterFields, type MasterMenu, type M
 import { decimalEntry, transactionNumber, type DocumentLine, type DocumentType, type SourceLine } from '@/lib/document-api'
 import { EditorField, Reference } from './master-fields'
 
-export type Eligibility = { category: string; quantity: string; identityChecked: boolean; exclusiveUse: boolean; itemCovered: boolean; supportingEvidenceChecked: boolean; competingPromotion: boolean }
+export type Eligibility = { category: string; quantity: string; identityChecked: boolean; exclusiveUse: boolean; itemCovered: boolean; supportingEvidenceChecked: boolean; competingPromotion: boolean; programRequirementsChecked?: boolean }
 export type LineDraft = {
-  key: number; itemId: string; unitId: string; quantity: string; unitPrice: string; taxGroupId: string; discountGroupIds: string[] | null
+  key: number; itemId: string; unitId: string; quantity: string; unitPrice: string; taxGroupId: string; vatPricing?: string; discountGroupIds: string[] | null
   sourceLineId: string; externalLineKey: string; adjustmentAmount: string; description: string
   projectId: string; departmentId: string; locationId: string; accountId: string; custom: MasterFields; eligibility: Eligibility
 }
@@ -45,7 +45,7 @@ export function DiscountSelections({ id, label, base, values, change }: {
 }) {
   return <div className="doc-stack">
     {values.map((value, index) => <div className="doc-grid" key={index}>
-      <Reference searchable base={base} kind="discount-groups" id={id + '-' + index} label={label + ' ' + (index + 1)} value={value}
+      <Reference base={base} kind="discount-groups" id={id + '-' + index} label={label + ' ' + (index + 1)} value={value}
         onChange={next => change(values.map((x, n) => n === index ? next : x))} required />
       <Button type="button" variant="light" onClick={() => change(values.filter((_, n) => n !== index))}>Remove discount {index + 1}</Button>
     </div>)}
@@ -77,8 +77,8 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           <small>{transactionNumber(source.remainingQuantity)} {source.unitCode} remaining{credit && ' · ' + transactionNumber(source.remainingAmount) + ' creditable'}</small>
           {credit && <small>Original unit price {transactionNumber(source.unitPrice)}</small>}
         </div> : credit ? <span className="doc-line-source">Original invoice line</span> :
-          <Reference searchable base={master} kind="items" id={id + '-item'} label={'Item for line ' + (index + 1)}
-            value={line.itemId} onChange={itemId => change({ itemId, unitId: '' })} required disabled={linked} />}
+          <Reference base={master} kind="items" id={id + '-item'} label={'Item for line ' + (index + 1)}
+            value={line.itemId} onChange={itemId => change({ itemId, unitId: '', vatPricing: '' })} required disabled={linked} />}
       </div>
       {amountOnly ? <Field id={id + '-amount'} label={'Credit amount for line ' + (index + 1)}>
         <Input id={id + '-amount'} value={line.adjustmentAmount} onChange={event => change({ adjustmentAmount: event.target.value })}
@@ -88,14 +88,14 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           onBlur={() => formatEntry('quantity')} inputMode="decimal" required />
       </Field>}
       {!credit && <>
-        <Reference searchable base={master} kind="units" id={id + '-unit'} label={'Unit for line ' + (index + 1)}
+        <Reference base={master} kind="units" id={id + '-unit'} label={'Unit for line ' + (index + 1)}
           value={line.unitId} onChange={unitId => change(linked ? { unitId, unitPrice: '' } : { unitId })} emptyLabel="Base unit" />
         <Field id={id + '-price'} label="Unit price">
           <Input id={id + '-price'} aria-label={'Unit price override for line ' + (index + 1)} value={line.unitPrice} onChange={event => change({ unitPrice: event.target.value })}
             onBlur={() => formatEntry('unitPrice')} inputMode="decimal" placeholder={calculated ? transactionNumber(calculated.unitPrice) : 'Default price'} />
         </Field>
         <div className="doc-line-breakdown">
-          <Reference searchable base={master} kind="discount-groups" id={id + '-quick-discount'} label={'Discount for line ' + (index + 1)}
+          <Reference base={master} kind="discount-groups" id={id + '-quick-discount'} label={'Discount for line ' + (index + 1)}
             value={multiple ? 'multiple' : discounts === null ? '' : discounts[0] ?? 'none'} disabled={multiple}
             extraOptions={discountOptions} emptyLabel="Default discount"
             onChange={value => change({ discountGroupIds: !value ? null : value === 'none' ? [] : [value] })} />
@@ -104,8 +104,21 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           </output>}
         </div>
         <div className="doc-line-breakdown">
-          <Reference searchable base={master} kind="tax-groups" id={id + '-tax'} label={'Tax group for line ' + (index + 1)}
-            value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Default tax" />
+          <Reference base={master} kind="tax-groups" id={id + '-tax'} label={'VAT code for line ' + (index + 1)}
+            value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Default VAT code" />
+          <Field id={id + '-vat-pricing'} label={'VAT pricing for line ' + (index + 1)}>
+            <Select id={id + '-vat-pricing'} value={line.vatPricing ?? ''} disabled={linked}
+              onChange={event => change({ vatPricing: event.target.value })}>
+              <option value="">{calculated?.terms?.inclusive != null
+                ? (linked ? 'From source · ' : 'Default · ') + (calculated.terms.inclusive ? 'VAT inclusive' : 'VAT exclusive')
+                : linked ? 'From source' : 'Use default'}</option>
+              <option value="Exclusive">VAT exclusive</option>
+              <option value="Inclusive">VAT inclusive</option>
+            </Select>
+          </Field>
+          {calculated?.terms?.inclusive && <output aria-label={'Embedded VAT for line ' + (index + 1)}>
+            Embedded VAT {transactionNumber(calculated.vat)}
+          </output>}
         </div>
       </>}
       <div className="doc-line-total"><span>Amount</span><output aria-label={'Amount for line ' + (index + 1)}>{calculated ? transactionNumber(calculated.total) : '—'}</output></div>
@@ -138,7 +151,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
         </>}
         <details><summary>Accounting dimensions</summary>
           <div className="doc-grid">{(['projectId', 'departmentId', 'locationId', 'accountId'] as const).map((key, index) =>
-            <Reference searchable key={key} base={master} kind={key === 'accountId' ? 'accounts' : 'dimensions'} id={id + '-' + key}
+            <Reference key={key} base={master} kind={key === 'accountId' ? 'accounts' : 'dimensions'} id={id + '-' + key}
               label={['Project', 'Department', 'Location', 'Accounting account'][index]} value={line[key]} onChange={value => change({ [key]: value })} />)}</div>
         </details>
         <DocumentCustomFields id={id + '-custom'} type={type} line values={line.custom} change={custom => change({ custom })} master={master} menu={menu} />
@@ -150,8 +163,13 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
 
 function Proof({ id, proof, change }: { id: string; proof: Eligibility; change: (value: Eligibility) => void }) {
   const key = id + '-eligibility'
-  const choices = ['SeniorCitizen', 'PWD', 'CoveredPublication', 'DirectExport']
-  const special = ['SeniorCitizen', 'PWD'].includes(proof.category)
+  const programs: Record<string, string> = {
+    AthleteCoach: 'Confirmed the Philippine National Sports Team ID and booklet and the covered purchase.',
+    MedalOfValor: 'Confirmed the awardee or qualifying dependent and the covered purchase.',
+    SoloParent: 'Confirmed the Solo Parent ID and booklet, annual income below PHP 250,000, child age six or under, qualified seller and covered goods.',
+  }
+  const choices = ['SeniorCitizen', 'PWD', ...Object.keys(programs), 'CoveredPublication', 'DirectExport']
+  const special = ['SeniorCitizen', 'PWD', ...Object.keys(programs)].includes(proof.category)
   const flags = [
     ['identityChecked', 'Checked customer eligibility and identity'],
     ['exclusiveUse', 'Confirmed personal and exclusive use'],
@@ -160,12 +178,14 @@ function Proof({ id, proof, change }: { id: string; proof: Eligibility; change: 
     ['competingPromotion', 'A competing promotion is available'],
   ] as const
   return <div className="doc-stack">
-    <Field id={key} label="Eligibility scenario"><Select id={key} value={proof.category} onChange={e => change({ ...proof, category: e.target.value })}>
+    <Field id={key} label="Eligibility scenario"><Select id={key} value={proof.category} onChange={e => change({ ...proof, category: e.target.value, programRequirementsChecked: false })}>
       <option value="">Select if applicable</option>{choices.map(x => <option key={x} value={x}>{optionLabel(x)}</option>)}
     </Select></Field>
     {proof.category && <>
       {special && <Field id={key + '-quantity'} label="Eligible quantity"><Input id={key + '-quantity'} value={proof.quantity} inputMode="decimal"
         placeholder="Entire line" onChange={e => change({ ...proof, quantity: e.target.value })} /></Field>}
+      {programs[proof.category] && <label className="doc-check"><input type="checkbox" checked={!!proof.programRequirementsChecked}
+        onChange={event => change({ ...proof, programRequirementsChecked: event.target.checked })} />{programs[proof.category]}</label>}
       {flags.filter(([flag]) => special || ['itemCovered', 'supportingEvidenceChecked'].includes(flag)).map(([flag, label]) =>
         <label className="doc-check" key={flag}><input type="checkbox" checked={proof[flag]} onChange={e => change({ ...proof, [flag]: e.target.checked })} />{label}</label>)}
     </>}

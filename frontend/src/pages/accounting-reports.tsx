@@ -118,9 +118,9 @@ export function AccountingReports({ base, branch, branches = [], grants, reconci
         : kind !== 'custom' && <form className="report-panel" onSubmit={run}>
           <div className="form-grid"><PeriodFields prefix="accounting-report" initial={recentPeriod()} branch={branch} branches={branches} />
             {grants.includes('Customers.View') && <Reference id="accounting-report-customer" label="Customer" base={base + '/master-data'}
-              kind="customers" searchable emptyLabel="All customers" value={customer} onChange={setCustomer} />}
+              kind="customers" emptyLabel="All customers" value={customer} onChange={setCustomer} />}
             {kind === 'sales-item' && grants.includes('Items.View') && <Reference id="accounting-report-item" label="Item" base={base + '/master-data'}
-              kind="items" searchable emptyLabel="All items" value={item} onChange={setItem} />}
+              kind="items" emptyLabel="All items" value={item} onChange={setItem} />}
             <Field id="accounting-report-currency" label="Currency code"><Input id="accounting-report-currency" name="currency"
               maxLength={3} pattern="[A-Za-z]{3}" placeholder="All currencies" /></Field>
           </div>

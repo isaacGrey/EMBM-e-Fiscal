@@ -193,6 +193,8 @@ public sealed class EfiscalDbContext(DbContextOptions<EfiscalDbContext> options)
         {
             e.ToTable("InvoicePermitVersions");
             e.HasKey(x => new { x.SubscriberId, x.CompanyId, x.Revision });
+            e.HasOne<Branch>().WithMany().HasForeignKey(x => new { x.SubscriberId, x.CompanyId, x.BranchId })
+                .HasPrincipalKey(x => new { x.SubscriberId, x.CompanyId, x.Id }).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Company>().WithMany().HasForeignKey(x => new { x.SubscriberId, x.CompanyId })
                 .HasPrincipalKey(x => new { x.SubscriberId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         });

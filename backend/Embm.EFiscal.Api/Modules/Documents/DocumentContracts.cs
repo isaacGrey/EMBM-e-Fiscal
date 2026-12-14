@@ -11,7 +11,7 @@ namespace Embm.EFiscal.Api.Modules.Documents;
 internal record DocumentLineInput(Guid ItemId, Guid? UnitId, string? Quantity, string? UnitPrice, Guid? TaxGroupId,
     Guid[]? DiscountGroupIds, EligibilityProof? Eligibility, Guid? SourceLineId = null, string? AdjustmentAmount = null,
     string? Description = null, Guid? ProjectId = null, Guid? DepartmentId = null, Guid? LocationId = null,
-    Guid? AccountId = null, JsonElement? Custom = null, string? ExternalLineKey = null);
+    Guid? AccountId = null, JsonElement? Custom = null, string? ExternalLineKey = null, string? VatPricing = null);
 internal record DocumentInput(string? Action, DateOnly Date, Guid BranchId, Guid? CustomerId, string? Currency, Guid? PriceListId,
     DocumentLineInput[]? Lines, Guid[]? DocumentDiscountIds = null, Guid? SourceDocumentId = null, string? ExternalOrderKey = null,
     string? Recipient = null, Guid? PdfTemplateId = null, Guid? EmailTemplateId = null, string? Remarks = null,

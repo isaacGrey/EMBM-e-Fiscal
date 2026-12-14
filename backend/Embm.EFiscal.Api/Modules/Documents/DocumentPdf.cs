@@ -237,35 +237,47 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             if (layout.DocumentNotePosition == "after-items") DrawOptionalText(layout.DocumentNote);
             y += 10;
             DrawAnnexTotals(x, width);
-            Ensure(Leading * 5 + 24);
             y += 8;
+            Block("Amount due in words: " + InvoiceAmountWords.Format(document.AmountDue, document.Currency, document.Precision), x, width);
+            if (header.Cwt is { } withholding)
+                Block($"EWT {withholding.Atc} · {withholding.Classification} · {Money(withholding.Rate)}% of {PrintMoney(document, withholding.TaxBase)}", x, width);
             var identity = header.StatutoryIdentity;
-            var identityLabel = identity?.Category switch { "SeniorCitizen" => "Senior Citizen", "PWD" => "PWD", _ => "SC/PWD/NAAC/MOV/\nSolo Parent" };
-            var identityLeft = x + width * .47;
-            var identityWidth = width * .53;
-            AnnexRow(identityLeft, identityWidth, [.49, .51], [identityLabel + " ID No.", identity?.IdNumber ?? ""]);
-            Ensure(42);
-            var signatureTop = y;
-            AnnexRow(identityLeft, identityWidth, [.49, .51], [identityLabel + " signature", ""], minHeight: 42);
-            if (identity?.Signature is { } signature)
+            if (identity is not null)
             {
-                var signatureLeft = identityLeft + identityWidth * .49 + 4;
-                var scale = Math.Min((identityWidth * .51 - 8) / 1000, (y - signatureTop - 8) / 300);
-                foreach (var stroke in signature)
-                    for (var i = 1; i < stroke.Length; i++)
-                        Graphics.DrawLine(formLine, signatureLeft + stroke[i - 1].X * scale, signatureTop + 4 + stroke[i - 1].Y * scale,
-                            signatureLeft + stroke[i].X * scale, signatureTop + 4 + stroke[i].Y * scale);
+                var relief = document.Lines.Sum(line => line.Terms.ValueKind == JsonValueKind.Object ? line.Terms.Num("statutoryVatRelief") : 0m);
+                Ensure(Leading * (relief > 0m ? 3 : 2) + 48);
+                y += 8;
+                if (relief > 0m) Block("Statutory VAT relief: " + PrintMoney(document, relief), x, width);
+                var identityLabel = identity.Category switch
+                    {
+                        "SeniorCitizen" => "Senior Citizen", "PWD" => "PWD", "AthleteCoach" => "NAAC",
+                        "MedalOfValor" => "Medal of Valor", "SoloParent" => "Solo Parent", _ => "Statutory discount"
+                    };
+                var identityLeft = x + width * .47;
+                var identityWidth = width * .53;
+                AnnexRow(identityLeft, identityWidth, [.49, .51], [identityLabel + " ID No.", identity.IdNumber ?? ""]);
+                Ensure(42);
+                var signatureTop = y;
+                AnnexRow(identityLeft, identityWidth, [.49, .51], [identityLabel + " signature", ""], minHeight: 42);
+                if (identity.Signature is { } signature)
+                {
+                    var signatureLeft = identityLeft + identityWidth * .49 + 4;
+                    var scale = Math.Min((identityWidth * .51 - 8) / 1000, (y - signatureTop - 8) / 300);
+                    foreach (var stroke in signature)
+                        for (var i = 1; i < stroke.Length; i++)
+                            Graphics.DrawLine(formLine, signatureLeft + stroke[i - 1].X * scale, signatureTop + 4 + stroke[i - 1].Y * scale,
+                                signatureLeft + stroke[i].X * scale, signatureTop + 4 + stroke[i].Y * scale);
+                }
             }
             if (layout.DocumentFooterPosition == "before-permit") DrawOptionalText(layout.DocumentFooter);
             y += 10;
             var permit = header.InvoicePermit;
-            if (permit is null)
-                AnnexRow(margin, Width, [.51, .49], ["Permit to Issue (PTI) No.\nDate issued", "Authority to Print No. / OCN\nDate issued\nApproved serial range"]);
-            else
+            if (permit is not null)
             {
                 var first = permit.Prefix + permit.FirstSerial.ToString("D" + permit.Digits, CultureInfo.InvariantCulture);
                 var last = permit.Prefix + permit.LastSerial.ToString("D" + permit.Digits, CultureInfo.InvariantCulture);
-                var authority = permit.AuthorityToPrint is null ? "" : $"ATP / OCN {permit.AuthorityToPrint}\nATP issued {permit.AuthorityToPrintIssuedOn:yyyy-MM-dd}\n";
+                var authority = permit.AuthorityToPrint is null ? "" : $"ATP No. {permit.AuthorityToPrint}\nATP issued {permit.AuthorityToPrintIssuedOn:yyyy-MM-dd}\n";
+                if (permit.Ocn is not null) authority += $"OCN {permit.Ocn}\n";
                 var accreditation = permit.AccreditationNumber is null ? "" : $"\nAccreditation {permit.AccreditationNumber}";
                 AnnexRow(margin, Width, [.51, .49],
                     [$"PTI No. {permit.PermitNumber}\nIssued {permit.IssuedOn:yyyy-MM-dd}\nValidity {permit.ValidFrom:yyyy-MM-dd} to {permit.ValidThrough:yyyy-MM-dd}",
@@ -301,6 +313,7 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
                     continueHeader: headers);
             }
             var minimumRows = parties.Seller.VatStatus == "NonVAT" ? 5 : 4;
+            if (header.StatutoryIdentity is not null && header.InvoicePermit is not null) minimumRows = 2;
             if (layout.DocumentNotePosition == "after-items" && !string.IsNullOrWhiteSpace(layout.DocumentNote)) minimumRows--;
             if (layout.DocumentFooterPosition == "before-permit" && !string.IsNullOrWhiteSpace(layout.DocumentFooter)) minimumRows--;
             for (var blank = document.Lines.Count; blank < minimumRows; blank++)

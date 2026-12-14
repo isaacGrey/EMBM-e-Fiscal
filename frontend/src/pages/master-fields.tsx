@@ -5,13 +5,14 @@ import { SearchDropdown } from '@/components/search-dropdown'
 import { api, errorMessage } from '@/lib/account-api'
 import { asList, asObject, asText, masterQueryKey, optionLabel, type LookupRow, type MasterField, type MasterMenu, type MasterValue } from '@/lib/master-data'
 
-export function Reference({ base, kind, id, label, value, onChange, required = false, disabled = false, emptyLabel = 'Select a record', error, extraOptions = [], searchable = false }: {
+export function Reference({ base, kind, id, label, value, onChange, required = false, disabled = false, emptyLabel = 'Select a record', error, extraOptions = [], accountType }: {
   base: string; kind: string; id: string; label: string; value: string; onChange: (value: string) => void
-  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string; extraOptions?: { value: string; label: string }[]; searchable?: boolean
+  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string; extraOptions?: { value: string; label: string }[]; accountType?: string
 }) {
   const [search, setSearch] = useState('')
   const params = new URLSearchParams()
   if (search) params.set('q', search)
+  if (accountType) params.set('accountType', accountType)
   if (value && !extraOptions.some(option => option.value === value)) params.set('include', value)
   const suffix = params.toString()
   const query = useQuery({ queryKey: [...masterQueryKey(base), 'lookup', kind, suffix],
@@ -20,16 +21,11 @@ export function Reference({ base, kind, id, label, value, onChange, required = f
   const options = [...extraOptions, ...(query.data ?? []).map(item => ({
     value: item.id, label: item.code + ' · ' + item.name + (item.active ? '' : ' (inactive)'),
   }))]
-  return <div className={searchable ? 'master-reference searchable-reference' : 'master-reference'}>
+  return <div className="master-reference searchable-reference">
     <Field id={id} label={label} error={error}>
-      <div className={searchable ? 'record-select' : undefined}><Select id={id} value={value} required={required} disabled={disabled || query.isPending} onChange={event => onChange(event.target.value)}>
-        <option value="">{query.isPending ? 'Loading records…' : emptyLabel}</option>
-        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </Select>{searchable && !disabled && <SearchDropdown id={id} label={label} options={options} loading={query.isFetching}
-        onSearch={setSearch} choose={onChange} />}</div>
+      <SearchDropdown id={id} label={label} options={options} value={value} emptyLabel={emptyLabel}
+        disabled={disabled} required={required} loading={query.isFetching} onSearch={setSearch} choose={onChange} />
     </Field>
-    {!searchable && !disabled && (query.data?.length === 50 || search) && <Input type="search" aria-label={'Search ' + label.toLowerCase()} value={search}
-      placeholder="Search by code or name" maxLength={120} onChange={event => setSearch(event.target.value)} />}
     {query.isError && <ErrorState>{errorMessage(query.error)}</ErrorState>}
   </div>
 }
@@ -46,7 +42,9 @@ export function EditorField({ field, id, value, change, base, menu, kind, disabl
     <option value="">Select an option</option>{options.map(x => <option key={x.value} value={x.value}>{x.label}</option>)}
   </Select>
   if (field.reference) return <Reference id={id} label={field.label} kind={field.reference} base={base} value={text} onChange={change}
-    required={field.required} disabled={disabled} error={error} searchable />
+    required={field.required} disabled={disabled} error={error}
+    accountType={kind === 'ewt-codes' ? 'Asset,Liability' :
+      ({ inventoryAccount: 'Asset', costAccount: 'Expense', salesAccount: 'Revenue', expenseAccount: 'Expense' } as Record<string, string>)[field.key]} />
   if (field.type === 'boolean') return <label className="master-check"><input id={id} type="checkbox" checked={value === true}
     onChange={event => change(event.target.checked)} /> {field.label}</label>
   if (field.type === 'record-types') return <fieldset className="master-nested">

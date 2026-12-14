@@ -7,9 +7,9 @@ internal record TaxTreatment(string Classification, bool Inclusive, MidpointRoun
 internal record PriceSelection(decimal UnitPrice, Guid UnitId, decimal BaseFactor, Guid? PriceListId, Guid? PriceEntryId, int? PriceListRevision = null, int? PriceEntryRevision = null);
 internal record CurrencySelection(string Code, int Precision, decimal ExchangeRate, DateOnly? RateDate, string? Source, Guid? RateId = null, int? RateRevision = null);
 internal record EligibilityProof(string? Category, string? Quantity, bool IdentityChecked, bool ExclusiveUse, bool ItemCovered,
-    bool SupportingEvidenceChecked, bool CompetingPromotion);
+    bool SupportingEvidenceChecked, bool CompetingPromotion, bool ProgramRequirementsChecked = false);
 internal record PreviewLine(Guid ItemId, Guid? UnitId, string? Quantity, string? UnitPrice, Guid? TaxGroupId,
-    Guid[]? DiscountGroupIds, EligibilityProof? Eligibility);
+    Guid[]? DiscountGroupIds, EligibilityProof? Eligibility, string? VatPricing = null);
 internal record PreviewInput(string? Purpose, DateOnly Date, string? Currency, Guid? CustomerId, Guid? PriceListId,
     PreviewLine[]? Lines, Guid[]? DocumentDiscountIds);
 internal record PriceInput(DateOnly Date, Guid ItemId, Guid? UnitId, string? Quantity, string? Currency, Guid? CustomerId, Guid? PriceListId);
@@ -69,16 +69,18 @@ internal static class FinancialMath
         var statutory = line.Discounts.Where(x => x.Scope == "Statutory").Sum(x => x.Amount);
         var vatRate = tax.Components.SingleOrDefault(x => x.Kind == "VAT")?.Rate / 100m ?? 0;
         var unroundedNet = tax.Inclusive ? quote / (1m + vatRate) : quote;
-        var net = Round(unroundedNet, precision, tax.Rounding);
+        var exemptDiscount = line.StatutoryPortion > 0 ? statutory : 0m;
+        var regularDiscount = statutory - exemptDiscount;
+        var net = Round(unroundedNet, precision, tax.Rounding) - regularDiscount;
         var taxable = tax.Classification == "VATable" ? net : 0;
-        var exempt = (tax.Classification == "VATExempt" ? net : 0) + line.StatutoryBase - statutory;
-        var vat = tax.Inclusive ? quote - net : Round(taxable * vatRate, precision, tax.Rounding);
-        var total = net + vat + line.StatutoryBase - statutory;
-        var income = Withholding(tax, "CreditableWithholding", net + line.StatutoryBase - statutory, total, precision);
-        var vatWithholding = Withholding(tax, "WithholdingVAT", net + line.StatutoryBase - statutory, total, precision);
+        var exempt = (tax.Classification == "VATExempt" ? net : 0) + line.StatutoryBase - exemptDiscount;
+        var vat = tax.Inclusive && regularDiscount == 0 ? quote - net : Round(taxable * vatRate, precision, tax.Rounding);
+        var total = net + vat + line.StatutoryBase - exemptDiscount;
+        var income = Withholding(tax, "CreditableWithholding", net + line.StatutoryBase - exemptDiscount, total, precision);
+        var vatWithholding = Withholding(tax, "WithholdingVAT", net + line.StatutoryBase - exemptDiscount, total, precision);
         MasterRegistry.Need(income + vatWithholding <= total, "tax", "Withholding exceeds the invoice total.");
         return new(taxable, exempt, tax.Classification == "ZeroRated" ? net : 0, tax.Classification == "NonVAT" ? net : 0,
-            vat, total, income, vatWithholding, tax.Inclusive ? 0 : total - (unroundedNet + taxable * vatRate + line.StatutoryBase - statutory));
+            vat, total, income, vatWithholding, tax.Inclusive ? 0 : total - (unroundedNet - regularDiscount + taxable * vatRate + line.StatutoryBase - exemptDiscount));
     }
 
     private static decimal Withholding(TaxTreatment tax, string kind, decimal net, decimal total, int precision)

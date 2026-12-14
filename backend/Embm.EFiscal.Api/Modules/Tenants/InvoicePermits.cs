@@ -23,16 +23,18 @@ internal sealed class InvoicePermitVersion
     public string? AuthorityToPrint { get; set; }
     public DateOnly? AuthorityToPrintIssuedOn { get; set; }
     public string? AccreditationNumber { get; set; }
+    public string? Ocn { get; set; }
+    public Guid? BranchId { get; set; }
     public Guid ActorId { get; set; }
     public DateTimeOffset SavedAt { get; set; }
 
     public InvoicePermitStamp Snapshot() => new(Revision, PermitNumber, IssuedOn, ValidFrom, ValidThrough,
-        Prefix, Digits, FirstSerial, LastSerial, AuthorityToPrint, AuthorityToPrintIssuedOn, AccreditationNumber);
+        Prefix, Digits, FirstSerial, LastSerial, AuthorityToPrint, AuthorityToPrintIssuedOn, AccreditationNumber, Ocn, BranchId);
 }
 
 internal record InvoicePermitStamp(int Revision, string PermitNumber, DateOnly IssuedOn, DateOnly ValidFrom, DateOnly ValidThrough,
     string Prefix, int Digits, long FirstSerial, long LastSerial, string? AuthorityToPrint,
-    DateOnly? AuthorityToPrintIssuedOn, string? AccreditationNumber)
+    DateOnly? AuthorityToPrintIssuedOn, string? AccreditationNumber, string? Ocn = null, Guid? BranchId = null)
 {
     public string? BlockReason(DocumentNumberSeries? series, long sequence, DateOnly invoiceDate, DateOnly issuanceDate)
     {
@@ -46,14 +48,15 @@ internal record InvoicePermitStamp(int Revision, string PermitNumber, DateOnly I
 
 public sealed record InvoicePermitInput(int ExpectedRevision, string? PermitNumber, DateOnly IssuedOn, DateOnly ValidFrom,
     DateOnly ValidThrough, string? Prefix, int Digits, long FirstSerial, long LastSerial, string? AuthorityToPrint,
-    DateOnly? AuthorityToPrintIssuedOn, string? AccreditationNumber, bool ConfigureNumbering = false);
+    DateOnly? AuthorityToPrintIssuedOn, string? AccreditationNumber, bool ConfigureNumbering = false, string? Ocn = null, Guid? BranchId = null);
 
 internal static class InvoicePermits
 {
-    public static Task<InvoicePermitVersion?> Current(EfiscalDbContext db, Guid subscriberId, Guid companyId, CancellationToken ct) =>
+    public static Task<InvoicePermitVersion?> Current(EfiscalDbContext db, Guid subscriberId, Guid companyId, CancellationToken ct, Guid? branchId = null, bool companyFallback = false) =>
         db.Set<InvoicePermitVersion>().AsNoTracking()
-            .Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId)
-            .OrderByDescending(x => x.Revision).FirstOrDefaultAsync(ct);
+            .Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId &&
+                (x.BranchId == branchId || companyFallback && x.BranchId == null))
+            .OrderByDescending(x => x.BranchId != null).ThenByDescending(x => x.Revision).FirstOrDefaultAsync(ct);
 
     public static void Map(RouteGroupBuilder onboarding)
     {
@@ -68,21 +71,24 @@ internal static class InvoicePermits
          where subscriber.Id == subscriberId && company.Id == companyId && subscriber.DevelopmentFixture == environment.IsDevelopment()
          select company).SingleOrDefaultAsync(ct);
 
-    private static async Task<IResult> View(Guid subscriberId, Guid companyId, EfiscalDbContext db, DocumentSettings settings,
+    private static async Task<IResult> View(Guid subscriberId, Guid companyId, Guid? branchId, EfiscalDbContext db, DocumentSettings settings,
         IWebHostEnvironment environment, CancellationToken ct)
     {
         var company = await VendorCompany(db, subscriberId, companyId, environment, ct);
         if (company is null) return TenantAccess.Missing();
-        var permit = (await Current(db, subscriberId, companyId, ct))?.Snapshot();
+        var branches = await db.Branches.AsNoTracking().Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId)
+            .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name }).ToArrayAsync(ct);
+        if (branchId.HasValue && branches.All(x => x.Id != branchId)) return TenantAccess.Missing();
+        var permit = (await Current(db, subscriberId, companyId, ct, branchId))?.Snapshot();
         var today = RegulatoryEligibility.ManilaDate(DateTimeOffset.UtcNow);
         var date = permit is not null && permit.ValidFrom > today ? permit.ValidFrom : today;
         var series = await settings.Series(subscriberId, companyId).AsNoTracking()
-            .Where(x => x.Type == "SalesInvoice" && x.BranchId == null && x.EffectiveFrom <= date)
+            .Where(x => x.Type == "SalesInvoice" && x.BranchId == branchId && x.EffectiveFrom <= date)
             .OrderByDescending(x => x.Revision).FirstOrDefaultAsync(ct);
         var next = series is null ? 0 : await settings.NextSequence(series, ct);
         var nextInvoiceNumber = series is null || next > DocumentSettings.Maximum(series.Digits)
             ? null : series.Prefix + next.ToString("D" + series.Digits, CultureInfo.InvariantCulture);
-        return Results.Ok(new { company.RegisteredName, permit, nextInvoiceNumber, numberingEffectiveFrom = series?.EffectiveFrom,
+        return Results.Ok(new { company.RegisteredName, permit, branches, nextInvoiceNumber, numberingEffectiveFrom = series?.EffectiveFrom,
             numberingStatus = permit?.BlockReason(series, next, date, date) });
     }
 
@@ -91,11 +97,16 @@ internal static class InvoicePermits
     {
         if (await VendorCompany(db, subscriberId, companyId, environment, ct) is null) return TenantAccess.Missing();
         await using var tx = await db.LockSubscriberAsync(subscriberId, ct);
-        var current = await Current(db, subscriberId, companyId, ct);
+        if (input.BranchId is Guid branchId && !await db.Branches.AnyAsync(x =>
+            x.SubscriberId == subscriberId && x.CompanyId == companyId && x.Id == branchId, ct))
+            return TenantAccess.Missing();
+        var current = await Current(db, subscriberId, companyId, ct, input.BranchId);
         if (input.ExpectedRevision != (current?.Revision ?? 0))
             return ApiSupport.Problem(409, "The permit settings changed. Reload before saving.");
         if (Validate(input) is { } error) return error;
         var row = Version(subscriberId, companyId, http.UserId(), input);
+        row.Revision = 1 + (await db.Set<InvoicePermitVersion>().Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId)
+            .MaxAsync(x => (int?)x.Revision, ct) ?? 0);
         if (input.ConfigureNumbering)
         {
             try { await ConfigureNumbering(settings, row, ct); }
@@ -113,6 +124,7 @@ internal static class InvoicePermits
         var prefix = input.Prefix?.Trim().ToUpperInvariant();
         if (!ValidReference(input.PermitNumber) ||
             (input.AuthorityToPrint is not null && !ValidReference(input.AuthorityToPrint)) ||
+            (input.Ocn is not null && !ValidReference(input.Ocn)) ||
             (input.AccreditationNumber is not null && !ValidReference(input.AccreditationNumber)))
             return ApiSupport.Invalid("permitNumber", "Enter the PTI number and valid authorization references.");
         if (input.IssuedOn.Year < 2000 || input.ValidThrough.Year > 2199 || input.IssuedOn > input.ValidFrom ||
@@ -133,13 +145,13 @@ internal static class InvoicePermits
             PermitNumber = input.PermitNumber!.Trim(), IssuedOn = input.IssuedOn, ValidFrom = input.ValidFrom, ValidThrough = input.ValidThrough,
             Prefix = input.Prefix!.Trim().ToUpperInvariant(), Digits = input.Digits, FirstSerial = input.FirstSerial, LastSerial = input.LastSerial,
             AuthorityToPrint = input.AuthorityToPrint?.Trim(), AuthorityToPrintIssuedOn = input.AuthorityToPrintIssuedOn,
-            AccreditationNumber = input.AccreditationNumber?.Trim(), ActorId = actor, SavedAt = DateTimeOffset.UtcNow
+            AccreditationNumber = input.AccreditationNumber?.Trim(), Ocn = input.Ocn?.Trim(), BranchId = input.BranchId, ActorId = actor, SavedAt = DateTimeOffset.UtcNow
         };
 
     private static async Task ConfigureNumbering(DocumentSettings settings, InvoicePermitVersion permit, CancellationToken ct)
     {
         var companySeries = settings.Series(permit.SubscriberId, permit.CompanyId).Where(x => x.Type == "SalesInvoice");
-        var current = await companySeries.Where(x => x.BranchId == null).OrderByDescending(x => x.Revision).FirstOrDefaultAsync(ct);
+        var current = await companySeries.Where(x => x.BranchId == permit.BranchId).OrderByDescending(x => x.Revision).FirstOrDefaultAsync(ct);
         var previousNext = await companySeries.Where(x => x.Prefix == permit.Prefix).MaxAsync(x => (long?)x.NextNumber, ct);
         var next = Math.Max(permit.FirstSerial, previousNext ?? 0);
         MasterRegistry.Need(next <= permit.LastSerial, "serialRange", "The approved range ends before the next available invoice number.");
@@ -147,7 +159,7 @@ internal static class InvoicePermits
             current.EffectiveFrom <= permit.ValidFrom && current.NextNumber == next)
             return;
         await settings.AddSeries(permit.SubscriberId, permit.CompanyId, permit.ActorId, "SalesInvoice",
-            new(null, permit.ValidFrom, permit.Prefix, permit.Digits, next, current?.Revision ?? 0), ct);
+            new(permit.BranchId, permit.ValidFrom, permit.Prefix, permit.Digits, next, current?.Revision ?? 0), ct);
     }
 
     private static bool ValidReference(string? value) => ApiSupport.Text(value, 80) && value!.All(c => !char.IsControl(c));

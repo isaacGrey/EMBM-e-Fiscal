@@ -107,6 +107,8 @@ internal static partial class DocumentEndpoints
             && (x.Id == doc.SourceDocumentId || x.SourceDocumentId == doc.Id)).OrderByDescending(x => x.Date).Take(100).ToArrayAsync(ct);
         var file = await db.IssuedDocumentFiles.Where(x => x.SubscriberId == subscriber && x.CompanyId == company && x.DocumentId == id)
             .Select(x => new { x.Sha256, x.RenderedAt }).SingleOrDefaultAsync(ct);
+        var accountingConfirmed = await db.ExternalDocumentIdentities.AsNoTracking().AnyAsync(
+            x => x.SubscriberId == subscriber && x.CompanyId == company && x.DocumentId == id, ct);
         var delivery = await Attempts(db, subscriber, company, id).Take(100).ToArrayAsync(ct);
         var audit = await (from entry in db.SecurityAudits.AsNoTracking()
             where entry.SubscriberId == subscriber && entry.TargetId == id && (entry.CompanyId == null || entry.CompanyId == company)
@@ -122,7 +124,7 @@ internal static partial class DocumentEndpoints
             templates = new { pdf = template.Pdf is null ? null : new { template.Pdf.Id, template.Pdf.Name, template.Pdf.Version },
                 email = template.Email is null ? null : new { template.Email.Id, template.Email.Name, template.Email.Version } },
             lines = doc.Lines.OrderBy(x => x.Position).Select(DocumentDtos.Line), doc.Processing.Rendering, doc.Processing.ElectronicDelivery,
-            doc.Processing.Accounting, doc.Processing.Regulator, file, related = related.Select(DocumentDtos.Receipt), delivery, audit });
+            doc.Processing.Accounting, accountingConfirmed, doc.Processing.Regulator, file, related = related.Select(DocumentDtos.Receipt), delivery, audit });
     }
 
     private static IQueryable<DocumentDeliveryAttempt> Attempts(EfiscalDbContext db, Guid subscriber, Guid company, Guid? document = null) =>

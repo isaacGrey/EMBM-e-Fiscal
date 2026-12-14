@@ -10,7 +10,7 @@ import { MasterImportPanel } from './master-import'
 import { CalculationPreview } from './master-calculation'
 import './master-data.css'
 
-const fiscalSetup = ['tax-groups', 'discount-groups', 'withholding-reference']
+const fiscalSetup = ['tax-groups', 'discount-groups', 'ewt-codes', 'withholding-reference']
 
 export function MasterData({ base, section }: { base: string; section: string }) {
   const navigate = useNavigate()
@@ -32,7 +32,7 @@ export function MasterData({ base, section }: { base: string; section: string })
           <option key={item.key} value={item.key}>{item.label}</option>)}</optgroup>
         <optgroup label="Philippine tax and discount setup">{data.definitions.filter(item => fiscalSetup.includes(item.key)).map(item =>
           <option key={item.key} value={item.key}>{item.label}</option>)}
-          {tax && <option value="withholding-reference">Withholding Tax</option>}
+          {tax && <option value="withholding-reference">Withholding references</option>}
         </optgroup>
         {data.canCalculate && <option value="calculator">Calculation Preview</option>}
       </Select></Field>
@@ -44,7 +44,7 @@ export function MasterData({ base, section }: { base: string; section: string })
           target="_blank" rel="noreferrer">Official source</a>}
       </li>)}</ul> : <p>There are no published withholding references.</p>}
       <p>Confirm the payer, payment type and applicable rate. Special categories have their own rates.</p>
-      {tax?.canWrite && <p>In <Link className="text-link" to={masterRoot + '/tax-groups'}>Tax Groups</Link>, create an active, exclusive Other tax group with a single Creditable Withholding component on Net sales. Leave the item category and customer group blank to offer the rate in this company's Sales Invoice CWT dropdown.</p>}
+      {tax?.canWrite && <p>Use <Link className="text-link" to={masterRoot + '/ewt-codes'}>EWT</Link> to configure a code for an authorized payment classification.</p>}
     </section>
       : calculation ? data.canCalculate ? <CalculationPreview key={base} base={base} /> : <ErrorState>Calculation preview is unavailable for this role.</ErrorState>
       : <Records key={base + definition.key} base={base} menu={data} definition={definition} />}
@@ -72,6 +72,9 @@ function Records({ base, menu, definition }: { base: string; menu: MasterMenu; d
   const detail = useQuery({ queryKey: [...masterQueryKey(base), 'record', definition.key, selected],
     queryFn: () => api<MasterDetail>(path + '/' + selected), enabled: !!selected && (mode === 'view' || mode === 'edit'), retry: false })
   const bulk = ['customers', 'items', 'accounts'].includes(definition.key)
+  const includesPhp = definition.key === 'currencies' && status !== 'false' &&
+    ['php', 'philippine peso'].some(value => value.includes(search.trim().toLowerCase()))
+  const showPhp = includesPhp && page === 1
   const filterField = definition.fields.find(field => field.type === 'choice')
   const opener = useRef<HTMLElement | null>(null)
   const modalOpen = mode === 'create' || mode === 'edit' || mode === 'view'
@@ -89,7 +92,7 @@ function Records({ base, menu, definition }: { base: string; menu: MasterMenu; d
     {notice && <p className="master-notice" role="status">{notice}</p>}
     <section className="master-panel" aria-labelledby="master-list-heading">
       <div className="master-toolbar"><div><h2 id="master-list-heading">{definition.label}</h2>
-        {list.data && <p>{list.data.total} {list.data.total === 1 ? 'record' : 'records'}</p>}</div>
+        {list.data && <p>{list.data.total + Number(includesPhp)} {list.data.total + Number(includesPhp) === 1 ? 'record' : 'records'}</p>}</div>
         <div className="master-actions">
           {definition.canWrite && <Button type="button" onClick={() => open('create')}><Plus size={16} /> New {singular(definition.label)}</Button>}
           {definition.canImport && <>
@@ -113,7 +116,7 @@ function Records({ base, menu, definition }: { base: string; menu: MasterMenu; d
         }}><option value="">All</option>{filterField.choices?.map(item => <option key={item} value={item}>{optionLabel(item)}</option>)}</Select></Field>}
       </div>
       {list.isPending ? <LoadingState label="Loading records…" /> : list.isError ? <ErrorState>{errorMessage(list.error)}</ErrorState>
-        : list.data.items.length ? <>
+        : list.data.items.length || showPhp ? <>
           <div className="master-table" role="region" aria-label={definition.label + ' table'} tabIndex={0}>
             <Table aria-label={definition.label}><thead><tr>
               {([['code', 'Code'], ['name', 'Name'], ['active', 'Status'], ['updatedAt', 'Updated']] as [SortKey, string][]).map(([key, title]) =>
@@ -121,7 +124,9 @@ function Records({ base, menu, definition }: { base: string; menu: MasterMenu; d
                   <button type="button" className="master-sort" onClick={() => order(key)}>{title}
                     {sort.key === key && (sort.descending ? <ArrowDown size={14} /> : <ArrowUp size={14} />)}</button></th>)}
               {definition.effective && <th scope="col">Rule status</th>}
-            </tr></thead><tbody>{list.data.items.map(row => <tr key={row.id}>
+            </tr></thead><tbody>
+            {showPhp && <tr><td>PHP</td><td>Philippine Peso</td><td><Badge tone="success">Active · Built-in default</Badge></td><td>—</td></tr>}
+            {list.data.items.map(row => <tr key={row.id}>
               <td>{row.code}</td><td><button className="text-link" type="button" onClick={() => open('view', row.id)}>{row.name}</button></td>
               <td><Badge tone={row.active ? 'success' : 'neutral'}>{row.active ? 'Active' : 'Inactive'}</Badge></td>
               <td>{manilaTimestamp.format(new Date(row.updatedAt))}</td>

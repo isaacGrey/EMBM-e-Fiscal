@@ -100,7 +100,7 @@ export function ReportBuilder({ base, branch, grants, branches = [] }: { base: s
             {types.map(type => <option key={type} value={type}>{documentLabels[type]}</option>)}
           </Select></Field>
           {grants.includes('Customers.View') && <Reference id="report-customer" label="Customer" base={base + '/master-data'} kind="customers"
-            searchable value={customer} onChange={setCustomer} emptyLabel="All customers" />}
+            value={customer} onChange={setCustomer} emptyLabel="All customers" />}
           <Field id="report-branch" label="Branch"><Select id="report-branch" name="branch" defaultValue={branch ?? ''}>
             <option value="">All branches</option>{branches.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </Select></Field>

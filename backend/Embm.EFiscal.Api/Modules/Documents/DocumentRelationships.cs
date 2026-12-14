@@ -173,7 +173,7 @@ internal sealed class DocumentRelationships(EfiscalDbContext db, IExternalSalesO
             Need(source.StatutoryDiscount == 0 && source.IncomeWithholding == 0 && source.VatWithholding == 0,
                 "lines", "This adjustment requires review of the original statutory or withholding scenario.");
             Need((requested.ItemId == Guid.Empty || requested.ItemId == source.ItemId) && (requested.UnitId is null || requested.UnitId == source.UnitId)
-                && requested.UnitPrice is null && requested.TaxGroupId is null && requested.DiscountGroupIds is null && requested.Eligibility is null,
+                && requested.UnitPrice is null && requested.TaxGroupId is null && requested.VatPricing is null && requested.DiscountGroupIds is null && requested.Eligibility is null,
                 "lines", "Keep the committed item, unit, tax and discount terms for Credit Memo adjustments.");
             var prior = historical is null ? priorLines[source.Id] : historicalPrior;
             var remainingQuantity = source.Quantity - prior.Sum(x => x.Quantity);

@@ -213,7 +213,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         itemId: line.itemId || '00000000-0000-0000-0000-000000000000', unitId: optional(line.unitId),
         quantity: amountOnly ? null : optional(decimalEntry(line.quantity.trim())),
         unitPrice: credit ? null : optional(decimalEntry(line.unitPrice.trim())),
-        taxGroupId: credit ? null : optional(line.taxGroupId), discountGroupIds: credit ? null : line.discountGroupIds,
+        taxGroupId: credit ? null : optional(line.taxGroupId), vatPricing: !credit && sourcing === "direct" ? optional(line.vatPricing ?? "") : null, discountGroupIds: credit ? null : line.discountGroupIds,
         eligibility: !credit && line.eligibility.category ? { ...line.eligibility, quantity: optional(line.eligibility.quantity) } : null,
         sourceLineId: optional(line.sourceLineId), externalLineKey: optional(line.externalLineKey),
         adjustmentAmount: amountOnly ? optional(decimalEntry(line.adjustmentAmount.trim())) : null, description: optional(line.description),
@@ -341,7 +341,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         <fieldset className="doc-layout doc-fieldset" disabled={!!busy || uncertain}>
           <div className="doc-entry-fields doc-stack">
             <div className="doc-compact-header" role="group" aria-label="Transaction header">
-                {sourcing !== 'external' ? <Reference searchable base={master} id="doc-customer" label="Customer" kind="customers"
+                {sourcing !== 'external' ? <Reference base={master} id="doc-customer" label="Customer" kind="customers"
                   value={selectedCustomer} required onChange={changeCustomer} />
                   : <p className="doc-note">Customer from the connected document</p>}
                 <Field id="doc-date" label="Document date"><Input id="doc-date" type="date" value={date}
@@ -350,35 +350,33 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                     setDate(e.target.value)
                     if (cwtChoices.some(choice => choice.company && choice.id === cwt.choice)) setCwt(emptyCwt)
                   }} required /></Field>
-                <Field id="doc-branch" label="Document branch"><div className="record-select">
-                  <Select id="doc-branch" value={branchId} required onChange={e => { modify(); setBranchId(e.target.value) }}>
-                    <option value="">Select branch</option>{options.branches.map(x => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
-                  </Select><SearchDropdown id="doc-branch" label="Document branch" onSearch={setBranchSearch}
-                    options={options.branches.map(x => ({ value: x.id, label: x.code + ' · ' + x.name }))
-                      .filter(x => x.label.toLowerCase().includes(branchSearch.trim().toLowerCase()))}
+                <Field id="doc-branch" label="Document branch">
+                  <SearchDropdown id="doc-branch" label="Document branch" value={branchId} emptyLabel="Select branch" onSearch={setBranchSearch}
+                    options={options.branches.filter(x => !branchSearch || x.id === branchId ||
+                      (x.code + ' ' + x.name).toLowerCase().includes(branchSearch.trim().toLowerCase()))
+                      .map(x => ({ value: x.id, label: x.code + ' · ' + x.name }))}
                     choose={value => { modify(); setBranchId(value) }} />
-                </div></Field>
+                </Field>
                 <Field id="doc-currency" label="Currency">
-                  {sourcing === 'direct' ? <Select id="doc-currency" value={currency} onChange={e => { modify(); setCurrency(e.target.value) }}>
-                    <option value="">{defaultCurrencyLabel}</option><option value="PHP">PHP</option>
-                    {options.currencies.filter(choice => choice.code !== 'PHP').map(choice =>
-                      <option key={choice.id} value={choice.code}>{choice.code} · {choice.name}</option>)}
-                  </Select> : <Input id="doc-currency" readOnly value={sourceCurrency} placeholder="From source" />}
+                  {sourcing === 'direct' ? <SearchDropdown id="doc-currency" label="Currency" value={currency}
+                    emptyLabel={defaultCurrencyLabel} onSearch={() => {}}
+                    options={[{ value: 'PHP', label: 'PHP · Philippine Peso' },
+                      ...options.currencies.filter(choice => choice.code !== 'PHP').map(choice => ({ value: choice.code, label: choice.code + ' · ' + choice.name }))]}
+                    choose={value => { modify(); setCurrency(value) }} />
+                    : <Input id="doc-currency" readOnly value={sourceCurrency} placeholder="From source" />}
                 </Field>
             </div>
             {(credit || showSource) && <div className="doc-source-header">
                 {showSource && <>
                   <Field id="doc-source" label={credit ? 'Original Sales Invoice' : 'Committed Sales Order'}>
-                    <div className="record-select"><Select id="doc-source" value={sourceId} required={credit || sourcing === 'internal'}
-                      onChange={e => selectSource(e.target.value)}>
-                      <option value="">{pick.isFetching ? 'Loading customer documents…' : pick.data?.length === 0
-                        ? 'No matching documents for this customer' : credit ? 'Select the original invoice' : 'Select a Sales Order (optional)'}</option>
-                      {linked.data && !pick.data?.some(item => item.id === sourceId) &&
-                        <option value={sourceId}>{linked.data.document.number} · {linked.data.document.date}</option>}
-                      {pick.data?.map(document => <option key={document.id} value={document.id}>{document.number} · {document.date}</option>)}
-                    </Select><SearchDropdown id="doc-source" label={documentLabels[sourceType]} loading={pick.isFetching} onSearch={setSourceSearch}
-                      options={pick.data?.map(document => ({ value: document.id, label: document.number + ' · ' + document.date })) ?? []}
-                      choose={selectSource} /></div>
+                    <SearchDropdown id="doc-source" label={credit ? 'Original Sales Invoice' : 'Committed Sales Order'}
+                      value={sourceId} loading={pick.isFetching} onSearch={setSourceSearch}
+                      emptyLabel={credit ? 'Select the original invoice' : 'Select a Sales Order (optional)'}
+                      options={[
+                        ...(sourceId && linked.data && !pick.data?.some(document => document.id === sourceId)
+                          ? [{ value: sourceId, label: linked.data.document.number + ' · ' + linked.data.document.date }] : []),
+                        ...(pick.data?.map(document => ({ value: document.id, label: document.number + ' · ' + document.date })) ?? []),
+                      ]} choose={selectSource} />
                   </Field>
                 </>}
                 {credit && <>
@@ -429,12 +427,20 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               </div>
               <div className={credit ? 'doc-line-grid doc-credit-line doc-column-headings' : 'doc-line-grid doc-column-headings'} aria-hidden="true">
                 <span>#</span><span>Item or service</span><span>{amountOnly ? 'Credit amount' : 'Qty'}</span>
-                {!credit && <><span>UOM</span><span>Unit price</span><span>Discount</span><span>Tax group</span></>}
+                {!credit && <><span>UOM</span><span>Unit price</span><span>Discount</span><span>VAT code</span></>}
                 <span>Amount{review ? ' (' + review.currency + ')' : ''}</span><span />
               </div>
               {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} calculated={review?.lines.find(result => result.position === index + 1)} type={type} master={master} menu={menu.data}
                 linked={sourcing === 'internal'} insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined} source={linked.data?.lines.find(x => x.id === line.sourceLineId)} amountOnly={amountOnly}
-                change={value => { modify(); setLines(current => current.map(item => item.key === line.key ? { ...item, ...value } : item)) }}
+                change={value => {
+                  modify()
+                  const category = value.eligibility?.category
+                  if (type === 'SalesInvoice' && category && category !== line.eligibility.category &&
+                    ['SeniorCitizen', 'PWD', 'AthleteCoach', 'MedalOfValor', 'SoloParent'].includes(category)) {
+                    setStatutoryIdentity(prior => prior.category ? prior : { ...emptyStatutoryIdentity, category })
+                  }
+                  setLines(current => current.map(item => item.key === line.key ? { ...item, ...value } : item))
+                }}
                 remove={lines.length > 1 || sourcing !== 'direct' ? () => { modify(); setLines(previous => previous.filter(x => x.key !== line.key)) } : undefined} />)}
               {!lines.length && <p className="doc-entry-empty">{sourcing === 'internal' && !selectedCustomer
                 ? 'Select a customer to find source documents.' : 'Add the lines to include from the source document.'}</p>}
@@ -466,9 +472,9 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             </fieldset>}
             <div className="doc-grid">
               {!credit && <>
-                <Reference searchable base={master} id="doc-price-list" label="Price list" kind="price-lists" value={priceListId}
+                <Reference base={master} id="doc-price-list" label="Price list" kind="price-lists" value={priceListId}
                   onChange={value => { modify(); setPriceListId(value) }} emptyLabel="Use default price list" />
-                {salePayment !== 'Cash' && <Reference searchable base={master} id="doc-payment-term" label="Payment terms" kind="payment-terms" value={paymentTermId}
+                {salePayment !== 'Cash' && <Reference base={master} id="doc-payment-term" label="Payment terms" kind="payment-terms" value={paymentTermId}
                   onChange={value => { modify(); setPaymentTermId(value) }} emptyLabel="Customer defaults" />}
               </>}
               {(['salesperson', 'purchaseOrderReference'] as const).map((key, index) =>
@@ -510,7 +516,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 change={values => { modify(); setDiscounts(values) }} />
               <nav aria-label="Fiscal setup" className="doc-fiscal-links">
                 {[
-                  ['tax-groups', 'Tax groups'], ['discount-groups', 'Discount groups'], ['withholding-reference', 'Withholding tax'],
+                  ['tax-groups', 'VAT codes'], ['discount-groups', 'Discount groups'], ['withholding-reference', 'Withholding tax'],
                 ].filter(([section]) => menu.data?.definitions.some(definition => definition.key === (section === 'withholding-reference' ? 'tax-groups' : section)))
                   .map(([section, title]) => <Link className="text-link" key={section} to={masterRoot + '/' + section}
                     target="_blank" rel="noreferrer">{title}</Link>)}
@@ -552,9 +558,12 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               </> : <span>{error || calculationError ? <a className="text-link" href="#doc-review-title">Review requirements</a> :
                 credit ? 'Select an invoice and add lines to credit.' : 'Select a customer and enter at least one line.'}</span>}
             </div>
-            {options.canCommit && <Button type="submit" disabled={!canReview || !!review && !canPost(review)}>
-              <SaveIcon size={16} aria-hidden="true" /> {label}
-            </Button>}
+            <div className="doc-actions">
+              {!order && <Button type="button" variant="light" disabled={!canReview} onClick={() => void preview('pdf')}>Preview PDF</Button>}
+              {options.canCommit && <Button type="submit" disabled={!canReview || !!review && !canPost(review)}>
+                <SaveIcon size={16} aria-hidden="true" /> {label}
+              </Button>}
+            </div>
           </div>
           <aside className="doc-review" aria-labelledby="doc-review-title">
             <div className="doc-toolbar">
@@ -602,7 +611,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             {!order && missingCredits && options.canBuyCredits &&
               <a className="text-link" href="/portal/client/credits#buy-credits" target="_blank" rel="noreferrer">Buy Credits in a new tab</a>}
             {review && !order && <div className="doc-actions doc-preview-actions">
-              <Button type="button" variant="ghost" onClick={() => void preview('pdf')}>Preview PDF</Button>
               <Button type="button" variant="ghost" onClick={() => void preview('email')}>Preview email</Button>
               {pdf && <a className="text-link" href={pdf} download={type + '-preview.pdf'}>Download preview PDF</a>}
             </div>}

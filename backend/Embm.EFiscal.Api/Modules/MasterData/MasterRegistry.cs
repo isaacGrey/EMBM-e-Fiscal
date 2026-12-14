@@ -30,7 +30,7 @@ internal sealed partial class MasterRegistry(EfiscalDbContext db)
             Need(code!.Length == 3 && code.All(char.IsAsciiLetter) && code != "PHP", "code", "Use a three-letter currency code. PHP is built in.");
 
         var data = input.Data ?? [];
-        Need(data.Keys.All(key => definition.Fields.Any(f => f.Key == key)), "data", "The form includes an unsupported field.");
+        Need(data.Keys.All(key => definition.Fields.Any(f => f.Key == key) || (definition.Key == "customers" && key == "discountGroup")), "data", "The form includes an unsupported field.");
         var values = new Dictionary<string, object?>();
         foreach (var field in definition.Fields)
         {
@@ -42,6 +42,8 @@ internal sealed partial class MasterRegistry(EfiscalDbContext db)
             }
             values[field.Key] = Normalize(field, raw);
         }
+        if (definition.Key == "tax-groups" && !values.ContainsKey("treatment"))
+            values["treatment"] = row?.Data.Str("treatment") ?? "Exclusive";
         var normalized = JsonSerializer.SerializeToElement(values, Json);
         await ValidateRelations(subscriber, company, definition, normalized, row?.Id, ct);
         if (definition.Key == "customers")
@@ -227,6 +229,22 @@ internal sealed partial class MasterRegistry(EfiscalDbContext db)
         foreach (var field in fields)
             Need(targets.TryGetValue(data.Ref(field.Key)!.Value, out var match) && match.Kind == field.Reference,
                 field.Key, $"Select an active {field.Label.ToLowerInvariant()} from this company.");
+        if (definition.Key == "items")
+        {
+            foreach (var (field, type) in new[] { ("inventoryAccount", "Asset"), ("costAccount", "Expense"),
+                         ("salesAccount", "Revenue"), ("expenseAccount", "Expense") })
+                if (data.Ref(field) is Guid mapping)
+                    Need(targets[mapping].Data.Str("accountType") == type &&
+                        (data.Str("itemType") == "Goods" || field is "salesAccount" or "expenseAccount"),
+                        field, $"Select an applicable {type.ToLowerInvariant()} account for this item.");
+        }
+        if (definition.Key == "ewt-codes")
+        {
+            Need(data.Str("atc") is { Length: >= 3 } atc && atc.All(char.IsAsciiLetterOrDigit),
+                "atc", "Enter a valid alphanumeric tax code.");
+            Need(data.Ref("account") is Guid withholding && targets[withholding].Data.Str("accountType") is "Asset" or "Liability",
+                "account", "Select a withholding asset or liability account.");
+        }
         if (definition.Key == "items" && data.Ref("account") is Guid account)
             Need(targets[account].Data.Str("dimensionType") == "AccountReference", "account", "Select an accounting account reference.");
         if (definition.Key == "item-units" && data.Ref("item") is Guid item && data.Ref("unit") is Guid unit)

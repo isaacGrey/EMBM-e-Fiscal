@@ -111,21 +111,30 @@ internal static class FinancialRules
         var category = rule.Str("category");
         Need(authority is { VerificationStatus: "VerifiedScope" } && date >= authority.SupportedFrom && rule.Flag("companyAuthorized")
             && RegulatoryCatalog.Supports("discount-groups", rule, authority.Id)
-            && line.Item.Data.Str("itemType") == "Goods" && line.Tax.Classification is "VATable" or "NonVAT",
-            "discounts", "Choose an authorized statutory medicine rule with the verified rate, conditions and tax treatment.");
+            && (authority.Id is not (RegulatoryCatalog.Senior or RegulatoryCatalog.Pwd or RegulatoryCatalog.SoloParent) ||
+                line.Item.Data.Str("itemType") == "Goods")
+            && (authority.Id != RegulatoryCatalog.MedalOfValor || line.Tax.Classification == "NonVAT"),
+            "discounts", "Choose an authorized statutory rule for the applicable item, rate and tax treatment.");
         Need(customer?.Data.Str("classification") == "Individual" &&
             proof is { IdentityChecked: true, ExclusiveUse: true, ItemCovered: true, SupportingEvidenceChecked: true, CompetingPromotion: false }
             && proof.Category == category, "eligibility",
-            "Verify the individual, qualifying medicine, exclusive personal use and applicable evidence. Review any competing promotion separately.");
+            "Verify the individual, eligible sale, exclusive use and supporting evidence. Review competing promotions separately.");
+        Need(authority!.Id is RegulatoryCatalog.Senior or RegulatoryCatalog.Pwd || proof!.ProgramRequirementsChecked,
+            "eligibility", "Confirm the selected statutory program’s specific documents and eligibility conditions.");
         var quantity = proof!.Quantity is null ? line.Quantity : Quantity(proof.Quantity);
         Need(quantity <= line.Quantity && quantity >= rule.Num("minimumQuantity"), "eligibility",
             "Use a qualifying quantity within the line quantity and configured eligibility.");
         var rounding = line.Tax.Rounding;
-        line.StatutoryPortion = FinancialMath.Round(line.Remaining * (quantity / line.Quantity), precision, rounding);
-        var divisor = line.Tax.Inclusive ? 1.12m : 1m;
-        line.StatutoryBase = FinancialMath.Round(line.StatutoryPortion / divisor, precision, rounding);
-        var reduction = FinancialMath.Discount(line.StatutoryBase, RegulatoryCatalog.MedicineDiscountRate, "Percentage", null, precision, rounding);
-        line.Discounts.Add(new(selected.Snapshot(), "Exclusive", reduction, line.StatutoryBase, "Statutory"));
+        var portion = FinancialMath.Round(line.Remaining * (quantity / line.Quantity), precision, rounding);
+        var rate = line.Tax.Components.SingleOrDefault(x => x.Kind == "VAT")?.Rate ?? 0m;
+        var eligibleBase = FinancialMath.Round(portion / (line.Tax.Inclusive ? 1m + rate / 100m : 1m), precision, rounding);
+        if (line.Tax.Classification == "VATable" && rule.Str("taxTreatment") == "VATExempt")
+        {
+            line.StatutoryPortion = portion;
+            line.StatutoryBase = eligibleBase;
+        }
+        var reduction = FinancialMath.Discount(eligibleBase, authority.DiscountRate!.Value, "Percentage", null, precision, rounding);
+        line.Discounts.Add(new(selected.Snapshot(), "Exclusive", reduction, eligibleBase, "Statutory"));
     }
 
     private static void CanCombine(CalculationLine line, JsonElement rule, string field) =>

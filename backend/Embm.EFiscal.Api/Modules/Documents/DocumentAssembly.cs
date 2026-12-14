@@ -102,12 +102,16 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
         else
         {
             Need(input.Lines!.All(line => line.AdjustmentAmount is null), "lines", "Use amount adjustments on a linked Credit Memo.");
+            Need(source is null || input.Lines!.All(line => line.VatPricing is null),
+                "vatPricing", "Source-linked invoices use the Sales Order line’s VAT pricing.");
             var requestedCustomer = input.CustomerId ?? source?.CustomerId ?? external?.CustomerId;
             Need(requestedCustomer.HasValue, "customerId", "Choose a customer.");
             var requestedCurrency = input.Currency ?? source?.Currency ?? external?.Currency;
             var financial = await calculation.Resolve(subscriber, companyId, new MasterData.PreviewInput(type, input.Date, requestedCurrency,
                 requestedCustomer, input.PriceListId, external?.Marketplace?.Inputs(input) ?? input.Lines!.Select(x => new PreviewLine(x.ItemId, x.UnitId, x.Quantity, x.UnitPrice,
-                    x.TaxGroupId, x.DiscountGroupIds, x.Eligibility)).ToArray(), input.DocumentDiscountIds), ct, input.PaymentTermId,
+                    x.TaxGroupId, x.DiscountGroupIds, x.Eligibility, x.VatPricing ??
+                        (source?.Lines.SingleOrDefault(line => line.Id == x.SourceLineId)?.Terms is { } terms && terms.TryGetProperty("inclusive", out var inclusive)
+                            ? inclusive.GetBoolean() ? "Inclusive" : "Exclusive" : null))).ToArray(), input.DocumentDiscountIds), ct, input.PaymentTermId,
                 useDefaultPaymentTerm: input.SalePayment != "Cash");
             external?.Marketplace?.Verify(input, financial);
             var person = financial.Customer!;
@@ -145,6 +149,10 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
                 var unit = units[line.Price.UnitId];
                 var request = input.Lines![i];
                 var extra = await Extensions(subscriber, companyId, type == "SalesOrder" ? customKind : customKind + "-line", request, ct);
+                var statutoryVatRelief = line.StatutoryPortion == 0 ? 0m : line.Tax.Inclusive
+                    ? line.StatutoryPortion - line.StatutoryBase
+                    : FinancialMath.Round(line.StatutoryBase * line.Tax.Components.Single(x => x.Kind == "VAT").Rate / 100m,
+                        currency.Precision, line.Tax.Rounding);
                 document.Lines.Add(new FiscalDocumentLine { SubscriberId = subscriber, CompanyId = companyId, DocumentId = document.Id,
                     Position = i + 1, ItemId = line.Item.Id, UnitId = unit.Id, ItemCode = line.Item.Code, UnitCode = unit.Code,
                     Description = Text(request.Description, 600, "description") ?? line.Item.Data.Str("description") ?? line.Item.Name,
@@ -154,7 +162,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
                     VatableSales = amounts.Taxable, ExemptSales = amounts.Exempt, ZeroRatedSales = amounts.ZeroRated, NonVatSales = amounts.NonVat,
                     Vat = amounts.Vat, Total = amounts.InvoiceTotal, IncomeWithholding = amounts.IncomeWithholding, VatWithholding = amounts.VatWithholding,
                     Terms = Freeze(new { item = new { line.Item.Id, line.Item.Code, line.Item.Name, line.Item.Revision, values = SafeData(line.Item.Data) },
-                        unit = new { unit.Id, unit.Code, unit.Name, unit.Revision }, line.Tax.Rule, line.Tax.Classification, line.Tax.Inclusive,
+                        unit = new { unit.Id, unit.Code, unit.Name, unit.Revision }, line.Tax.Rule, line.Tax.Classification, line.Tax.Inclusive, statutoryVatRelief,
                         line.Price.PriceEntryId, line.Price.PriceListId, line.Price.PriceEntryRevision, line.Price.PriceListRevision,
                         discounts = line.Discounts.Select(x => new { x.Rule, amount = Money(x.Amount), eligible = Money(x.EligibleAmount), x.Scope }), extra })
                 });
@@ -178,7 +186,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             : await Recipients(subscriber, companyId, document.CustomerId, ct);
         var delivery = await settings.Delivery(subscriber, companyId, type, input.Recipient, allowed, ct);
         var series = await settings.EffectiveSeries(subscriber, companyId, type, branch.Id, input.Date, ct);
-        var permit = type == "SalesInvoice" ? (await InvoicePermits.Current(db, subscriber, companyId, ct))?.Snapshot() : null;
+        var permit = type == "SalesInvoice" ? (await InvoicePermits.Current(db, subscriber, companyId, ct, branch.Id, companyFallback: true))?.Snapshot() : null;
         var permitBlock = permit?.BlockReason(series, series is null ? 0 : await settings.NextSequence(series, ct),
             input.Date, Embm.EFiscal.Api.Modules.Reporting.RegulatoryEligibility.ManilaDate(DateTimeOffset.UtcNow));
         var headerSnap = new DocumentHeader(Text(input.Remarks, 1000, "remarks"), Text(input.AdjustmentReason, 500, "adjustmentReason"),
@@ -188,7 +196,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             source?.Number ?? historical?.Number ?? external?.Number, term, exchange, headerCustom,
             external is null ? historical?.Evidence : new { external.Connector, external.Account, external.ExternalCompany, external.RecordId, external.SourceAt, external.Number, marketplace = external.Marketplace,
                 lines = external.Lines.Select(x => new { x.Key, x.Quantity, x.PreviouslyInvoiced }) }, ExactPdfUnitPrice: true,
-            Cwt: cwt, StatutoryIdentity: identity, InvoicePermit: permit, SalePayment: salePayment);
+            Cwt: cwt, StatutoryIdentity: identity, InvoicePermit: permitBlock is null ? permit : null, SalePayment: salePayment);
         document.Snapshot = new FiscalDocumentSnapshot { SubscriberId = subscriber, CompanyId = companyId, DocumentId = document.Id,
             Parties = Freeze(new DocumentParties(seller, customer, branch.Code, branch.Name, branch.Address)), Header = Freeze(headerSnap),
             Templates = Freeze(templates), Delivery = Freeze(delivery), Numbering = Freeze(series is null ? null : new

@@ -351,7 +351,7 @@ public static partial class TenantEndpoints
         db.Audit("CompanyConfigured", http.UserId(), subscriberId, company.Id);
         if (input.InvoicePermit is { } approved)
         {
-            db.Add(InvoicePermits.Version(subscriberId, company.Id, http.UserId(), approved));
+            db.Add(InvoicePermits.Version(subscriberId, company.Id, http.UserId(), approved with { BranchId = null }));
             db.Audit("Documents.InvoicePermitPublished", http.UserId(), subscriberId, company.Id);
         }
         if (binding is not null) db.Add(binding);

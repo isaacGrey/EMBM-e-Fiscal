@@ -69,7 +69,8 @@ internal static class MasterEndpoints
         var grants = access.Grant.Grants;
         var visible = MasterSchema.Definitions.Where(d => grants.Contains(d.Read)).Select(d => new
         {
-            d.Key, d.Label, d.Fields, effective = d.Key is "tax-groups" or "discount-groups", canWrite = grants.Contains(d.Write),
+            d.Key, d.Label, fields = d.Fields.Where(field => d.Key != "tax-groups" || field.Key != "treatment"),
+            effective = d.Key is "tax-groups" or "discount-groups" or "ewt-codes", canWrite = grants.Contains(d.Write),
             canImport = d.Import && grants.Contains(MasterSchema.ImportPermission(d)), canExport = d.Import && grants.Contains(MasterSchema.Export)
         });
         var development = http.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment();
@@ -105,13 +106,22 @@ internal static class MasterEndpoints
         return Results.Ok(new { items = rows.Select(x => ToRow(x, definition)), total, page = number, pageSize = 25 });
     }
 
-    private static async Task<IResult> Lookup(Guid subscriber, Guid company, string kind, string? q, Guid? include,
+    private static async Task<IResult> Lookup(Guid subscriber, Guid company, string kind, string? q, Guid? include, string? accountType,
         HttpContext http, EfiscalDbContext db, MasterRegistry registry, CancellationToken ct)
     {
         var definition = Definition(kind);
         if (definition is null || await Authorize(subscriber, company, definition.Read, http, db, ct) is null) return TenantAccess.Missing();
         if (!ApiSupport.Optional(q, 120)) return ApiSupport.Invalid("q", "Use a shorter search.");
         var query = registry.Scope(subscriber, company).AsNoTracking().Where(x => x.Kind == kind);
+        if (kind == "accounts" && !string.IsNullOrEmpty(accountType))
+        {
+            var types = accountType.Split(',');
+            if (types.Length > 2 || types.Any(type => type is not ("Asset" or "Liability" or "Revenue" or "Expense" or "Equity")))
+                return ApiSupport.Invalid("accountType", "Choose an available account classification.");
+            var first = JsonSerializer.Serialize(new { accountType = types[0] });
+            var second = types.Length == 2 ? JsonSerializer.Serialize(new { accountType = types[1] }) : first;
+            query = query.Where(x => EF.Functions.JsonContains(x.Data, first) || EF.Functions.JsonContains(x.Data, second));
+        }
         var items = await Search(query, q, true).OrderBy(x => x.Code).Take(50).Select(x => new { x.Id, x.Code, x.Name, x.Active }).ToListAsync(ct);
         if (include is Guid selected && items.All(x => x.Id != selected))
         {

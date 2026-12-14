@@ -51,9 +51,13 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
                 var item = (await Get(scope, line.ItemId, "items", "item", ct))!;
                 var quantity = FinancialRules.Quantity(line.Quantity);
                 var selectedTax = line.TaxGroupId ?? item.Data.Ref("taxGroup") ?? customer?.Data.Ref("taxGroup") ?? group?.Data.Ref("taxGroup");
-                Need(selectedTax.HasValue, "taxGroup", "Select a tax group or configure an applicable default.");
+                Need(selectedTax.HasValue, "taxGroup", "Select a VAT code or configure an applicable default.");
                 var taxRule = await rules.Find(selectedTax!.Value, "tax-groups", "taxGroup", ct);
                 var tax = FinancialRules.Tax(taxRule, item, group, line.Eligibility, input.Date, taxpayer);
+                var pricing = line.VatPricing ?? (tax.Classification == "VATable" ? item.Data.Str("vatPricing") : null);
+                Need(pricing is null or "Inclusive" or "Exclusive", "vatPricing", "Choose VAT inclusive or VAT exclusive pricing.");
+                Need(pricing != "Inclusive" || tax.Classification == "VATable", "vatPricing", "Inclusive VAT requires a VATable line.");
+                if (pricing is not null) tax = tax with { Inclusive = pricing == "Inclusive" };
                 decimal manual = 0;
                 Need(line.UnitPrice is null || (DecimalText(line.UnitPrice, out manual) && manual >= 0), "unitPrice",
                     "Enter a non-negative decimal string for the unit price.");
@@ -62,7 +66,7 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
                 var raw = quantity * price.UnitPrice;
                 Need(raw <= 1_000_000_000_000_000m, "quantity", "The line exceeds the supported amount.");
                 var calculated = new CalculationLine(item, price, tax, quantity, FinancialMath.Round(raw, currency.Precision, tax.Rounding));
-                var inherited = item.Data.Ref("discountGroup") ?? customer?.Data.Ref("discountGroup") ?? group?.Data.Ref("discountGroup");
+                var inherited = item.Data.Ref("discountGroup") ?? group?.Data.Ref("discountGroup");
                 var discountIds = line.DiscountGroupIds ?? (inherited is Guid defaultId ? [defaultId] : []);
                 foreach (var discount in await rules.Discounts(discountIds, ct))
                     FinancialRules.ApplyLine(calculated, discount, line.Eligibility, customer, group, input.Date, currency.Precision);

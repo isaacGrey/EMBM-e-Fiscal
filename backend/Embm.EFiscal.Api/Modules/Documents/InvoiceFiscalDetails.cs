@@ -9,10 +9,10 @@ namespace Embm.EFiscal.Api.Modules.Documents;
 internal record CwtInput(string? Choice, bool BuyerConfirmed, string? Atc, string? Classification,
     string? Rate, string? TaxBase, string? Reference);
 internal record CwtChoice(string Id, string Label, decimal? Rate,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Company = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Company = false, string? Atc = null, string? Classification = null);
 internal record CwtSnapshot(string Choice, int DefaultsRevision, bool BuyerConfirmed, string Atc, string Classification,
     decimal Rate, decimal TaxBase, decimal Amount, string Reference, decimal InvoiceTotal, decimal AmountDue,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CompanyRuleRevision = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CompanyRuleRevision = null, Guid? AccountId = null);
 internal record SignaturePoint(int X, int Y);
 internal record StatutoryIdentity(string? Category, string? IdNumber, SignaturePoint[][]? Signature);
 
@@ -27,7 +27,7 @@ internal static class InvoiceFiscalDetails
 
     private static IQueryable<MasterRevision> CompanyRules(EfiscalDbContext db, Guid subscriber, Guid company, DateOnly date, Guid? id = null)
     {
-        var groups = db.MasterRecords.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company && x.Kind == "tax-groups");
+        var groups = db.MasterRecords.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company && (x.Kind == "tax-groups" || x.Kind == "ewt-codes"));
         if (id is { } selected) groups = groups.Where(x => x.Id == selected);
         return from taxGroup in groups
                from revision in db.MasterRevisions.AsNoTracking()
@@ -40,6 +40,10 @@ internal static class InvoiceFiscalDetails
 
     private static CwtChoice? CompanyChoice(MasterRevision? rule)
     {
+        if (rule?.Data.Str("atc") is { } atc && rule.Data.Str("description") is { } description &&
+            decimal.TryParse(rule.Data.Str("percentage"), System.Globalization.NumberStyles.AllowDecimalPoint,
+                System.Globalization.CultureInfo.InvariantCulture, out var percentage))
+            return new(rule.RecordId.ToString(), rule.Name, percentage, Company: true, atc, description);
         if (rule is null || rule.Data.Str("classification") != "Other" || rule.Data.Str("treatment") != "Exclusive" ||
             rule.Data.Ref("category") is not null || rule.Data.Ref("customerGroup") is not null) return null;
         var parts = rule.Data.Array("components");
@@ -66,6 +70,13 @@ internal static class InvoiceFiscalDetails
         var atc = input.Atc?.Trim().ToUpperInvariant();
         Need(atc is { Length: >= 3 and <= 12 } && atc.All(char.IsAsciiLetterOrDigit) && ValidText(input.Classification, 120),
             "cwt", "Enter the ATC and income-payment classification supplied by the buyer.");
+        if (choice!.Atc is not null)
+            Need(choice.Atc.Equals(atc, StringComparison.OrdinalIgnoreCase) &&
+                choice.Classification == input.Classification?.Trim(), "cwt", "Use the selected EWT code’s ATC and income-payment description.");
+        var account = companyRule?.Data.Ref("account");
+        if (account.HasValue)
+            Need(await db.MasterRecords.AnyAsync(x => x.SubscriberId == doc.SubscriberId && x.CompanyId == doc.CompanyId &&
+                x.Id == account && x.Kind == "accounts" && x.Active, ct), "cwt", "Select an EWT code with an active account.");
         Need(doc.Currency == "PHP", "cwt", "Enter buyer-confirmed CWT on a PHP invoice.");
         Need(doc.IncomeWithholding == 0, "cwt", "Use one creditable withholding calculation per invoice.");
         Need(MasterSchema.DecimalText(input.Rate, out var rate) && rate > 0 && rate <= 100 &&
@@ -79,7 +90,7 @@ internal static class InvoiceFiscalDetails
         var allocation = FinancialMath.Allocate(amount, bases, doc.Precision);
         for (var i = 0; i < allocation.Length; i++) doc.Lines[i].IncomeWithholding += allocation[i];
         return new(choice!.Id, defaults.Revision, true, atc!, input.Classification!.Trim(), rate, basis, amount,
-            input.Reference!.Trim(), doc.Total, doc.AmountDue - amount, companyRule?.Revision);
+            input.Reference!.Trim(), doc.Total, doc.AmountDue - amount, companyRule?.Revision, account);
     }
 
     public static StatutoryIdentity? Statutory(FiscalDocument doc, DocumentInput input)
