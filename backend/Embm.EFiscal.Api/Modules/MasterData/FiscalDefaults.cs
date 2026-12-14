@@ -20,16 +20,20 @@ internal sealed class FiscalDefaultsVersion
 
 internal record FiscalChoice(string Id, string Group, string Label, string? Note = null, string? Source = null,
     decimal? Rate = null, string? Classification = null, string? Treatment = null);
+internal record FiscalReferenceEdit(string Id, string Label, string? Note, decimal? Rate = null);
+internal record FiscalCatalogEdits(FiscalChoice[] CustomChoices, FiscalReferenceEdit[] ReferenceEdits);
 internal record FiscalDefaultsInput(int ExpectedRevision, string[]? ChoiceIds, string? InvoicePaper,
-    InvoiceTemplateStyle? InvoiceStyle = null, FiscalChoice[]? CustomChoices = null);
+    InvoiceTemplateStyle? InvoiceStyle = null, FiscalChoice[]? CustomChoices = null, FiscalReferenceEdit[]? ReferenceEdits = null);
 
 internal record InvoiceTemplateStyle(string Font = "sans", int FontSize = 10, string AccentColor = "#244769",
-    int MarginMm = 18, string? Footer = null, string? DocumentNote = null, string? DocumentFooter = null)
+    int MarginMm = 18, string? Footer = null, string? DocumentNote = null, string? DocumentFooter = null,
+    string DocumentNotePosition = "before-items", string DocumentFooterPosition = "after-permit")
 {
     internal PdfLayout Layout(string paper, string? logo = null) => TemplateRules.Defaults("invoice").Layout with
     {
         PageSize = paper, Logo = logo, Font = Font, FontSize = FontSize, AccentColor = AccentColor, MarginMm = MarginMm, Footer = Footer,
-        DocumentNote = DocumentNote, DocumentFooter = DocumentFooter
+        DocumentNote = DocumentNote, DocumentFooter = DocumentFooter,
+        DocumentNotePosition = DocumentNotePosition, DocumentFooterPosition = DocumentFooterPosition
     };
 
     internal bool Valid(string paper) =>
@@ -51,7 +55,7 @@ internal static class FiscalDefaults
             "Reference for qualifying payments by top withholding agents to local suppliers.", WithholdingSource),
         .. RegulatoryCatalog.Rules.Where(x => x.DiscountRate.HasValue).Select(x =>
             new FiscalChoice(x.Id, "Discount", $"{x.Label} · {x.DiscountRate}%", x.Restrictions, x.Source)),
-        new("commercial-5", "Discount", "Commercial line discount · 5%", "Company promotion.")
+        new("commercial-5", "Discount", "Commercial line discount", "Company promotion.", Rate: 5m)
     ];
 
     public static async Task<FiscalDefaultsVersion> Current(EfiscalDbContext db, CancellationToken ct) =>
@@ -63,11 +67,25 @@ internal static class FiscalDefaults
     internal static InvoiceTemplateStyle Style(FiscalDefaultsVersion row) => row.InvoiceStyleJson is null ? new()
         : JsonSerializer.Deserialize<InvoiceTemplateStyle>(row.InvoiceStyleJson, TemplateRules.Json)!;
 
-    private static FiscalChoice[] Custom(FiscalDefaultsVersion row) => row.CustomChoicesJson is null ? []
-        : JsonSerializer.Deserialize<FiscalChoice[]>(row.CustomChoicesJson, TemplateRules.Json)!;
+    private static FiscalCatalogEdits Edits(FiscalDefaultsVersion row)
+    {
+        if (row.CustomChoicesJson is not { } json) return new([], []);
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.ValueKind == JsonValueKind.Array
+            ? new(document.RootElement.Deserialize<FiscalChoice[]>(TemplateRules.Json)!, [])
+            : document.RootElement.Deserialize<FiscalCatalogEdits>(TemplateRules.Json)!;
+    }
+
+    private static IEnumerable<FiscalChoice> Catalog(FiscalCatalogEdits edits)
+    {
+        var references = edits.ReferenceEdits.ToDictionary(edit => edit.Id);
+        return Choices.Select(choice => references.TryGetValue(choice.Id, out var edit)
+            ? choice with { Label = edit.Label, Note = edit.Note, Rate = edit.Rate ?? choice.Rate } : choice)
+            .Concat(edits.CustomChoices);
+    }
 
     internal static IEnumerable<FiscalChoice> PublishedChoices(FiscalDefaultsVersion row) =>
-        Choices.Concat(Custom(row)).Where(x => row.ChoiceIds.Contains(x.Id));
+        Catalog(Edits(row)).Where(x => row.ChoiceIds.Contains(x.Id));
 
     public static void MapFiscalDefaults(this WebApplication app)
     {
@@ -87,9 +105,12 @@ internal static class FiscalDefaults
             .RequireRateLimiting("company-email-preview");
     }
 
-    private static IResult View(FiscalDefaultsVersion row) =>
-        Results.Ok(new { row.Revision, row.ChoiceIds, row.InvoicePaper, row.InvoiceVersion, row.PublishedAt, invoiceStyle = Style(row),
-            choices = Choices.Concat(Custom(row)), customChoices = Custom(row), invoiceFields = TemplateRules.PdfFields });
+    private static IResult View(FiscalDefaultsVersion row)
+    {
+        var edits = Edits(row);
+        return Results.Ok(new { row.Revision, row.ChoiceIds, row.InvoicePaper, row.InvoiceVersion, row.PublishedAt, invoiceStyle = Style(row),
+            choices = Catalog(edits), edits.CustomChoices, edits.ReferenceEdits, invoiceFields = TemplateRules.PdfFields });
+    }
 
     private static async Task<IResult> Publish(FiscalDefaultsInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
@@ -99,16 +120,25 @@ internal static class FiscalDefaults
         var previousStyle = Style(current);
         var style = input.InvoiceStyle ?? previousStyle;
         if (!style.Valid(input.InvoicePaper!)) return ApiSupport.Invalid("invoiceStyle", "Check the appearance and use supported fields in invoice notes.");
-        var custom = input.CustomChoices ?? Custom(current);
+        var previous = Edits(current);
+        var custom = input.CustomChoices ?? previous.CustomChoices;
         if (custom.Length > 60 || custom.Any(x => !ValidChoice(x)) || custom.Select(x => x.Id).Distinct().Count() != custom.Length)
             return ApiSupport.Invalid("customChoices", "Provide unique classification codes, labels, valid rates, and applicable treatment.");
-        var available = Choices.Concat(custom).ToArray();
+        var references = input.ReferenceEdits ?? previous.ReferenceEdits;
+        if (references.Length > Choices.Length || references.Any(edit => edit is null || !Choices.Any(choice => choice.Id == edit.Id) ||
+            !ApiSupport.Text(edit.Label, 100) || !ApiSupport.Optional(edit.Note, 240) ||
+            edit.Rate is not null && (edit.Id != "commercial-5" || edit.Rate <= 0 || edit.Rate > 100 || decimal.Round(edit.Rate.Value, 4) != edit.Rate)) ||
+            references.Select(edit => edit.Id).Distinct().Count() != references.Length)
+            return ApiSupport.Invalid("referenceEdits", "Edit preset labels and notes. Only the default commercial discount rate can be changed.");
+        var edits = new FiscalCatalogEdits(custom, references);
+        var available = Catalog(edits).ToArray();
         var selected = input.ChoiceIds;
         if (selected is null || selected.Length > available.Length || selected.Distinct().Count() != selected.Length ||
             selected.Any(id => !available.Any(choice => choice.Id == id)))
             return ApiSupport.Invalid("choiceIds", "Choose unique entries from the available fiscal defaults.");
         var changedLayout = current.InvoicePaper != input.InvoicePaper || style != previousStyle;
-        if (!changedLayout && current.ChoiceIds.ToHashSet().SetEquals(selected) && Custom(current).SequenceEqual(custom)) return View(current);
+        if (!changedLayout && current.ChoiceIds.ToHashSet().SetEquals(selected) &&
+            previous.CustomChoices.SequenceEqual(custom) && previous.ReferenceEdits.SequenceEqual(references)) return View(current);
         var row = new FiscalDefaultsVersion
         {
             Revision = current.Revision + 1,
@@ -116,7 +146,7 @@ internal static class FiscalDefaults
             InvoicePaper = input.InvoicePaper!,
             InvoiceVersion = current.InvoiceVersion + (changedLayout ? 1 : 0),
             InvoiceStyleJson = JsonSerializer.Serialize(style, TemplateRules.Json),
-            CustomChoicesJson = JsonSerializer.Serialize(custom, TemplateRules.Json),
+            CustomChoicesJson = JsonSerializer.Serialize(edits, TemplateRules.Json),
             PublishedAt = DateTimeOffset.UtcNow,
             PublishedBy = http.UserId()
         };

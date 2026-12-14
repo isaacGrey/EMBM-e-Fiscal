@@ -30,7 +30,8 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
   const commercial = discountChoices.find(choice => choice.id === 'commercial-5')
 
   function loadTaxPreset() {
-    const customChoice = vatChoices.find(choice => choice.id === taxPreset && choice.rate != null)
+    const publishedChoice = vatChoices.find(choice => choice.id === taxPreset)
+    const customChoice = publishedChoice?.rate != null ? publishedChoice : undefined
     if (customChoice?.classification && customChoice.treatment) {
       const withholding = customChoice.group === 'WHT'
       setCode(customChoice.id.toUpperCase())
@@ -45,12 +46,12 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     }
     const nonVat = taxPreset === 'non-vat'
     setCode(nonVat ? 'PH-NONVAT' : 'PH-VAT12-' + taxPreset.toUpperCase())
-    setName(nonVat ? 'Non-VAT seller' : 'Domestic VAT 12% · ' + taxPreset)
+    setName(publishedChoice?.label ?? (nonVat ? 'Non-VAT seller' : 'Domestic VAT 12% · ' + taxPreset))
     setActive(false)
     setValues({
       effectiveFrom: manilaDate(), classification: nonVat ? 'NonVAT' : 'VATable',
       treatment: taxPreset === 'inclusive' ? 'Inclusive' : 'Exclusive', rounding: 'HalfAway',
-      authority: nonVat ? 'PH-NONVAT-SELLER' : 'PH-NIRC-STANDARD-VAT',
+      authority: nonVat ? 'PH-NONVAT-SELLER' : 'PH-NIRC-STANDARD-VAT', description: publishedChoice?.note ?? '',
       components: nonVat ? [] : [{ kind: 'VAT', basis: 'NetSales', rate: '12' }], companyAuthorized: false,
     })
   }
@@ -68,23 +69,24 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     }
     if (discountPreset === commercial?.id) {
       setCode('COMMERCIAL-5')
-      setName('5% commercial line discount')
+      setName(commercial.label)
       setActive(false)
       setValues({
-        effectiveFrom: manilaDate(), category: 'Commercial', method: 'Percentage', amount: '5',
-        scope: 'Line', priority: '10', combination: 'Exclusive', taxTreatment: 'ReduceBase',
+        effectiveFrom: manilaDate(), category: 'Commercial', method: 'Percentage', amount: String(commercial.rate ?? 5),
+        scope: 'Line', priority: '10', combination: 'Exclusive', taxTreatment: 'ReduceBase', evidence: commercial.note ?? '',
       })
       return
     }
     const rule = presets.find(item => item.id === discountPreset)
     if (!rule?.discountCategory || rule.discountRate == null) return
+    const publishedChoice = discountChoices.find(choice => choice.id === rule.id)
     setCode(rule.id)
-    setName(rule.label)
+    setName(publishedChoice?.label ?? rule.label)
     setActive(false)
     setValues({
       effectiveFrom: manilaDate(), category: rule.discountCategory, method: 'Percentage', amount: String(rule.discountRate),
       scope: 'Line', priority: '10', combination: 'Exclusive', taxTreatment: 'VATExempt',
-      authority: rule.id, companyAuthorized: false,
+      authority: rule.id, companyAuthorized: false, evidence: publishedChoice?.note ?? '',
     })
   }
 
@@ -134,9 +136,10 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
           {(presets.length > 0 || commercial || discountChoices.some(choice => choice.rate != null)) && <><Field id="master-discount-preset" label="Discount preset">
             <Select id="master-discount-preset" value={discountPreset} onChange={event => setDiscountPreset(event.target.value)}>
               <option value="">Select a preset</option>
-              {presets.map(rule => <option key={rule.id} value={rule.id}>{rule.label} · {rule.discountRate}%</option>)}
-              {commercial && <option value={commercial.id}>{commercial.label}</option>}
-              {discountChoices.filter(choice => choice.rate != null).map(choice =>
+              {presets.map(rule => <option key={rule.id} value={rule.id}>
+                {discountChoices.find(choice => choice.id === rule.id)?.label ?? rule.label}</option>)}
+              {commercial && <option value={commercial.id}>{commercial.label} · {commercial.rate ?? 5}%</option>}
+              {discountChoices.filter(choice => choice.rate != null && choice.id !== commercial?.id).map(choice =>
                 <option key={choice.id} value={choice.id}>{choice.label} · {choice.rate}%</option>)}
             </Select>
           </Field>
@@ -144,7 +147,8 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
           {discountReferences.some(rule => rule.verificationStatus === 'ReferenceOnly') && <details>
             <summary>Other Philippine discount references</summary>
             <ul>{discountReferences.filter(rule => rule.verificationStatus === 'ReferenceOnly').map(rule =>
-              <li key={rule.id}>{rule.label} · {rule.discountRate}% · Reference only. {rule.restrictions} <a className="text-link"
+              <li key={rule.id}>{discountChoices.find(choice => choice.id === rule.id)?.label ?? rule.label} · Reference only.{' '}
+                {discountChoices.find(choice => choice.id === rule.id)?.note ?? rule.restrictions} <a className="text-link"
                 href={rule.source} target="_blank" rel="noreferrer">Official source</a></li>)}</ul>
           </details>}
         </div>}

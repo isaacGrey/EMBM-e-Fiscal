@@ -112,7 +112,8 @@ internal static partial class DocumentEndpoints
             lines.Add(new FiscalDocumentLine { Position = 2, ItemCode = "EXEMPT", Description = "Sample exempt sale", Quantity = 1,
                 UnitCode = "EA", UnitPrice = 60m, Gross = 60m, ExemptSales = 60m, Total = 60m });
         }
-        var sample = new FiscalDocument { Type = type, Date = new(2026, 1, 15), DueDate = new(2026, 1, 30), ExchangeRate = 1,
+        var sample = new FiscalDocument { Type = type, Number = type == "SalesInvoice" ? "SI-000001" : "CM-000001",
+            Date = new(2026, 1, 15), DueDate = new(2026, 1, 30), ExchangeRate = 1,
             Total = lines.Sum(x => x.Total), AmountDue = lines.Sum(x => x.Total), GrossSales = lines.Sum(x => x.Gross),
             VatableSales = line.VatableSales, Vat = line.Vat, ZeroRatedSales = line.ZeroRatedSales,
             ExemptSales = lines.Sum(x => x.ExemptSales), NonVatSales = line.NonVatSales, CommercialDiscount = line.CommercialDiscount,

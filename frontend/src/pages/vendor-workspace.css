@@ -47,6 +47,12 @@
 .vendor-invoice-options .field { min-width: 180px; }
 .vendor-invoice-options p { padding-block: 10px; }
 .vendor-fiscal-heading { justify-content: space-between; }
+.vendor-invoice-layout { display: grid; gap: .35rem; border: 1px solid var(--color-line); border-radius: 8px; padding: .75rem; }
+.vendor-invoice-fixed { padding: .45rem .65rem; font-weight: 650; background: var(--action-surface); }
+.vendor-invoice-drop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; min-height: 2.65rem; padding: .3rem .6rem; border: 1px dashed var(--color-line); border-radius: 5px; }
+.vendor-invoice-drop[data-target=true] { border-color: var(--action); }
+.vendor-invoice-drop button { cursor: grab; }
+.vendor-invoice-drop button:active { cursor: grabbing; }
 .vendor-audit-detail { display: block; overflow-wrap: anywhere; color: var(--desk-muted); }
 .vendor-fiscal-choice { padding-block: 10px; border-top: 1px solid var(--color-line); font-size: 13px; }
 .vendor-fiscal-choice label { display: flex; align-items: baseline; gap: 8px; font-weight: 650; }

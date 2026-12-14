@@ -146,6 +146,9 @@ public sealed partial class IdentityTenantTests
                 ["ClientIntake:PublicOrigin"] = "https://intake.example.com",
                 ["ClientIntake:Smtp:Host"] = "smtp.example.test",
                 ["ClientIntake:Smtp:Sender"] = "intake@example.test",
+                ["ClientIntake:Smtp:ApprovedRelays:0:Host"] = "alternate-smtp.example.test",
+                ["ClientIntake:Smtp:ApprovedRelays:0:Port"] = "465",
+                ["ClientIntake:Smtp:ApprovedRelays:0:Sender"] = "alternate@example.test",
             })));
         using var contact = manual.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var vendorAccount = await ConnectorVendor(TenantEndpoints.OnboardClients, VendorBillingEndpoints.Manage,
@@ -189,6 +192,22 @@ public sealed partial class IdentityTenantTests
             Assert.NotNull(protectedProfile);
             Assert.DoesNotContain(relayPassword, protectedProfile);
         });
+        var relaySettings = await Json(mailSettings, official);
+        var smtpRevision = relaySettings.GetProperty("revision").GetInt32();
+        Assert.Equal(2, relaySettings.GetProperty("approvedRelays").GetArrayLength());
+        await Expect(Mutate(mailSettings, official, new { email = officialAddress, expectedRevision = smtpRevision,
+            smtpHost = "other.example.test", smtpPort = 465, smtpSender = "alternate@example.test" }, HttpMethod.Put), HttpStatusCode.BadRequest);
+        await Expect(Mutate(mailSettings, official, new { email = officialAddress, expectedRevision = smtpRevision,
+            smtpHost = "alternate-smtp.example.test", smtpPort = 465, smtpSender = "intake@example.test" }, HttpMethod.Put), HttpStatusCode.BadRequest);
+        await Expect(Mutate(mailSettings, official, new { email = officialAddress, expectedRevision = smtpRevision,
+            smtpHost = "alternate-smtp.example.test", smtpPort = 465, smtpSender = "alternate@example.test" }, HttpMethod.Put), HttpStatusCode.OK);
+        var moved = await Json(mailSettings, official);
+        Assert.Equal("alternate-smtp.example.test", moved.GetProperty("smtpHost").GetString());
+        Assert.Equal(465, moved.GetProperty("smtpPort").GetInt32());
+        Assert.False(moved.GetProperty("smtpPasswordConfigured").GetBoolean());
+        await Expect(Mutate(mailSettings, official, new { email = officialAddress, expectedRevision = smtpRevision + 1,
+            smtpHost = "smtp.example.test", smtpPort = 587, smtpSender = "intake@example.test", smtpPassword = relayPassword },
+            HttpMethod.Put), HttpStatusCode.OK);
         using (var test = await Mutate(mailSettings, official + "/test"))
         {
             Assert.Equal(HttpStatusCode.OK, test.StatusCode);

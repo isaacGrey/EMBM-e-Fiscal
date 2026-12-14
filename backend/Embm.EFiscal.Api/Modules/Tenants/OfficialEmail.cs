@@ -1,5 +1,6 @@
 using System.Net.Mail;
 using Embm.EFiscal.Api.Infrastructure;
+using MailKit.Net.Smtp;
 using Microsoft.EntityFrameworkCore;
 
 namespace Embm.EFiscal.Api.Modules.Tenants;
@@ -14,14 +15,16 @@ internal sealed class OfficialEmailSettings
 
 internal sealed record OfficialEmailView(string? Email, int Revision, bool NotificationReady, bool Development,
     string? SmtpHost, int SmtpPort, string? SmtpSender, string? SmtpUsername, bool SmtpPasswordConfigured,
-    bool TestReady, string TestDelivery);
+    bool TestReady, string TestDelivery, OfficialRelay[] ApprovedRelays);
+internal sealed record OfficialRelay(string Host, int Port, string Sender);
 internal sealed record OfficialSmtpProfile(string? Username, string? Password);
 internal sealed record ProtectedOfficialRelay(string Host, int Port, string Sender, OfficialSmtpProfile Profile);
 
 internal static class OfficialEmail
 {
     internal const string Manage = "Platform.ManageOfficialEmail";
-    private sealed record Update(string? Email, int ExpectedRevision, string? SmtpUsername, string? SmtpPassword, bool ClearSmtpPassword = false);
+    private sealed record Update(string? Email, int ExpectedRevision, string? SmtpUsername, string? SmtpPassword,
+        bool ClearSmtpPassword = false, string? SmtpHost = null, int? SmtpPort = null, string? SmtpSender = null);
 
     internal static void Configure(ModelBuilder model)
     {
@@ -61,21 +64,27 @@ internal static class OfficialEmail
             row = new OfficialEmailSettings { DevelopmentFixture = development };
             db.Add(row);
         }
-        var hasSmtpUpdate = input.SmtpUsername is not null || input.SmtpPassword is not null || input.ClearSmtpPassword;
+        var hasSmtpUpdate = input.SmtpUsername is not null || input.SmtpPassword is not null || input.ClearSmtpPassword ||
+            input.SmtpHost is not null || input.SmtpPort is not null || input.SmtpSender is not null;
         if (hasSmtpUpdate && (input.SmtpUsername?.Length > 254 ||
             input.SmtpPassword?.Length > 1024 ||
             (input.ClearSmtpPassword && input.SmtpPassword is not null)))
             return ApiSupport.Invalid("smtpUsername", "Check the SMTP credentials and password options.");
-        if (hasSmtpUpdate && !notifier.SmtpApproved)
-            return ApiSupport.Problem(409, "An approved SMTP relay and sender must be configured on the server.");
         if (hasSmtpUpdate)
         {
             var current = notifier.Profile(row.SmtpProfile);
-            var username = input.SmtpUsername?.Trim() ?? current.Username;
-            var password = input.ClearSmtpPassword ? null : input.SmtpPassword ?? current.Password;
+            var relay = notifier.FindRelay(input.SmtpHost?.Trim() ?? current?.Host,
+                input.SmtpPort ?? current?.Port, input.SmtpSender?.Trim() ?? current?.Sender);
+            if (relay is null)
+                return ApiSupport.Invalid("smtpHost", "Choose an approved combination of SMTP host, port, and sender.");
+            var username = input.SmtpUsername?.Trim() ?? current?.Profile.Username;
+            var sameAccount = current is not null &&
+                notifier.FindRelay(current.Host, current.Port, current.Sender) == relay &&
+                string.Equals(username, current.Profile.Username, StringComparison.Ordinal);
+            var password = input.ClearSmtpPassword ? null : input.SmtpPassword ?? (sameAccount ? current!.Profile.Password : null);
             if (!string.IsNullOrEmpty(password) && string.IsNullOrEmpty(username))
                 return ApiSupport.Invalid("smtpUsername", "Enter the SMTP username for this password.");
-            row.SmtpProfile = notifier.ProtectProfile(new(string.IsNullOrEmpty(username) ? null : username, password));
+            row.SmtpProfile = notifier.ProtectProfile(new(relay.Host, relay.Port, relay.Sender, new(string.IsNullOrEmpty(username) ? null : username, password)));
         }
         if (hasSmtpUpdate || !string.Equals(row.Email, email, StringComparison.Ordinal))
         {
@@ -97,7 +106,9 @@ internal static class OfficialEmail
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         try { await notifier.SendTest(settings.Email!, reference, timeout.Token); }
-        catch (Exception error) when (!ct.IsCancellationRequested && error is SmtpException or IOException or UnauthorizedAccessException or OperationCanceledException or InvalidOperationException)
+        catch (Exception error) when (!ct.IsCancellationRequested && error is SmtpCommandException or SmtpProtocolException or
+            MailKit.Security.AuthenticationException or MailKit.Security.SslHandshakeException or System.Net.Sockets.SocketException or
+            IOException or UnauthorizedAccessException or OperationCanceledException or InvalidOperationException or NotSupportedException)
         {
             db.Audit("Platform.OfficialEmailTestFailed", http.UserId(), target: reference);
             await db.SaveChangesAsync(ct);

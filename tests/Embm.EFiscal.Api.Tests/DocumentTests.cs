@@ -166,7 +166,8 @@ public sealed partial class IdentityTenantTests
         try
         {
             var style = new InvoiceTemplateStyle("serif", 11, "#215880", 15, "Synthetic footer",
-                "Invoice date {{DocumentDate}}", "Questions? Contact {{CompanyName}}.");
+                "Invoice date {{DocumentDate}}", "Questions? Contact {{CompanyName}}.",
+                DocumentNotePosition: "after-items", DocumentFooterPosition: "before-permit");
             FiscalChoice[] classifications =
             [
                 new("custom-vat", "VAT", "Shared VAT preset", Rate: 12m, Classification: "VATable", Treatment: "Exclusive"),
@@ -178,9 +179,21 @@ public sealed partial class IdentityTenantTests
                 HttpMethod.Put), HttpStatusCode.BadRequest);
             await Expect(Mutate(vendor, path + "/invoice-preview", new { paper, style = style with { DocumentNote = "{{CustomerEmail}}" } }),
                 HttpStatusCode.BadRequest);
+            await Expect(Mutate(vendor, path + "/invoice-preview", new { paper, style = style with { DocumentNotePosition = "over-issuer" } }),
+                HttpStatusCode.BadRequest);
             await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = published, invoicePaper = paper,
-                invoiceStyle = style, customChoices = classifications },
+                invoiceStyle = style, customChoices = classifications,
+                referenceEdits = new[] { new FiscalReferenceEdit("exclusive", "Synthetic VAT preset", null, 40m) } },
+                HttpMethod.Put), HttpStatusCode.BadRequest);
+            var referenceEdits = new[] { new FiscalReferenceEdit("exclusive", "Synthetic VAT preset", "Vendor guidance"),
+                new FiscalReferenceEdit("wht-services", "Synthetic CWT services", "Vendor guidance"),
+                new FiscalReferenceEdit("commercial-5", "Synthetic commercial discount", null, 7m) };
+            await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = published, invoicePaper = paper,
+                invoiceStyle = style, customChoices = classifications, referenceEdits },
                 HttpMethod.Put), HttpStatusCode.OK);
+            var catalog = (await Json(vendor, path)).GetProperty("choices").EnumerateArray().ToArray();
+            Assert.Equal("Synthetic VAT preset", Assert.Single(catalog, choice => choice.GetProperty("id").GetString() == "exclusive").GetProperty("label").GetString());
+            Assert.Equal(7m, Assert.Single(catalog, choice => choice.GetProperty("id").GetString() == "commercial-5").GetProperty("rate").GetDecimal());
             await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = initialChoices, invoicePaper = priorPaper },
                 HttpMethod.Put), HttpStatusCode.Conflict);
             using var otherOwner = await BillingBuyer();
@@ -191,11 +204,15 @@ public sealed partial class IdentityTenantTests
                 Assert.Equal(published, choices.EnumerateArray().Select(x => x.GetProperty("id").GetString()));
                 var options = await Json(client, company.Path + "/SalesInvoice/options");
                 Assert.Contains(options.GetProperty("cwtChoices").EnumerateArray(), x => x.GetProperty("id").GetString() == "custom-cwt");
+                Assert.Contains(options.GetProperty("cwtChoices").EnumerateArray(), x => x.GetProperty("id").GetString() == "wht-services" &&
+                    x.GetProperty("label").GetString() == "Synthetic CWT services" && x.GetProperty("rate").GetDecimal() == 2m);
             }
             var defaultContent = (await Json(owner, config)).GetProperty("defaultContent");
             Assert.Equal(paper, defaultContent.GetProperty("pageSize").GetString());
             Assert.Equal(style.Footer, defaultContent.GetProperty("footer").GetString());
             Assert.Equal(style.DocumentNote, defaultContent.GetProperty("documentNote").GetString());
+            Assert.Equal("after-items", defaultContent.GetProperty("documentNotePosition").GetString());
+            Assert.Equal("before-permit", defaultContent.GetProperty("documentFooterPosition").GetString());
             Assert.True(defaultContent.GetProperty("standardFiscalLayout").GetBoolean());
             await Expect(Mutate(owner, config, new { }), HttpStatusCode.Forbidden);
             var after = await Commit();
@@ -207,6 +224,12 @@ public sealed partial class IdentityTenantTests
             using var sample = PdfReader.Open(new MemoryStream(await previewResponse.Content.ReadAsByteArrayAsync()));
             Assert.Equal(paper == "A4" ? 595 : 612, (int)Math.Round(issued.Pages[0].Width.Point));
             Assert.Equal(issued.Pages[0].Width, sample.Pages[0].Width);
+            using var standardSample = await Mutate(vendor, path + "/invoice-preview", new { paper = "A4",
+                style = new InvoiceTemplateStyle(DocumentNote: "Sample note", DocumentFooter: "Sample footer",
+                    DocumentNotePosition: "after-items", DocumentFooterPosition: "before-permit") });
+            Assert.Equal(HttpStatusCode.OK, standardSample.StatusCode);
+            using var standardPdf = PdfReader.Open(await standardSample.Content.ReadAsStreamAsync(), PdfDocumentOpenMode.Import);
+            Assert.Equal(1, standardPdf.PageCount);
             foreach (var variant in new[] { "B1", "B2", "B3", "B4", "B5" })
             {
                 using var platformSample = await Mutate(vendor, path + "/invoice-preview", new { paper, style, variant });

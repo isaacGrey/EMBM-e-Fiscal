@@ -66,7 +66,9 @@ internal static partial class TemplateRules
         value.SummaryPosition is "left" or "right" && (value.ColumnWeights is null || value.ColumnWeights.Length == 6 &&
             value.ColumnWeights.All(x => x is >= 9 and <= 55) && value.ColumnWeights.Sum() == 100) && ValidLogo(value.Logo) &&
         Plain(value.PaymentInstructions, 500) && Plain(value.Terms, 800) && Plain(value.Footer, 500) &&
-        SafeText(value.DocumentNote, 240, PdfFields) && SafeText(value.DocumentFooter, 500, PdfFields);
+        SafeText(value.DocumentNote, 240, PdfFields) && SafeText(value.DocumentFooter, 500, PdfFields) &&
+        value.DocumentNotePosition is "before-items" or "after-items" &&
+        value.DocumentFooterPosition is "before-permit" or "after-permit";
 
     public static (EmailTemplate Email, PdfLayout Layout) Defaults(string type)
     {

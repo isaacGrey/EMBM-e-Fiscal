@@ -65,7 +65,7 @@ internal static class DocumentTemplateValues
     public static Dictionary<string, string> Build(FiscalDocument doc, DocumentParties parties, DocumentHeader header,
         bool preview, string? recipient = null)
     {
-        var number = preview ? "PREVIEW" : doc.Number;
+        var number = preview && string.IsNullOrEmpty(doc.Number) ? "PREVIEW" : doc.Number;
         var credit = doc.Type == "CreditMemo";
         string Amount(decimal value) => PrintMoney(doc, value);
         var items = string.Join("\n", doc.Lines.OrderBy(x => x.Position).Take(20)

@@ -160,6 +160,8 @@ Company Setup uses Sales Invoice options to show the available entry action and 
 
 The shared Sales Invoice sample accepts an optional `variant` query parameter (`B1` through `B5`). Vendor template previews accept the same option in the request body. A1 and A2 explain required fields. B6 is linked as a supplementary payment receipt reference. Actual invoices derive their presentation from the seller registration and calculated totals. Mixed non-VAT invoices use the pinned `subjectToPercentageTax` flag on company-authorized non-VAT tax groups to show the applicable net sales subtotal for B5. This classification does not compute or charge percentage tax.
 
+Vendor fiscal publication can edit the display name and note of built-in presets and change the default commercial discount rate. Built-in statutory calculations and source references use their verified definitions. Vendor template editors can place the note above or below the line items and the additional footer above or below the permit block. The published PDF version pins both positions. The sample preview uses `SI-000001` and the company logo when configured, with a sample mark for other previews.
+
 ## Connector API contract requirements
 
 Future vendor APIs keep import, validation, sandbox testing, approval, publication and revocation distinct. Imported endpoint or auth definitions cannot execute automatically. Client APIs list published, entitled versions, initiate account authorization, discover authorized files or shops, bind one per selected connection scope, configure and validate mappings, test, and activate with an audit trail. Return permitted capabilities, versions, connection status and sanitized diagnostics. Credential material and encrypted storage references stay server-side.

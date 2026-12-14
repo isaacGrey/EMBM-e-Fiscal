@@ -50,7 +50,8 @@ public sealed record EmailTemplate(string Subject, string Body, string? Brand, s
 public sealed record PdfLayout(string Title, string? Header, string BusinessLayout, string CustomerLayout, string[] Columns,
     string Font, string AccentColor, int MarginMm, string? Logo, string? PaymentInstructions, string? Terms, string? Footer,
     bool SignatureField, bool PageNumbers, string PageSize = "A4", int FontSize = 10, int[]? ColumnWeights = null,
-    string SummaryPosition = "right", bool StandardFiscalLayout = false, string? DocumentNote = null, string? DocumentFooter = null);
+    string SummaryPosition = "right", bool StandardFiscalLayout = false, string? DocumentNote = null, string? DocumentFooter = null,
+    string DocumentNotePosition = "before-items", string DocumentFooterPosition = "after-permit");
 
 public sealed record TemplateInput(string Name, EmailTemplate? Email, PdfLayout? Layout, int ExpectedVersion = 0);
 public sealed record ChangeVersion(int Version, int ExpectedVersion);

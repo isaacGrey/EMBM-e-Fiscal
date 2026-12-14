@@ -80,6 +80,7 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
         private double Leading => layout.FontSize + 4;
         private PdfLayout Layout => layout;
         private bool AnnexInvoice => layout.StandardFiscalLayout && document.Type == "SalesInvoice";
+        private string DisplayNumber => preview && string.IsNullOrEmpty(document.Number) ? "Preview" : document.Number;
         private double FormLeft => margin + 18;
         private double FormWidth => Width - 36;
         private readonly XPen formLine = new(XColors.Black, .5);
@@ -194,6 +195,16 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
                 Graphics.DrawImage(image, x, y, image.PixelWidth * scale, image.PixelHeight * scale);
                 sellerLeft += 48;
             }
+            else if (preview && !string.IsNullOrEmpty(document.Number))
+            {
+                Graphics.DrawRectangle(XBrushes.DarkBlue, x, y, 36, 32);
+                var mark = new XPen(XColors.White, 2);
+                Graphics.DrawLine(mark, x + 9, y + 9, x + 27, y + 9);
+                Graphics.DrawLine(mark, x + 9, y + 16, x + 22, y + 16);
+                Graphics.DrawLine(mark, x + 9, y + 23, x + 17, y + 23);
+                Graphics.DrawLines(mark, [new XPoint(x + 23, y + 22), new XPoint(x + 26, y + 25), new XPoint(x + 31, y + 19)]);
+                sellerLeft += 48;
+            }
             var sellerWidth = width * .58 - (sellerLeft - x);
             Block(parties.Seller.TradeName, sellerLeft, sellerWidth);
             Block(parties.Seller.Name, sellerLeft, sellerWidth, bold);
@@ -202,7 +213,7 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             Block(parties.Seller.RegisteredAddress, sellerLeft, sellerWidth);
             y = Math.Max(y, bandTop + 72);
             y += 12;
-            DrawAt("Invoice No. " + (preview ? "Preview" : document.Number), x, y, width, bold, XBrushes.DarkRed, true);
+            DrawAt("Invoice No. " + DisplayNumber, x, y, width, bold, XBrushes.DarkRed, true);
             y += Leading + 2;
             var term = header.PaymentTerm is JsonElement { ValueKind: JsonValueKind.Object } terms && terms.TryGetProperty("details", out var details)
                 ? details.Str("method") : null;
@@ -218,13 +229,10 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
                 minHeight: Leading * 2);
             if (header.SourceNumber is not null) Block("Sales Order " + header.SourceNumber, x, width);
             var values = DocumentTemplateValues.Build(document, parties, header, preview);
-            if (!string.IsNullOrWhiteSpace(layout.DocumentNote))
-            {
-                y += 5;
-                Block(TemplateRules.Resolve(layout.DocumentNote, values), x, width);
-            }
+            if (layout.DocumentNotePosition == "before-items") DrawOptionalText(layout.DocumentNote);
             y += 7;
             DrawAnnexItems(x, width);
+            if (layout.DocumentNotePosition == "after-items") DrawOptionalText(layout.DocumentNote);
             y += 10;
             DrawAnnexTotals(x, width);
             Ensure(Leading * 5 + 24);
@@ -246,6 +254,7 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
                         Graphics.DrawLine(formLine, signatureLeft + stroke[i - 1].X * scale, signatureTop + 4 + stroke[i - 1].Y * scale,
                             signatureLeft + stroke[i].X * scale, signatureTop + 4 + stroke[i].Y * scale);
             }
+            if (layout.DocumentFooterPosition == "before-permit") DrawOptionalText(layout.DocumentFooter);
             y += 10;
             var permit = header.InvoicePermit;
             if (permit is null)
@@ -265,10 +274,13 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
                 y += Leading;
                 Block(layout.Footer, margin, Width);
             }
-            if (!string.IsNullOrWhiteSpace(layout.DocumentFooter))
+            if (layout.DocumentFooterPosition == "after-permit") DrawOptionalText(layout.DocumentFooter);
+
+            void DrawOptionalText(string? text)
             {
+                if (string.IsNullOrWhiteSpace(text)) return;
                 y += 5;
-                Block(TemplateRules.Resolve(layout.DocumentFooter, values), x, width);
+                Block(TemplateRules.Resolve(text, values), x, width);
             }
         }
 
@@ -287,6 +299,8 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
                     continueHeader: headers);
             }
             var minimumRows = parties.Seller.VatStatus == "NonVAT" ? 5 : 4;
+            if (layout.DocumentNotePosition == "after-items" && !string.IsNullOrWhiteSpace(layout.DocumentNote)) minimumRows--;
+            if (layout.DocumentFooterPosition == "before-permit" && !string.IsNullOrWhiteSpace(layout.DocumentFooter)) minimumRows--;
             for (var blank = document.Lines.Count; blank < minimumRows; blank++)
                 AnnexRow(x, width, proportions, ["", "", "", ""], minHeight: 19);
         }
@@ -502,14 +516,14 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             Block(preview ? "PREVIEW — NOT ISSUED" : "DEVELOPMENT FIXTURE — NOT FOR TAX USE", margin, Width, bold, accentText);
             if (AnnexInvoice)
             {
-                Block(continuation ? "INVOICE · " + (preview ? "Preview" : document.Number) : InvoiceTitle(), margin, Width, bold);
+                Block(continuation ? "INVOICE · " + DisplayNumber : InvoiceTitle(), margin, Width, bold);
                 y += 8;
                 annexTop = y;
                 return;
             }
             if (!continuation) Block(layout.Title, margin, Width, title, accent);
             Block(Name(document.Type) + (layout.StandardFiscalLayout ? " No. " : "  ·  ")
-                + (preview ? "Number assigned on commitment" : document.Number), margin, Width, bold);
+                + (preview && string.IsNullOrEmpty(document.Number) ? "Number assigned on commitment" : DisplayNumber), margin, Width, bold);
             y += 10;
         }
 

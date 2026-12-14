@@ -1,10 +1,12 @@
-using System.Net;
-using System.Net.Mail;
 using System.Text.Json;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Identity;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using MailKit;
+using MailKit.Net.Smtp;
+using MailKit.Security;
+using MimeKit;
 
 namespace Embm.EFiscal.Api.Modules.Tenants;
 
@@ -13,28 +15,39 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
 {
     private readonly string? developmentMailbox = config["ClientIntake:DevelopmentMailbox"];
     private readonly string? approvedMailbox = OfficialEmail.Address(config["ClientIntake:Mailbox"]);
-    private readonly string? sender = OfficialEmail.Address(config["ClientIntake:Smtp:Sender"]);
-    private readonly string? host = config["ClientIntake:Smtp:Host"];
-    private readonly int port = config.GetValue("ClientIntake:Smtp:Port", 587);
+    private readonly OfficialRelay[] approvedRelays = Approved(config.GetSection("ClientIntake:Smtp"));
     private readonly bool trialSmtpTest = env.IsDevelopment() && config.GetValue<bool>("ClientIntake:Smtp:EnableDevelopmentTest");
     private readonly Uri? origin = env.IsDevelopment() ? mail.PublicOrigin(config["ClientIntake:PublicOrigin"]) : PublicOrigin(config["ClientIntake:PublicOrigin"]);
     private readonly IDataProtector profileProtector = protection.CreateProtector("OfficialEmail.SmtpProfile.v1",
         env.IsDevelopment() ? "Development" : "Production");
 
-    internal bool SmtpApproved => sender is not null && !string.IsNullOrWhiteSpace(host) && port is > 0 and <= 65535 and not 465;
-    internal OfficialSmtpProfile Profile(string? saved)
+    private static OfficialRelay[] Approved(IConfiguration section) =>
+        section.GetSection("ApprovedRelays").GetChildren().Prepend(section)
+            .Select(entry => new { Host = entry["Host"]?.Trim().ToLowerInvariant(), Port = entry.GetValue("Port", 587), Sender = OfficialEmail.Address(entry["Sender"]) })
+            .Where(entry => entry.Host is not null && Uri.CheckHostName(entry.Host) != UriHostNameType.Unknown &&
+                entry.Port is > 0 and <= 65535 && entry.Sender is not null)
+            .Select(entry => new OfficialRelay(entry.Host!, entry.Port, entry.Sender!.ToLowerInvariant()))
+            .Distinct().ToArray();
+
+    internal OfficialRelay? FindRelay(string? host, int? port, string? sender) =>
+        approvedRelays.FirstOrDefault(relay => relay.Port == port && relay.Host.Equals(host, StringComparison.OrdinalIgnoreCase) &&
+            relay.Sender.Equals(sender, StringComparison.OrdinalIgnoreCase));
+
+    internal ProtectedOfficialRelay? Profile(string? saved)
     {
-        if (SmtpApproved && saved is not null)
+        if (saved is not null && approvedRelays.Length != 0)
         {
             var relay = JsonSerializer.Deserialize<ProtectedOfficialRelay>(profileProtector.Unprotect(saved))!;
-            if (relay.Host.Equals(host, StringComparison.OrdinalIgnoreCase) && relay.Port == port &&
-                relay.Sender.Equals(sender, StringComparison.OrdinalIgnoreCase)) return relay.Profile;
+            if (FindRelay(relay.Host, relay.Port, relay.Sender) is { } known)
+                return new(known.Host, known.Port, known.Sender, relay.Profile);
+            return null;
         }
-        return new(config["ClientIntake:Smtp:Username"], config["ClientIntake:Smtp:Password"]);
+        if (approvedRelays.FirstOrDefault() is not { } fallback) return null;
+        return new(fallback.Host, fallback.Port, fallback.Sender, new(config["ClientIntake:Smtp:Username"], config["ClientIntake:Smtp:Password"]));
     }
 
-    internal string ProtectProfile(OfficialSmtpProfile profile) =>
-        profileProtector.Protect(JsonSerializer.Serialize(new ProtectedOfficialRelay(host!, port, sender!, profile)));
+    internal string ProtectProfile(ProtectedOfficialRelay profile) =>
+        profileProtector.Protect(JsonSerializer.Serialize(profile));
 
     private Task<OfficialEmailSettings?> Saved(CancellationToken ct) => db.Set<OfficialEmailSettings>().AsNoTracking()
         .SingleOrDefaultAsync(x => x.DevelopmentFixture == env.IsDevelopment(), ct);
@@ -44,21 +57,21 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
         var development = env.IsDevelopment();
         var saved = await Saved(ct);
         var email = saved?.Email ?? approvedMailbox;
-        var profile = Profile(saved?.SmtpProfile);
+        var relay = Profile(saved?.SmtpProfile);
         var localTest = development && !trialSmtpTest;
-        return new(email, saved?.Revision ?? 0, CanDeliver(email, profile, development), development,
-            SmtpApproved ? host : null, port, sender, profile.Username, !string.IsNullOrEmpty(profile.Password),
-            CanDeliver(email, profile, localTest), localTest ? "LocalMailbox" : "Smtp");
+        return new(email, saved?.Revision ?? 0, CanDeliver(email, relay, development), development,
+            relay?.Host, relay?.Port ?? 587, relay?.Sender, relay?.Profile.Username, !string.IsNullOrEmpty(relay?.Profile.Password),
+            CanDeliver(email, relay, localTest), localTest ? "LocalMailbox" : "Smtp", approvedRelays);
     }
 
-    private bool CanDeliver(string? email, OfficialSmtpProfile profile, bool local)
+    private bool CanDeliver(string? email, ProtectedOfficialRelay? relay, bool local)
     {
         if (origin is null || email is null) return false;
         if (local)
             return !string.IsNullOrWhiteSpace(developmentMailbox) && mail.AcceptsAddress(email);
-        if (!SmtpApproved || !string.Equals(email, approvedMailbox, StringComparison.OrdinalIgnoreCase)) return false;
-        var hasUsername = !string.IsNullOrWhiteSpace(profile.Username);
-        var hasPassword = !string.IsNullOrEmpty(profile.Password);
+        if (relay is null || !string.Equals(email, approvedMailbox, StringComparison.OrdinalIgnoreCase)) return false;
+        var hasUsername = !string.IsNullOrWhiteSpace(relay.Profile.Username);
+        var hasPassword = !string.IsNullOrEmpty(relay.Profile.Password);
         return env.IsDevelopment()
             ? trialSmtpTest && origin.Scheme == Uri.UriSchemeHttps && mail.AllowsRealAddresses && hasUsername && hasPassword
             : hasUsername == hasPassword;
@@ -79,8 +92,8 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
     private async Task Send(string recipient, string subject, string body, string file, bool local, CancellationToken ct, string? url = null)
     {
         var saved = await Saved(ct);
-        var profile = Profile(saved?.SmtpProfile);
-        if (!CanDeliver(recipient, profile, local) || !string.Equals(recipient, saved?.Email ?? approvedMailbox, StringComparison.OrdinalIgnoreCase))
+        var relay = Profile(saved?.SmtpProfile);
+        if (!CanDeliver(recipient, relay, local) || !string.Equals(recipient, saved?.Email ?? approvedMailbox, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Official email delivery is unavailable or the settings changed.");
         if (local)
         {
@@ -91,16 +104,17 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
             return;
         }
 
-        using var client = new SmtpClient(host!, port)
-        {
-            EnableSsl = true,
-            UseDefaultCredentials = false,
-            Credentials = profile.Username is { Length: > 0 } username
-                ? new NetworkCredential(username, profile.Password)
-                : null,
-        };
-        using var message = new MailMessage(sender!, recipient!, subject, body);
-        await client.SendMailAsync(message, ct);
+        if (relay is null) throw new InvalidOperationException("An approved SMTP relay is required.");
+        using var client = new SmtpClient();
+        await client.ConnectAsync(relay.Host, relay.Port, relay.Port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls, ct);
+        if (!string.IsNullOrWhiteSpace(relay.Profile.Username))
+            await client.AuthenticateAsync(relay.Profile.Username, relay.Profile.Password!, ct);
+        using var message = new MimeMessage();
+        message.From.Add(MailboxAddress.Parse(relay.Sender));
+        message.To.Add(MailboxAddress.Parse(recipient));
+        message.Subject = subject;
+        message.Body = new TextPart("plain") { Text = body };
+        await client.SendAsync(message, ct);
     }
 
     private static Uri? PublicOrigin(string? value) =>

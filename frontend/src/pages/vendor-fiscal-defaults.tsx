@@ -22,9 +22,11 @@ type Defaults = {
   revision: number; publishedAt: string | null; choiceIds: string[]; choices: FiscalChoice[]
   invoicePaper: 'A4' | 'Letter'; invoiceVersion: number
   invoiceStyle: { font: string; fontSize: number; accentColor: string; marginMm: number; footer: string | null
-    documentNote?: string | null; documentFooter?: string | null }
+    documentNote?: string | null; documentFooter?: string | null
+    documentNotePosition?: 'before-items' | 'after-items'; documentFooterPosition?: 'before-permit' | 'after-permit' }
   invoiceFields: string[]
   customChoices: FiscalChoice[]
+  referenceEdits: { id: string; label: string; note: string | null; rate?: number | null }[]
 }
 
 export function VendorFiscalDefaults() {
@@ -44,7 +46,8 @@ function DefaultsEditor({ published }: { published: Defaults }) {
   const dirty = draft.invoicePaper !== published.invoicePaper || draft.choiceIds.length !== published.choiceIds.length ||
     draft.choiceIds.some(id => !published.choiceIds.includes(id)) ||
     JSON.stringify(draft.invoiceStyle) !== JSON.stringify(published.invoiceStyle) ||
-    JSON.stringify(draft.customChoices) !== JSON.stringify(published.customChoices)
+    JSON.stringify(draft.customChoices) !== JSON.stringify(published.customChoices) ||
+    JSON.stringify(draft.referenceEdits) !== JSON.stringify(published.referenceEdits)
 
   async function reload() {
     setError(''); setNotice(''); setBusy(true)
@@ -60,7 +63,7 @@ function DefaultsEditor({ published }: { published: Defaults }) {
     setError(''); setNotice(''); setBusy(true)
     try {
       const saved = await api<Defaults>(path, 'PUT', { expectedRevision: draft.revision, choiceIds: draft.choiceIds,
-        invoicePaper: draft.invoicePaper, invoiceStyle: draft.invoiceStyle, customChoices: draft.customChoices })
+        invoicePaper: draft.invoicePaper, invoiceStyle: draft.invoiceStyle, customChoices: draft.customChoices, referenceEdits: draft.referenceEdits })
       cache.setQueryData(queryKey, saved)
       setDraft(saved)
       setNotice('Fiscal defaults published.')
@@ -76,6 +79,14 @@ function DefaultsEditor({ published }: { published: Defaults }) {
   }
 
   function saveChoice(choice: FiscalChoice, edit: boolean) {
+    if (!choice.id.startsWith('custom-')) {
+      const reference = { id: choice.id, label: choice.label, note: choice.note, rate: choice.id === 'commercial-5' ? choice.rate : null }
+      setDraft(current => ({ ...current,
+        choices: current.choices.map(item => item.id === choice.id ? choice : item),
+        referenceEdits: [...(current.referenceEdits ?? []).filter(item => item.id !== choice.id), reference],
+      }))
+      return ''
+    }
     if (!edit && draft.customChoices.some(item => item.id === choice.id)) return 'This classification code already exists.'
     setDraft(current => ({ ...current,
       customChoices: edit ? current.customChoices.map(item => item.id === choice.id ? choice : item) : [...current.customChoices, choice],
@@ -141,10 +152,13 @@ function DefaultsEditor({ published }: { published: Defaults }) {
         <Field id="invoice-style-footer" label="Print footer"><Input id="invoice-style-footer" maxLength={500} value={draft.invoiceStyle.footer ?? ''}
           onChange={event => style('footer', event.target.value || null)} /></Field>
       </fieldset>
-      <fieldset className="workspace-form" disabled={busy}><legend>Invoice notes and document fields</legend>
-        <p>The invoice keeps the seller, buyer, item table, and tax and amount breakdown in fixed positions.</p>
+      <fieldset className="workspace-form" disabled={busy}><legend>Invoice layout editor</legend>
+        <InvoiceSectionPlacement notePosition={draft.invoiceStyle.documentNotePosition ?? 'before-items'}
+          footerPosition={draft.invoiceStyle.documentFooterPosition ?? 'after-permit'}
+          setNote={position => style('documentNotePosition', position)}
+          setFooter={position => style('documentFooterPosition', position)} />
         <TemplateVariableEditor variables={published.invoiceFields} fields={[
-          { id: 'vendor-invoice-note', label: 'Note above items', value: draft.invoiceStyle.documentNote ?? '', rows: 2, limit: 240,
+          { id: 'vendor-invoice-note', label: 'Invoice note', value: draft.invoiceStyle.documentNote ?? '', rows: 2, limit: 240,
             change: value => style('documentNote', value || null) },
           { id: 'vendor-invoice-dynamic-footer', label: 'Additional invoice footer', value: draft.invoiceStyle.documentFooter ?? '', rows: 3, limit: 500,
             change: value => style('documentFooter', value || null) },
@@ -156,12 +170,64 @@ function DefaultsEditor({ published }: { published: Defaults }) {
       </Tabs.Content>
       {groups.map(([group, title, description]) => <Tabs.Content key={group} value={group}>
         <FiscalCategory group={group} title={title} description={description} busy={busy}
-          choices={[...published.choices.filter(choice => !choice.id.startsWith('custom-')), ...draft.customChoices]
+          choices={[...draft.choices.filter(choice => !choice.id.startsWith('custom-')), ...draft.customChoices]
             .filter(choice => choice.group === group)}
           selected={draft.choiceIds} atLimit={draft.customChoices.length >= 60}
           toggle={toggle} save={saveChoice} remove={removeChoice} />
       </Tabs.Content>)}
     </Tabs.Root>
+  </>
+}
+
+const sectionDragType = 'application/x-efiscal-invoice-section'
+type NotePosition = 'before-items' | 'after-items'
+type FooterPosition = 'before-permit' | 'after-permit'
+
+function InvoiceSectionPlacement({ notePosition, footerPosition, setNote, setFooter }: {
+  notePosition: NotePosition; footerPosition: FooterPosition
+  setNote: (position: NotePosition) => void; setFooter: (position: FooterPosition) => void
+}) {
+  const [dragged, setDragged] = useState<'note' | 'footer' | null>(null)
+  function zone(section: 'note' | 'footer', label: string, occupied: boolean, move: () => void) {
+    return <div className="vendor-invoice-drop" data-target={dragged === section && !occupied}
+      onDragOver={event => { if (dragged === section) event.preventDefault() }}
+      onDrop={event => {
+        if (event.dataTransfer.getData(sectionDragType) !== section) return
+        event.preventDefault()
+        move()
+        setDragged(null)
+      }}>
+      <span>{label}</span>
+      {occupied && <Button variant="light" type="button" draggable
+        onDragStart={event => { event.dataTransfer.setData(sectionDragType, section); setDragged(section) }}
+        onDragEnd={() => setDragged(null)}>{section === 'note' ? 'Invoice note' : 'Additional footer'}</Button>}
+    </div>
+  }
+
+  return <>
+    <p>Drag the invoice note or additional footer to a new position, or choose a position below.</p>
+    <div className="vendor-invoice-layout" aria-label="Invoice section placement" role="group">
+      <div className="vendor-invoice-fixed">Logo, seller, and buyer</div>
+      {zone('note', 'Above items', notePosition === 'before-items', () => setNote('before-items'))}
+      <div className="vendor-invoice-fixed">Items</div>
+      {zone('note', 'Below items', notePosition === 'after-items', () => setNote('after-items'))}
+      <div className="vendor-invoice-fixed">Tax, totals, and buyer signature</div>
+      {zone('footer', 'Above permit details', footerPosition === 'before-permit', () => setFooter('before-permit'))}
+      <div className="vendor-invoice-fixed">Permit details</div>
+      {zone('footer', 'Below permit details', footerPosition === 'after-permit', () => setFooter('after-permit'))}
+    </div>
+    <div className="form-grid">
+      <Field id="invoice-note-position" label="Invoice note position">
+        <Select id="invoice-note-position" value={notePosition} onChange={event => setNote(event.target.value as NotePosition)}>
+          <option value="before-items">Above items</option><option value="after-items">Below items</option>
+        </Select>
+      </Field>
+      <Field id="invoice-footer-position" label="Additional footer position">
+        <Select id="invoice-footer-position" value={footerPosition} onChange={event => setFooter(event.target.value as FooterPosition)}>
+          <option value="before-permit">Above permit details</option><option value="after-permit">Below permit details</option>
+        </Select>
+      </Field>
+    </div>
   </>
 }
 
@@ -194,16 +260,16 @@ function FiscalCategory({ group, title, description, choices, selected, atLimit,
         <div className="access-actions vendor-fiscal-heading">
           <label><input type="checkbox" disabled={busy} checked={selected.includes(choice.id)}
             onChange={event => toggle(choice.id, event.target.checked)} />{choice.label}{choice.rate != null ? ' · ' + choice.rate + '%' : ''}</label>
-          {choice.id.startsWith('custom-') && <div className="access-actions">
+          <div className="access-actions">
             <Button type="button" variant="light" aria-label={'Edit ' + choice.label} disabled={busy}
               onClick={() => { setNotice(''); setEditor(choice) }}>Edit</Button>
-            <Button type="button" variant="light" aria-label={'Delete ' + choice.label} disabled={busy} onClick={() => {
+            {choice.id.startsWith('custom-') && <Button type="button" variant="light" aria-label={'Delete ' + choice.label} disabled={busy} onClick={() => {
               if (!window.confirm('Delete ' + choice.label + ' from the draft defaults?')) return
               remove(choice)
               if (editor !== 'new' && editor?.id === choice.id) setEditor(null)
               setNotice('Classification deleted from the draft.')
-            }}>Delete</Button>
-          </div>}
+            }}>Delete</Button>}
+          </div>
         </div>
         {choice.note && <p>{choice.note}</p>}
         {choice.source && <a className="text-link" href={choice.source} target="_blank" rel="noreferrer"
@@ -231,29 +297,36 @@ function ClassificationEditor({ group, choice, disabled, save, close }: {
   const [error, setError] = useState('')
   const [classification, setClassification] = useState(choice?.classification ?? classifications[group][0][0])
   const vatFree = group === 'VAT' && classification !== 'VATable'
+  const reference = choice !== undefined && !choice.id.startsWith('custom-')
+  const commercial = choice?.id === 'commercial-5'
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    setError(save({ id: choice?.id ?? 'custom-' + String(form.get('code')).trim().toLowerCase(),
-      group, label: String(form.get('label')).trim(), classification, rate: vatFree ? 0 : Number(form.get('rate')),
-      treatment: vatFree ? 'Exclusive' : String(form.get('treatment')), note: String(form.get('note')).trim() || null,
-      source: null }, !!choice))
+    const label = String(form.get('label')).trim()
+    const note = String(form.get('note')).trim() || null
+    const value = reference ? { ...choice, label, note, rate: commercial ? Number(form.get('rate')) : choice.rate } :
+      { id: choice?.id ?? 'custom-' + String(form.get('code')).trim().toLowerCase(),
+        group, label, classification, rate: vatFree ? 0 : Number(form.get('rate')),
+        treatment: vatFree ? 'Exclusive' : String(form.get('treatment')), note, source: null }
+    setError(save(value, !!choice))
   }
   return <div><h3>{choice ? 'Edit classification' : 'Add classification'}</h3>
     <form onSubmit={submit}><fieldset className="form-grid onboarding-numbering" disabled={disabled}>
       <Field id="new-fiscal-code" label="Classification code"><Input id="new-fiscal-code" name="code"
-        defaultValue={choice?.id.slice('custom-'.length)} readOnly={!!choice} pattern="[A-Za-z0-9][A-Za-z0-9\-]{0,23}" required /></Field>
+        defaultValue={reference ? choice.id : choice?.id.slice('custom-'.length)} readOnly={!!choice}
+        pattern={choice ? undefined : '[A-Za-z0-9][A-Za-z0-9\\-]{0,23}'} required /></Field>
       <Field id="new-fiscal-label" label="Classification name"><Input id="new-fiscal-label" name="label" maxLength={100} defaultValue={choice?.label} required /></Field>
-      <Field id="new-fiscal-kind" label="Classification type"><Select id="new-fiscal-kind" value={classification}
+      {!reference && <Field id="new-fiscal-kind" label="Classification type"><Select id="new-fiscal-kind" value={classification}
         onChange={event => setClassification(event.target.value)}>
         {classifications[group].map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-      </Select></Field>
-      <Field id="new-fiscal-rate" label="Rate (%)"><Input key={String(vatFree)} id="new-fiscal-rate" name="rate" type="number"
-        min="0.0001" max="100" step="0.0001" defaultValue={vatFree ? 0 : choice?.rate || undefined} disabled={vatFree} required /></Field>
-      <Field id="new-fiscal-treatment" label="Treatment"><Select key={String(vatFree)} id="new-fiscal-treatment" name="treatment"
+      </Select></Field>}
+      {(!reference || commercial) && <Field id="new-fiscal-rate" label="Rate (%)"><Input key={String(vatFree)} id="new-fiscal-rate" name="rate" type="number"
+        min="0.0001" max="100" step="0.0001" defaultValue={commercial ? choice?.rate ?? 5 : vatFree ? 0 : choice?.rate || undefined}
+        disabled={vatFree} required /></Field>}
+      {!reference && <Field id="new-fiscal-treatment" label="Treatment"><Select key={String(vatFree)} id="new-fiscal-treatment" name="treatment"
         disabled={vatFree} defaultValue={vatFree ? 'Exclusive' : choice?.treatment ?? undefined}>
         {treatments[group].map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-      </Select></Field>
+      </Select></Field>}
       <Field id="new-fiscal-note" label="Applicability note"><Input id="new-fiscal-note" name="note" maxLength={240} defaultValue={choice?.note ?? ''} /></Field>
       <div className="access-actions"><Button type="submit">{choice ? 'Save classification' : 'Add classification'}</Button>
         <Button type="button" variant="light" onClick={close}>Cancel</Button></div>

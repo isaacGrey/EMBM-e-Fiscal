@@ -690,3 +690,11 @@ Official Email accepts regular addresses for local tests on explicitly enabled t
 The shared invoice gallery offers B1 VAT, B2 Non-VAT, B3 VAT-Exempt, B4 Zero-Rated, and B5 mixed Non-VAT samples. Sales Invoices select the applicable format using the company registration and transaction totals. The B5 percentage-tax subtotal reads only lines whose pinned company tax group expressly marks the sale subject to percentage tax. The gallery links to B6 as a supplementary payment receipt reference. [BIR RMC 77-2024 Annex A1–B6](https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%2077-2024%20Annex%20A1-B6.pdf)
 
 The frontend and Release builds passed. Desktop and mobile Playwright covered the classification actions for all three tabs. PostgreSQL tests verified SMTP test authorization, fiscal defaults publication and reads, and shared Sales Invoice previews. The five resulting PDFs were rendered and checked against the annex.
+
+## Editable vendor SMTP and invoice defaults
+
+Official Email lets authorized vendor users edit the host, port, sender, username, and password. The server validates approved relay combinations and supports mandatory STARTTLS and implicit TLS. A relay or username change requires saving a password for the new settings. The hosted trial offers its verified relay names on ports 587 and 465.
+
+Built-in VAT, WHT, and discount presets support editing their names and notes. The default commercial discount also supports rate changes. Published company catalogs use the saved values. The shared invoice template lets the vendor drag its note and additional footer between their supported positions, with dropdowns for keyboard use. The PDF sample shows `SI-000001` and a logo. Company branding is used when a logo is configured. Required invoice blocks remain in their shared positions.
+
+Desktop and mobile browser checks covered SMTP changes, built-in preset edits, template placement, and preview. The PostgreSQL checks covered approved SMTP combinations, versioned publication, and historical PDFs. The updated trial sample was rendered and checked for its invoice number, logo, and placement. Authenticated live email awaits the official mailbox password.
