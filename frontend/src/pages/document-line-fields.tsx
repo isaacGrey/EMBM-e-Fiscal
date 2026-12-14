@@ -5,7 +5,7 @@ import { asList, asText, optionLabel, type MasterFields, type MasterMenu, type M
 import { decimalEntry, transactionNumber, type CwtChoice, type DocumentLine, type DocumentType, type SourceLine } from '@/lib/document-api'
 import { EditorField, Reference } from './master-fields'
 
-export type Eligibility = { category: string; quantity: string; identityChecked: boolean; exclusiveUse: boolean; itemCovered: boolean; supportingEvidenceChecked: boolean; competingPromotion: boolean; programRequirementsChecked?: boolean }
+export type Eligibility = { category: string; quantity: string; identityChecked: boolean; exclusiveUse: boolean; itemCovered: boolean; supportingEvidenceChecked: boolean; competingPromotion: boolean; programRequirementsChecked?: boolean; authorizedItemId?: string }
 export type LineDraft = {
   key: number; itemId: string; unitId: string; quantity: string; unitPrice: string; taxGroupId: string; vatPricing?: string; discountGroupIds: string[] | null; excludeFromCwt?: boolean
   sourceLineId: string; externalLineKey: string; adjustmentAmount: string; description: string
@@ -71,6 +71,14 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
     disabled: !preset.transactionId,
   }))
   const discountOptions = [{ value: 'none', label: 'No discount' }, ...(multiple ? [{ value: 'multiple', label: 'Multiple discounts' }] : []), ...presets]
+  const statutoryPreset = menu?.lineDiscountPresets?.find(x => x.transactionId && discounts?.includes(x.transactionId) && x.eligibilityCategory)
+  const canAuthorize = menu?.definitions.some(x => x.key === 'discount-groups' && x.canWrite)
+  function changeDiscounts(ids: string[] | null) {
+    const category = menu?.lineDiscountPresets?.find(x => x.transactionId && ids?.includes(x.transactionId) && x.eligibilityCategory)?.eligibilityCategory
+    change({ discountGroupIds: ids, ...(category && category !== statutoryPreset?.eligibilityCategory
+      ? { eligibility: { ...blankLine(line.key).eligibility, category } }
+      : !category && statutoryPreset ? { eligibility: blankLine(line.key).eligibility } : {}) })
+  }
   function formatEntry(key: 'adjustmentAmount' | 'quantity' | 'unitPrice') {
     const value = decimalEntry(line[key])
     if (value !== line[key]) change({ [key]: value })
@@ -82,7 +90,8 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
         {source ? <span className="doc-line-value" title={source.description}>{source.itemCode} · {source.description}</span>
           : credit ? <span className="doc-line-value">Original invoice line</span> :
           <Reference base={master} kind="items" id={id + '-item'} label={'Item for line ' + (index + 1)}
-            value={line.itemId} onChange={itemId => change({ itemId, unitId: '', vatPricing: '' })} required disabled={linked} />}
+            value={line.itemId} onChange={itemId => change({ itemId, unitId: '', vatPricing: '',
+              ...(statutoryPreset ? { eligibility: { ...blankLine(line.key).eligibility, category: statutoryPreset.eligibilityCategory! } } : {}) })} required disabled={linked} />}
       </div>
       {amountOnly ? <span className="doc-line-value" aria-label="Quantity does not change">—</span> : <Field id={id + '-qty'} label="Quantity">
         <Input id={id + '-qty'} aria-label={'Quantity for line ' + (index + 1)} value={line.quantity} onChange={event => change({ quantity: event.target.value })}
@@ -105,7 +114,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
         <Reference base={master} kind="discount-groups" id={id + '-quick-discount'} label={'Discount for line ' + (index + 1)}
           value={multiple ? 'multiple' : discounts === null ? '' : discounts[0] ?? 'none'} disabled={multiple}
           extraOptions={discountOptions} emptyLabel="Default discount"
-          onChange={value => change({ discountGroupIds: !value ? null : value === 'none' ? [] : [value] })} />
+          onChange={value => changeDiscounts(!value ? null : value === 'none' ? [] : [value])} />
         <Field id={id + '-vat-pricing'} label={'VAT pricing for line ' + (index + 1)}>
           <Select id={id + '-vat-pricing'} value={line.vatPricing ?? ''} disabled={linked}
             onChange={event => change({ vatPricing: event.target.value })}>
@@ -133,7 +142,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           title={'Remove line ' + (index + 1)} onClick={remove}><Trash2 aria-hidden="true" size={15} /></Button>}
       </div>
     </div>
-    <details className="doc-line-options"><summary>Line options</summary>
+    <details className="doc-line-options" open={!!statutoryPreset || undefined}><summary>Line options</summary>
       <div className="doc-stack">
         {source && <span>{transactionNumber(source.remainingQuantity)} {source.unitCode} remaining
           {credit && ' · ' + transactionNumber(source.remainingAmount) + ' creditable'}</span>}
@@ -152,10 +161,17 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
             </Field>
           </div>
           <label className="doc-check"><input type="checkbox" checked={line.discountGroupIds === null}
-            onChange={e => change({ discountGroupIds: e.target.checked ? null : [] })} /> Use the default line discount</label>
+            onChange={e => changeDiscounts(e.target.checked ? null : [])} /> Use the default line discount</label>
           {line.discountGroupIds && <DiscountSelections base={master} id={id + '-discount'} label="Line discount" values={line.discountGroupIds}
-            change={discountGroupIds => change({ discountGroupIds })} presets={presets} />}
-          <details><summary>Statutory eligibility</summary>
+            change={changeDiscounts} presets={presets} />}
+          <details open={!!statutoryPreset || undefined}><summary>Statutory eligibility</summary>
+            {statutoryPreset && (canAuthorize ?
+              <label className="doc-check"><input type="checkbox" disabled={!line.itemId}
+                checked={!!line.itemId && line.eligibility.authorizedItemId === line.itemId}
+                onChange={event => change({ eligibility: { ...line.eligibility,
+                  authorizedItemId: event.target.checked ? line.itemId : undefined } })} />
+                Authorize this statutory discount for the selected item on this transaction</label>
+              : <p>A user with permission to manage Discount Groups must authorize this preset for the transaction.</p>)}
             <Proof id={id} proof={line.eligibility} change={eligibility => change({ eligibility })} />
           </details>
         </>}

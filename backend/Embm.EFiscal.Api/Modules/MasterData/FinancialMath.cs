@@ -7,7 +7,7 @@ internal record TaxTreatment(string Classification, bool Inclusive, MidpointRoun
 internal record PriceSelection(decimal UnitPrice, Guid UnitId, decimal BaseFactor, Guid? PriceListId, Guid? PriceEntryId, int? PriceListRevision = null, int? PriceEntryRevision = null);
 internal record CurrencySelection(string Code, int Precision, decimal ExchangeRate, DateOnly? RateDate, string? Source, Guid? RateId = null, int? RateRevision = null);
 internal record EligibilityProof(string? Category, string? Quantity, bool IdentityChecked, bool ExclusiveUse, bool ItemCovered,
-    bool SupportingEvidenceChecked, bool CompetingPromotion, bool ProgramRequirementsChecked = false);
+    bool SupportingEvidenceChecked, bool CompetingPromotion, bool ProgramRequirementsChecked = false, Guid? AuthorizedItemId = null);
 internal record PreviewLine(Guid ItemId, Guid? UnitId, string? Quantity, string? UnitPrice, Guid? TaxGroupId,
     Guid[]? DiscountGroupIds, EligibilityProof? Eligibility, string? VatPricing = null);
 internal record PreviewInput(string? Purpose, DateOnly Date, string? Currency, Guid? CustomerId, Guid? PriceListId,

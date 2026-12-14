@@ -28,7 +28,7 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
         Totals(input, await Resolve(subscriber, company, input, ct));
 
     public async Task<ResolvedFinancialDocument> Resolve(Guid subscriber, Guid company, PreviewInput input, CancellationToken ct,
-        Guid? paymentTermId = null, bool useDefaultPaymentTerm = true)
+        Guid? paymentTermId = null, bool useDefaultPaymentTerm = true, bool canAuthorizeDiscount = false)
     {
         EnsureDate(input.Date);
         Need(input.Purpose is "SalesInvoice" or "CreditMemo" or "SalesOrder", "purpose", "Choose a supported document type.");
@@ -69,7 +69,8 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
                 var inherited = item.Data.Ref("discountGroup") ?? group?.Data.Ref("discountGroup");
                 var discountIds = line.DiscountGroupIds ?? (inherited is Guid defaultId ? [defaultId] : []);
                 foreach (var discount in await rules.Discounts(discountIds, ct,
-                    allowPublished: line.DiscountGroupIds is not null && input.Purpose is ("SalesOrder" or "SalesInvoice")))
+                    allowPublished: line.DiscountGroupIds is not null && input.Purpose is ("SalesOrder" or "SalesInvoice"),
+                    authorizedItem: canAuthorizeDiscount && line.Eligibility?.AuthorizedItemId == item.Id ? item.Id : null))
                     FinancialRules.ApplyLine(calculated, discount, line.Eligibility, customer, group, input.Date, currency.Precision);
                 resolved.Add(calculated);
             }

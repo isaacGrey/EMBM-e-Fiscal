@@ -15,7 +15,8 @@ internal record ResolvedRule(MasterRecord Record, MasterRevision Revision)
 internal sealed class EffectiveRules(EfiscalDbContext db, IQueryable<MasterRecord> scope, DateOnly date)
 {
     private readonly Dictionary<Guid, ResolvedRule> cache = [];
-    private Dictionary<Guid, ResolvedRule>? publishedLineDiscounts;
+    private Dictionary<Guid, FiscalChoice>? publishedLineDiscounts;
+    private FiscalDefaultsVersion? publishedDefaults;
 
     public async Task<ResolvedRule> Find(Guid id, string kind, string field, CancellationToken ct)
     {
@@ -34,20 +35,21 @@ internal sealed class EffectiveRules(EfiscalDbContext db, IQueryable<MasterRecor
         return match;
     }
 
-    public async Task<ResolvedRule[]> Discounts(Guid[] ids, CancellationToken ct, bool allowPublished = false)
+    public async Task<ResolvedRule[]> Discounts(Guid[] ids, CancellationToken ct, bool allowPublished = false, Guid? authorizedItem = null)
     {
         Need(ids.Length <= 20 && ids.Length == ids.Distinct().Count(), "discounts", "Select up to 20 distinct discounts.");
         var list = new List<ResolvedRule>();
         if (allowPublished && ids.Length > 0 && publishedLineDiscounts is null)
         {
             var current = await FiscalDefaults.Current(db, ct);
+            publishedDefaults = current;
             publishedLineDiscounts = FiscalDefaults.PublishedChoices(current)
                 .Select(choice => (Choice: choice, Id: FiscalDefaults.LineDiscountId(choice)))
-                .Where(x => x.Id.HasValue).ToDictionary(x => x.Id!.Value, x => FiscalDefaults.LineDiscount(current, x.Choice, x.Id!.Value));
+                .Where(x => x.Id.HasValue).ToDictionary(x => x.Id!.Value, x => x.Choice);
         }
         foreach (var id in ids)
             list.Add(allowPublished && publishedLineDiscounts?.TryGetValue(id, out var preset) == true
-                ? preset : await Find(id, "discount-groups", "discounts", ct));
+                ? FiscalDefaults.LineDiscount(publishedDefaults!, preset, id, authorizedItem) : await Find(id, "discount-groups", "discounts", ct));
         return list.OrderBy(x => x.Data.Num("priority")).ThenBy(x => x.Record.Code).ToArray();
     }
 }

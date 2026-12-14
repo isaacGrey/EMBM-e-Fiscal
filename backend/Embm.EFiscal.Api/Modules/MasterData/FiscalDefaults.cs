@@ -90,18 +90,27 @@ internal static class FiscalDefaults
         Catalog(Edits(row)).Where(x => row.ChoiceIds.Contains(x.Id));
 
     internal static Guid? LineDiscountId(FiscalChoice choice) =>
-        choice.Group == "Discount" && choice.Rate is > 0 and <= 100 &&
-        (choice.Id == "commercial-5" || choice is { Classification: "Commercial", Treatment: "Line" })
+        choice.Group == "Discount" && (StatutoryPreset(choice) is not null ||
+        choice.Rate is > 0 and <= 100 && (choice.Id == "commercial-5" || choice is { Classification: "Commercial", Treatment: "Line" }))
             ? new Guid(SHA256.HashData(Encoding.UTF8.GetBytes("efiscal:published-line-discount:" + choice.Id)).AsSpan(0, 16))
             : null;
 
-    internal static ResolvedRule LineDiscount(FiscalDefaultsVersion row, FiscalChoice choice, Guid id) =>
-        new(new MasterRecord { Id = id, Kind = "discount-groups", Code = choice.Id.ToUpperInvariant() },
+    internal static RegulatoryRule? StatutoryPreset(FiscalChoice choice) =>
+        choice.Id is RegulatoryCatalog.Senior or RegulatoryCatalog.Pwd or RegulatoryCatalog.SoloParent
+            ? RegulatoryCatalog.Find(choice.Id) : null;
+
+    internal static ResolvedRule LineDiscount(FiscalDefaultsVersion row, FiscalChoice choice, Guid id, Guid? authorizedItem)
+    {
+        var statutory = StatutoryPreset(choice);
+        return new(new MasterRecord { Id = id, Kind = "discount-groups", Code = choice.Id.ToUpperInvariant() },
             new MasterRevision { Revision = row.Revision, Name = choice.Label, Data = JsonSerializer.SerializeToElement(new
             {
-                category = "Commercial", scope = "Line", method = "Percentage",
-                amount = choice.Rate!.Value, priority = 10, combination = "Exclusive", taxTreatment = "ReduceBase"
+                category = statutory?.DiscountCategory ?? "Commercial", scope = "Line", method = "Percentage",
+                amount = statutory?.DiscountRate ?? choice.Rate!.Value, priority = 10, combination = "Exclusive",
+                taxTreatment = statutory is null ? "ReduceBase" : "VATExempt", authority = statutory?.Id,
+                item = statutory is null ? null : authorizedItem, companyAuthorized = statutory is not null && authorizedItem.HasValue
             }) });
+    }
 
     public static void MapFiscalDefaults(this WebApplication app)
     {

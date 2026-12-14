@@ -231,6 +231,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     if (sourcing !== 'direct') {
       setLines(credit ? [] : [blankLine(nextLine.current++)])
       if (!credit) setSourcing('direct')
+    } else {
+      setLines(current => current.map(line => ({ ...line, eligibility: { ...blankLine(line.key).eligibility, category: line.eligibility.category } })))
     }
   }
   function selectSource(row: DocumentSourceChoice) {
@@ -532,7 +534,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   const category = value.eligibility?.category
                   if (type === 'SalesInvoice' && category && category !== line.eligibility.category &&
                     ['SeniorCitizen', 'PWD', 'AthleteCoach', 'MedalOfValor', 'SoloParent'].includes(category)) {
-                    setStatutoryIdentity(prior => prior.category ? prior : { ...emptyStatutoryIdentity, category })
+                    setStatutoryIdentity(prior => prior.category === category ? prior : { ...emptyStatutoryIdentity, category })
                   }
                   setLines(current => current.map(item => item.key === line.key ? { ...item, ...value } : item))
                 }}

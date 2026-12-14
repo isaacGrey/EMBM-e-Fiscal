@@ -18,7 +18,7 @@ export type MasterMenu = {
   regulatoryReferences: { id: string; label: string; authority: string; source: string; supportedFrom: string; verificationStatus: string; restrictions: string;
     discountRate?: number | null; discountCategory?: string | null }[]
   recordTypes: string[]; canCalculate: boolean; fiscalChoices: FiscalChoice[]
-  lineDiscountPresets?: { id: string; label: string; rate: number | null; transactionId: string | null }[]
+  lineDiscountPresets?: { id: string; label: string; rate: number | null; transactionId: string | null; eligibilityCategory: string | null }[]
 }
 export type ImportPreview = { digest: string; previewToken: string | null; total: number; valid: number; errors: { row: number; field: string; message: string }[] }
 export type ImportResult = { imported: number; replay: boolean }

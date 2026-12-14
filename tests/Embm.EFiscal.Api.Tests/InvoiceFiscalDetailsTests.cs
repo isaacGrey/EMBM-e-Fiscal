@@ -217,6 +217,25 @@ public sealed partial class IdentityTenantTests
         await Expect(Mutate(owner, basePath + "/preview", input with { SalePayment = "Cash", PaymentTermId = term }), HttpStatusCode.BadRequest);
         await Expect(Mutate(owner, basePath + "/preview", input with { Cwt = input.Cwt! with { BuyerConfirmed = false } }), HttpStatusCode.BadRequest);
         await Expect(Mutate(owner, basePath + "/preview", input with { Cwt = input.Cwt! with { TaxBase = "181" } }), HttpStatusCode.BadRequest);
+        var preset = (await Json(owner, master)).GetProperty("lineDiscountPresets").EnumerateArray()
+            .Single(x => x.GetProperty("eligibilityCategory").GetString() == category).GetProperty("transactionId").GetGuid();
+        var direct = input with { Lines = [input.Lines![0] with { DiscountGroupIds = [preset] }] };
+        await Expect(Mutate(owner, basePath + "/preview", direct), HttpStatusCode.BadRequest);
+        var authorized = direct.Lines![0] with { Eligibility = direct.Lines[0].Eligibility! with { AuthorizedItemId = item } };
+        var incomplete = direct with { Lines = [authorized with { Eligibility = authorized.Eligibility! with { SupportingEvidenceChecked = false } }] };
+        await Expect(Mutate(owner, basePath + "/preview", incomplete), HttpStatusCode.BadRequest);
+        var directInvoice = await DocPreview(owner, f, type, direct with { Lines = [authorized] });
+        Assert.Equal("20", directInvoice.GetProperty("totals").GetProperty("statutoryDiscount").GetString());
+        var directOrder = await DocPreview(owner, f, "SalesOrder", Input(f, "SalesOrder") with { Date = today, CustomerId = customer, Lines = [authorized] });
+        Assert.Equal("20", directOrder.GetProperty("totals").GetProperty("statutoryDiscount").GetString());
+        var soloPreset = (await Json(owner, master)).GetProperty("lineDiscountPresets").EnumerateArray()
+            .Single(x => x.GetProperty("eligibilityCategory").GetString() == "SoloParent").GetProperty("transactionId").GetGuid();
+        var soloLine = authorized with { DiscountGroupIds = [soloPreset], Eligibility = authorized.Eligibility! with { Category = "SoloParent" } };
+        var soloInvoice = direct with { Lines = [soloLine], Cwt = null, StatutoryIdentity = input.StatutoryIdentity! with { Category = "SoloParent" } };
+        await Expect(Mutate(owner, basePath + "/preview", soloInvoice), HttpStatusCode.BadRequest);
+        var eligibleSolo = soloLine with { Eligibility = soloLine.Eligibility! with { ProgramRequirementsChecked = true } };
+        var soloQuote = await DocPreview(owner, f, type, soloInvoice with { Lines = [eligibleSolo] });
+        Assert.Equal("10", soloQuote.GetProperty("totals").GetProperty("statutoryDiscount").GetString());
         var before = await Balance(owner, f.Subscriber);
         var preview = await DocPreview(owner, f, type, input);
         Assert.Equal(JsonValueKind.Null, preview.GetProperty("permitBlock").ValueKind);

@@ -32,7 +32,7 @@ internal static partial class DocumentEndpoints
         FiscalDocument? document = null;
         var validation = await ReadPreview(subscriber, company, type, input, http, db, async scope =>
         {
-            document = (await assembly.Prepare(scope.Company, http.UserId(), type, input, service.LocalFixture(scope.Grant), ct)).Document;
+            document = (await assembly.Prepare(scope.Company, http.UserId(), type, input, service.LocalFixture(scope.Grant), ct, scope.Grant.Grants.Contains("DiscountGroups.Manage"))).Document;
             return Results.NoContent();
         }, ct);
         if (document is null) return validation;
@@ -45,7 +45,7 @@ internal static partial class DocumentEndpoints
         if (type is not ("SalesInvoice" or "CreditMemo")) return Task.FromResult(TenantAccess.Missing());
         return ReadPreview(subscriber, company, type, input, http, db, async scope =>
         {
-            var doc = (await assembly.Prepare(scope.Company, http.UserId(), type, input, service.LocalFixture(scope.Grant), ct)).Document;
+            var doc = (await assembly.Prepare(scope.Company, http.UserId(), type, input, service.LocalFixture(scope.Grant), ct, scope.Grant.Grants.Contains("DiscountGroups.Manage"))).Document;
             var delivery = Read<DeliveryStamp>(doc.Snapshot.Delivery);
             var template = Read<DocumentTemplates>(doc.Snapshot.Templates).Email!;
             var message = DevelopmentDocumentMailbox.RenderEmail(doc, template.Content, delivery.Recipient, true);

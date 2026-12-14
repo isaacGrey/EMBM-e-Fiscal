@@ -84,7 +84,7 @@ internal static class MasterEndpoints
             grants.Contains(x.Group == "Discount" ? "DiscountGroups.View" : "TaxGroups.View"));
         return Results.Ok(new { definitions = visible, rdos, regulatoryReferences = RegulatoryCatalog.Rules, fiscalChoices,
             lineDiscountPresets = fiscalChoices.Where(x => x.Group == "Discount").Select(x => new
-            { x.Id, x.Label, x.Rate, transactionId = FiscalDefaults.LineDiscountId(x) }),
+            { x.Id, x.Label, x.Rate, transactionId = FiscalDefaults.LineDiscountId(x), eligibilityCategory = FiscalDefaults.StatutoryPreset(x)?.DiscountCategory }),
             customFields, recordTypes = MasterSchema.RecordTypes, canCalculate = grants.Contains(MasterSchema.Calculate) });
     }
 

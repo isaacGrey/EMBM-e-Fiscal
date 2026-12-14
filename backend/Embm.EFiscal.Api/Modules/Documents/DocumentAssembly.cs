@@ -12,7 +12,8 @@ namespace Embm.EFiscal.Api.Modules.Documents;
 internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview calculation, MasterRegistry registry, DocumentRelationships relationships,
     DocumentSettings settings, HistoricalCreditSource historicalCredits)
 {
-    public async Task<PreparedDocument> Prepare(Company company, Guid actor, string type, DocumentInput input, bool fixture, CancellationToken ct)
+    public async Task<PreparedDocument> Prepare(Company company, Guid actor, string type, DocumentInput input, bool fixture, CancellationToken ct,
+        bool canAuthorizeDiscount = false)
     {
         Need(input.Action == Action(type), "action", "Use the final action for this document type.");
         Need(input.Date.Year is >= 2000 and <= 2199, "date", "Select a valid date.");
@@ -124,7 +125,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
                     x.TaxGroupId, x.DiscountGroupIds, x.Eligibility, x.VatPricing ??
                         (source?.Lines.SingleOrDefault(line => line.Id == x.SourceLineId)?.Terms is { } terms && terms.TryGetProperty("inclusive", out var inclusive)
                             ? inclusive.GetBoolean() ? "Inclusive" : "Exclusive" : external?.Lines.SingleOrDefault(line => line.Key == x.ExternalLineKey)?.VatPricing))).ToArray(), input.DocumentDiscountIds), ct, input.PaymentTermId,
-                useDefaultPaymentTerm: input.SalePayment != "Cash");
+                useDefaultPaymentTerm: input.SalePayment != "Cash", canAuthorizeDiscount: canAuthorizeDiscount);
             external?.Marketplace?.Verify(input, financial);
             var person = financial.Customer!;
             customer = new(person.Code, person.Data.Str("registeredName") ?? person.Name, person.Data.Str("tradeName"), person.Data.Str("tin"),

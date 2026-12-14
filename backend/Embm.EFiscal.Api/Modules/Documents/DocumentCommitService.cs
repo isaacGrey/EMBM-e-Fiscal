@@ -66,7 +66,7 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
         var now = DateTimeOffset.UtcNow;
         if (!await credits.AllowsOperations(subscriber, now, ct))
             throw new CommitmentConflict("The subscription does not allow new document commitment.");
-        var prepared = await assembly.Prepare(scope.Company, actor, type, input, LocalFixture(scope.Grant), ct);
+        var prepared = await assembly.Prepare(scope.Company, actor, type, input, LocalFixture(scope.Grant), ct, scope.Grant.Grants.Contains("DiscountGroups.Manage"));
         var term = await MeteredTerms(scope.Grant, type, ct);
         if (!SalesOrder(type) || request.Confirmation is not null)
             if (request.Confirmation != Confirmation(prepared, term))
