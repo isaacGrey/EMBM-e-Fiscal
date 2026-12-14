@@ -53,7 +53,7 @@ internal static partial class DocumentEndpoints
         }, ct);
     }
 
-    private static async Task<IResult> PreviewLayout(Guid subscriber, Guid company, string type, HttpContext http,
+    private static async Task<IResult> PreviewLayout(Guid subscriber, Guid company, string type, string? variant, HttpContext http,
         EfiscalDbContext db, DocumentPdf renderer, CancellationToken ct)
     {
         if (type is not ("SalesInvoice" or "CreditMemo") ||
@@ -65,28 +65,58 @@ internal static partial class DocumentEndpoints
             var published = await FiscalDefaults.Current(db, ct);
             layout = FiscalDefaults.Style(published).Layout(published.InvoicePaper, access.Company.Logo);
         }
-        return SampleLayout(renderer, layout, type);
+        return ValidInvoiceVariant(variant) && (variant is null || type == "SalesInvoice")
+            ? SampleLayout(renderer, layout, type, variant)
+            : ApiSupport.Invalid("variant", "Choose a supported Sales Invoice format.");
     }
 
-    internal record PlatformInvoicePreview(string? Paper, InvoiceTemplateStyle? Style = null);
+    internal record PlatformInvoicePreview(string? Paper, InvoiceTemplateStyle? Style = null, string? Variant = null);
 
     internal static IResult PreviewPlatformInvoice(PlatformInvoicePreview input, DocumentPdf renderer)
     {
         var style = input.Style ?? new();
+        if (!ValidInvoiceVariant(input.Variant)) return ApiSupport.Invalid("variant", "Choose a supported Sales Invoice format.");
         return FiscalDefaults.ValidPaper(input.Paper) && style.Valid(input.Paper!)
-            ? SampleLayout(renderer, style.Layout(input.Paper!), "SalesInvoice")
+            ? SampleLayout(renderer, style.Layout(input.Paper!), "SalesInvoice", input.Variant)
             : ApiSupport.Invalid("style", "Check the invoice appearance and use supported fields in invoice notes.");
     }
 
-    private static IResult SampleLayout(DocumentPdf renderer, PdfLayout layout, string type)
+    private static bool ValidInvoiceVariant(string? variant) => variant is null or "B1" or "B2" or "B3" or "B4" or "B5";
+
+    private static IResult SampleLayout(DocumentPdf renderer, PdfLayout layout, string type, string? variant)
     {
+        var format = variant ?? "B1";
         var seller = new PartySnapshot("SAMPLE", "Harbor Supply · Sample", null, "000000000", null, "Fictional company address", null, null, null,
-            "office@example.test", "VAT");
+            "office@example.test", format is "B2" or "B5" ? "NonVAT" : "VAT");
         var buyer = new PartySnapshot("SAMPLE", "Sample customer", null, null, null, "Fictional buyer address", null, null, null, null, null);
+        var line = new FiscalDocumentLine { Position = 1, ItemCode = "SAMPLE", Description = "Sample service · 5% commercial line discount", Quantity = 1,
+            UnitCode = "EA", UnitPrice = 100m, Gross = 100m, CommercialDiscount = 5m, Total = 95m };
+        switch (format)
+        {
+            case "B1":
+                line.VatableSales = 95m;
+                line.Vat = 11.40m;
+                line.Total += line.Vat;
+                break;
+            case "B2":
+            case "B5":
+                line.NonVatSales = 95m;
+                break;
+            case "B3": line.ExemptSales = 95m; break;
+            case "B4": line.ZeroRatedSales = 95m; break;
+        }
+        List<FiscalDocumentLine> lines = [line];
+        if (format == "B5")
+        {
+            line.Terms = Freeze(new { rule = new { terms = new { subjectToPercentageTax = true } } });
+            lines.Add(new FiscalDocumentLine { Position = 2, ItemCode = "EXEMPT", Description = "Sample exempt sale", Quantity = 1,
+                UnitCode = "EA", UnitPrice = 60m, Gross = 60m, ExemptSales = 60m, Total = 60m });
+        }
         var sample = new FiscalDocument { Type = type, Date = new(2026, 1, 15), DueDate = new(2026, 1, 30), ExchangeRate = 1,
-            Total = 106.40m, AmountDue = 106.40m, VatableSales = 95m, Vat = 11.40m, GrossSales = 100m, CommercialDiscount = 5m,
-            Lines = [new FiscalDocumentLine { Position = 1, ItemCode = "SAMPLE", Description = "Sample service · 5% commercial line discount", Quantity = 1,
-                UnitCode = "EA", UnitPrice = 100m, Gross = 100m, CommercialDiscount = 5m, VatableSales = 95m, Vat = 11.40m, Total = 106.40m }],
+            Total = lines.Sum(x => x.Total), AmountDue = lines.Sum(x => x.Total), GrossSales = lines.Sum(x => x.Gross),
+            VatableSales = line.VatableSales, Vat = line.Vat, ZeroRatedSales = line.ZeroRatedSales,
+            ExemptSales = lines.Sum(x => x.ExemptSales), NonVatSales = line.NonVatSales, CommercialDiscount = line.CommercialDiscount,
+            Lines = lines,
             Snapshot = new FiscalDocumentSnapshot {
                 Parties = Freeze(new DocumentParties(seller, buyer, "HQ", "Sample branch", "Fictional location")),
                 Header = Freeze(new DocumentHeader(null, type == "CreditMemo" ? "Sample adjustment" : null, null, null, null, null, null, null,

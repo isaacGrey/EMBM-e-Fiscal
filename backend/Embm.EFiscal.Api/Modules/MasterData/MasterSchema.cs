@@ -56,6 +56,7 @@ internal static class MasterSchema
         [
             F("description", "Description", "multiline", max: 600),
             E("classification", "Classification", true, "VATable", "VATExempt", "ZeroRated", "NonVAT", "Other"),
+            F("subjectToPercentageTax", "Sales subject to percentage tax on the invoice breakdown", "boolean"),
             E("treatment", "Price treatment", true, "Exclusive", "Inclusive"), E("rounding", "Rounding", true, "HalfAway", "HalfEven"),
             F("components", "Tax components", "components"), R("category", "Applicable item category", "item-categories"),
             R("customerGroup", "Applicable customer group", "customer-groups"),

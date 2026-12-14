@@ -16,6 +16,7 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
     private readonly string? sender = OfficialEmail.Address(config["ClientIntake:Smtp:Sender"]);
     private readonly string? host = config["ClientIntake:Smtp:Host"];
     private readonly int port = config.GetValue("ClientIntake:Smtp:Port", 587);
+    private readonly bool trialSmtpTest = env.IsDevelopment() && config.GetValue<bool>("ClientIntake:Smtp:EnableDevelopmentTest");
     private readonly Uri? origin = env.IsDevelopment() ? mail.PublicOrigin(config["ClientIntake:PublicOrigin"]) : PublicOrigin(config["ClientIntake:PublicOrigin"]);
     private readonly IDataProtector profileProtector = protection.CreateProtector("OfficialEmail.SmtpProfile.v1",
         env.IsDevelopment() ? "Development" : "Production");
@@ -44,35 +45,44 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
         var saved = await Saved(ct);
         var email = saved?.Email ?? approvedMailbox;
         var profile = Profile(saved?.SmtpProfile);
-        return new(email, saved?.Revision ?? 0, CanDeliver(email, profile), development,
-            SmtpApproved ? host : null, port, sender, profile.Username, !string.IsNullOrEmpty(profile.Password));
+        var localTest = development && !trialSmtpTest;
+        return new(email, saved?.Revision ?? 0, CanDeliver(email, profile, development), development,
+            SmtpApproved ? host : null, port, sender, profile.Username, !string.IsNullOrEmpty(profile.Password),
+            CanDeliver(email, profile, localTest), localTest ? "LocalMailbox" : "Smtp");
     }
 
-    private bool CanDeliver(string? email, OfficialSmtpProfile profile) => origin is not null && email is not null && (env.IsDevelopment()
-        ? !string.IsNullOrWhiteSpace(developmentMailbox) && email.EndsWith(".test", StringComparison.OrdinalIgnoreCase)
-        : SmtpApproved &&
-          string.IsNullOrEmpty(profile.Username) == string.IsNullOrEmpty(profile.Password) &&
-          string.Equals(email, approvedMailbox, StringComparison.OrdinalIgnoreCase));
+    private bool CanDeliver(string? email, OfficialSmtpProfile profile, bool local)
+    {
+        if (origin is null || email is null) return false;
+        if (local)
+            return !string.IsNullOrWhiteSpace(developmentMailbox) && mail.AcceptsAddress(email);
+        if (!SmtpApproved || !string.Equals(email, approvedMailbox, StringComparison.OrdinalIgnoreCase)) return false;
+        var hasUsername = !string.IsNullOrWhiteSpace(profile.Username);
+        var hasPassword = !string.IsNullOrEmpty(profile.Password);
+        return env.IsDevelopment()
+            ? trialSmtpTest && origin.Scheme == Uri.UriSchemeHttps && mail.AllowsRealAddresses && hasUsername && hasPassword
+            : hasUsername == hasPassword;
+    }
 
     internal Task SendTest(string recipient, Guid reference, CancellationToken ct) =>
         Send(recipient, "EMBM eFiscal official email test", $"Official eFiscal notification test.\nTest reference: {reference:D}",
-            $"official-email-test-{reference:N}", ct);
+            $"official-email-test-{reference:N}", env.IsDevelopment() && !trialSmtpTest, ct);
 
     internal Task SendRequest(string recipient, Guid request, CancellationToken ct)
     {
         var url = new Uri(origin!, "/portal/vendor/connection-requests");
         const string subject = "New EMBM eFiscal connection request";
         var body = $"Request reference: {request:D}\nReview and reply from the vendor portal: {url}";
-        return Send(recipient, subject, body, $"connection-request-{request:N}", ct, url.AbsoluteUri);
+        return Send(recipient, subject, body, $"connection-request-{request:N}", env.IsDevelopment(), ct, url.AbsoluteUri);
     }
 
-    private async Task Send(string recipient, string subject, string body, string file, CancellationToken ct, string? url = null)
+    private async Task Send(string recipient, string subject, string body, string file, bool local, CancellationToken ct, string? url = null)
     {
         var saved = await Saved(ct);
         var profile = Profile(saved?.SmtpProfile);
-        if (!CanDeliver(recipient, profile) || !string.Equals(recipient, saved?.Email ?? approvedMailbox, StringComparison.OrdinalIgnoreCase))
+        if (!CanDeliver(recipient, profile, local) || !string.Equals(recipient, saved?.Email ?? approvedMailbox, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Official email delivery is unavailable or the settings changed.");
-        if (env.IsDevelopment())
+        if (local)
         {
             Directory.CreateDirectory(developmentMailbox!);
             var path = Path.Combine(developmentMailbox!, file + ".json");

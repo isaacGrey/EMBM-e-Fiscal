@@ -54,8 +54,37 @@ export function LayoutSampleCard({ type, base }: { type: DocumentType; base: str
   const path = base.replace(/\/configuration$/, '') + '/documents/template-preview/' + (type === 'invoice' ? 'SalesInvoice' : 'CreditMemo')
   return <Card className="workspace-card template-layout-card"><h2>{title}</h2>
     <p>Preview the shared layout with fictional data.</p>
-    <PdfSample title={title} path={path} filename={type + '-template-preview.pdf'} />
+    {type === 'invoice' ? <InvoiceFormatPreview path={path} /> :
+      <PdfSample title={title} path={path} filename="credit-memo-template-preview.pdf" />}
   </Card>
+}
+
+const invoiceFormats = [
+  ['B1', 'VAT Invoice'],
+  ['B2', 'Non-VAT Invoice'],
+  ['B3', 'VAT-Exempt Sales Invoice'],
+  ['B4', 'Zero-Rated Sales Invoice'],
+  ['B5', 'Mixed Non-VAT Sales Invoice'],
+  ['B6', 'Payment Receipt · Reference'],
+] as const
+const annex = 'https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%2077-2024%20Annex%20A1-B6.pdf'
+
+export function InvoiceFormatPreview({ path, payload }: { path: string; payload?: object }) {
+  const [variant, select] = useState<(typeof invoiceFormats)[number][0]>('B1')
+  const title = invoiceFormats.find(([key]) => key === variant)![1]
+  return <>
+    <Field id="invoice-preview-format" label="Preview format">
+      <Select id="invoice-preview-format" value={variant} onChange={event => select(event.target.value as typeof variant)}>
+        {invoiceFormats.map(([key, name]) => <option key={key} value={key}>{key} · {name}</option>)}
+      </Select>
+    </Field>
+    {variant === 'B6' ?
+      <p>Payment receipts record collections separately from invoice issuance. <a className="text-link" href={annex + '#page=9'}
+        target="_blank" rel="noreferrer">View the BIR payment receipt sample</a></p> :
+      <PdfSample key={variant} title={title} path={payload ? path : path + '?variant=' + variant}
+        payload={payload ? { ...payload, variant } : undefined} filename={'invoice-' + variant.toLowerCase() + '-preview.pdf'} />}
+    <a className="text-link" href={annex} target="_blank" rel="noreferrer">BIR samples and required fields for VAT and Non-VAT invoices</a>
+  </>
 }
 
 export function PdfSample({ title, path, payload, filename = 'invoice-template-preview.pdf' }: {

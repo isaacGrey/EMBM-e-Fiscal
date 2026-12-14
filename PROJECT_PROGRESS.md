@@ -680,3 +680,13 @@ Official Email accepts encrypted credentials for a server-approved STARTTLS rela
 Desktop and mobile Playwright verified onboarding, padded series and PTI, classification tabs, company invitations, and filtered audit. Edge verified SMTP credential storage, local test delivery, and its audit entry. The migration was applied to isolated PostgreSQL and the hosted trial. A synthetic vendor sign-in confirmed Fiscal Defaults, Official Email, Security & Audit, and scoped company users on the public trial. Live delivery requires the team's approved relay and verified mailbox. Refreshed Graphify.
 
 The PostgreSQL regression passed 82 of 84 cases on the first complete run. The onboarding test passed on rerun after its attachment assertion was updated to select the single successful delivery when retry history is present. The database provisioning test was skipped by the main run and passed separately with dedicated provisioning and storage roles.
+
+## Fiscal classification management, trial SMTP, and shared BIR layouts
+
+VAT, Withholding Tax, and Discounts each have an Add action. Vendor operators can read, edit, and delete custom classifications in the draft. Publishing creates a new platform revision, and earlier issued invoices retain their original content. Built-in reference choices may be enabled or disabled.
+
+Official Email accepts regular addresses for local tests on explicitly enabled trials. HTTPS trials can enable authenticated STARTTLS for a manual message to the approved official mailbox. Development request notifications remain local. The hosted trial has a certificate-verified relay configured and accepts the mailbox password through the portal.
+
+The shared invoice gallery offers B1 VAT, B2 Non-VAT, B3 VAT-Exempt, B4 Zero-Rated, and B5 mixed Non-VAT samples. Sales Invoices select the applicable format using the company registration and transaction totals. The B5 percentage-tax subtotal reads only lines whose pinned company tax group expressly marks the sale subject to percentage tax. The gallery links to B6 as a supplementary payment receipt reference. [BIR RMC 77-2024 Annex A1–B6](https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%2077-2024%20Annex%20A1-B6.pdf)
+
+The frontend and Release builds passed. Desktop and mobile Playwright covered the classification actions for all three tabs. PostgreSQL tests verified SMTP test authorization, fiscal defaults publication and reads, and shared Sales Invoice previews. The five resulting PDFs were rendered and checked against the annex.

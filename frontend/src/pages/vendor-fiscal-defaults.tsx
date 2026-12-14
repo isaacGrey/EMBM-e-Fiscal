@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Tabs } from 'radix-ui'
 import { useLocation } from 'react-router-dom'
-import { PdfSample } from '@/components/company-template-fields'
+import { InvoiceFormatPreview } from '@/components/company-template-fields'
 import { TemplateVariableEditor } from '@/components/template-variable-editor'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
@@ -12,7 +12,6 @@ import './documents.css'
 
 const path = '/vendor/fiscal-defaults'
 const queryKey = ['vendor-fiscal-defaults']
-const reference = 'https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%2077-2024%20Annex%20A1-B6.pdf'
 const groups = [
   ['VAT', 'Value-added tax', 'Clients can load these choices into their company tax groups.'],
   ['WHT', 'Withholding tax', 'Clients see these references in their withholding setup. Eligibility and rates require company review.'],
@@ -76,10 +75,20 @@ function DefaultsEditor({ published }: { published: Defaults }) {
     setDraft(current => ({ ...current, invoiceStyle: { ...current.invoiceStyle, [key]: value } }))
   }
 
-  function addChoice(choice: FiscalChoice) {
-    if (draft.customChoices.some(item => item.id === choice.id)) return 'This classification code already exists.'
-    setDraft(current => ({ ...current, customChoices: [...current.customChoices, choice], choiceIds: [...current.choiceIds, choice.id] }))
+  function saveChoice(choice: FiscalChoice, edit: boolean) {
+    if (!edit && draft.customChoices.some(item => item.id === choice.id)) return 'This classification code already exists.'
+    setDraft(current => ({ ...current,
+      customChoices: edit ? current.customChoices.map(item => item.id === choice.id ? choice : item) : [...current.customChoices, choice],
+      choiceIds: edit ? current.choiceIds : [...current.choiceIds, choice.id],
+    }))
     return ''
+  }
+
+  function removeChoice(choice: FiscalChoice) {
+    setDraft(current => ({ ...current,
+      customChoices: current.customChoices.filter(item => item.id !== choice.id),
+      choiceIds: current.choiceIds.filter(id => id !== choice.id),
+    }))
   }
 
   return <>
@@ -96,7 +105,6 @@ function DefaultsEditor({ published }: { published: Defaults }) {
     <Tabs.Root key={hash} defaultValue={hash === '#invoice-template' ? 'template' : 'VAT'}>
       <Tabs.List className="doc-entry-tablist" aria-label="Fiscal defaults">
         {groups.map(([group, title]) => <Tabs.Trigger key={group} value={group}>{title}</Tabs.Trigger>)}
-        <Tabs.Trigger value="add">Add classification</Tabs.Trigger>
         <Tabs.Trigger value="template">Invoice template</Tabs.Trigger>
       </Tabs.List>
       <Tabs.Content value="template">
@@ -142,31 +150,67 @@ function DefaultsEditor({ published }: { published: Defaults }) {
             change: value => style('documentFooter', value || null) },
         ]} />
       </fieldset>
-      <PdfSample key={draft.invoicePaper + JSON.stringify(draft.invoiceStyle)} title="Sales Invoice" path={path + '/invoice-preview'}
+      <InvoiceFormatPreview key={draft.invoicePaper + JSON.stringify(draft.invoiceStyle)} path={path + '/invoice-preview'}
         payload={{ paper: draft.invoicePaper, style: draft.invoiceStyle }} />
-      <a className="text-link" href={reference} target="_blank" rel="noreferrer">BIR RMC 77-2024 invoice examples</a>
     </Card>
       </Tabs.Content>
       {groups.map(([group, title, description]) => <Tabs.Content key={group} value={group}>
-        <Card className="workspace-card">
-        <h2>{title}</h2><p>{description}</p>
-        <div className="vendor-fiscal-choices" role="group" aria-label={title}>
-          {[...published.choices.filter(choice => !choice.id.startsWith('custom-')), ...draft.customChoices]
-            .filter(choice => choice.group === group).map(choice => <div className="vendor-fiscal-choice" key={choice.id}>
-            <label><input type="checkbox" disabled={busy} checked={draft.choiceIds.includes(choice.id)}
-              onChange={event => toggle(choice.id, event.target.checked)} />{choice.label}{choice.rate != null ? ' · ' + choice.rate + '%' : ''}</label>
-            {choice.note && <p>{choice.note}</p>}
-            {choice.source && <a className="text-link" href={choice.source} target="_blank" rel="noreferrer"
-              aria-label={'Official source for ' + choice.label}>Official source</a>}
-          </div>)}
-        </div>
-        </Card>
+        <FiscalCategory group={group} title={title} description={description} busy={busy}
+          choices={[...published.choices.filter(choice => !choice.id.startsWith('custom-')), ...draft.customChoices]
+            .filter(choice => choice.group === group)}
+          selected={draft.choiceIds} atLimit={draft.customChoices.length >= 60}
+          toggle={toggle} save={saveChoice} remove={removeChoice} />
       </Tabs.Content>)}
-      <Tabs.Content value="add" forceMount className="vendor-fiscal-add">
-        <AddClassification add={addChoice} disabled={busy || draft.customChoices.length >= 60} />
-      </Tabs.Content>
     </Tabs.Root>
   </>
+}
+
+function FiscalCategory({ group, title, description, choices, selected, atLimit, busy, toggle, save, remove }: {
+  group: FiscalChoice['group']; title: string; description: string; choices: FiscalChoice[]; selected: string[]
+  atLimit: boolean; busy: boolean; toggle: (id: string, checked: boolean) => void
+  save: (choice: FiscalChoice, edit: boolean) => string; remove: (choice: FiscalChoice) => void
+}) {
+  const [editor, setEditor] = useState<FiscalChoice | 'new' | null>(null)
+  const [notice, setNotice] = useState('')
+  return <Card className="workspace-card">
+    <div className="access-actions vendor-fiscal-heading">
+      <h2>{title}</h2>
+      <Button type="button" disabled={busy || atLimit || editor === 'new'} onClick={() => { setNotice(''); setEditor('new') }}>Add</Button>
+    </div>
+    <p>{description}</p>
+    {editor && <ClassificationEditor key={editor === 'new' ? 'new' : editor.id} group={group} disabled={busy}
+      choice={editor === 'new' ? undefined : editor} close={() => setEditor(null)}
+      save={(choice, edit) => {
+        const failure = save(choice, edit)
+        if (!failure) {
+          setEditor(null)
+          setNotice(edit ? 'Classification updated in the draft.' : 'Classification added to the draft.')
+        }
+        return failure
+      }} />}
+    {notice && <p role="status">{notice} Publish defaults to share the changes with clients.</p>}
+    <div className="vendor-fiscal-choices" role="group" aria-label={title}>
+      {choices.map(choice => <div className="vendor-fiscal-choice" key={choice.id}>
+        <div className="access-actions vendor-fiscal-heading">
+          <label><input type="checkbox" disabled={busy} checked={selected.includes(choice.id)}
+            onChange={event => toggle(choice.id, event.target.checked)} />{choice.label}{choice.rate != null ? ' · ' + choice.rate + '%' : ''}</label>
+          {choice.id.startsWith('custom-') && <div className="access-actions">
+            <Button type="button" variant="light" aria-label={'Edit ' + choice.label} disabled={busy}
+              onClick={() => { setNotice(''); setEditor(choice) }}>Edit</Button>
+            <Button type="button" variant="light" aria-label={'Delete ' + choice.label} disabled={busy} onClick={() => {
+              if (!window.confirm('Delete ' + choice.label + ' from the draft defaults?')) return
+              remove(choice)
+              if (editor !== 'new' && editor?.id === choice.id) setEditor(null)
+              setNotice('Classification deleted from the draft.')
+            }}>Delete</Button>
+          </div>}
+        </div>
+        {choice.note && <p>{choice.note}</p>}
+        {choice.source && <a className="text-link" href={choice.source} target="_blank" rel="noreferrer"
+          aria-label={'Official source for ' + choice.label}>Official source</a>}
+      </div>)}
+    </div>
+  </Card>
 }
 
 const classifications = {
@@ -180,40 +224,40 @@ const treatments = {
   Discount: [['Line', 'Item line'], ['Document', 'Entire document']],
 }
 
-function AddClassification({ add, disabled }: { add: (choice: FiscalChoice) => string; disabled: boolean }) {
-  const [group, setGroup] = useState<FiscalChoice['group']>('VAT')
+function ClassificationEditor({ group, choice, disabled, save, close }: {
+  group: FiscalChoice['group']; choice?: FiscalChoice; disabled: boolean
+  save: (value: FiscalChoice, edit: boolean) => string; close: () => void
+}) {
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [classification, setClassification] = useState(choice?.classification ?? classifications[group][0][0])
+  const vatFree = group === 'VAT' && classification !== 'VATable'
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    const label = String(form.get('label')).trim()
-    const failure = add({ id: 'custom-' + String(form.get('code')).trim().toLowerCase(), group, label,
-      rate: Number(form.get('rate')), classification: String(form.get('classification')), treatment: String(form.get('treatment')),
-      note: String(form.get('note')).trim() || null, source: null })
-    setError(failure)
-    setNotice(failure ? '' : label + ' added to the draft. Publish defaults to share it with clients.')
-    if (!failure) event.currentTarget.reset()
+    setError(save({ id: choice?.id ?? 'custom-' + String(form.get('code')).trim().toLowerCase(),
+      group, label: String(form.get('label')).trim(), classification, rate: vatFree ? 0 : Number(form.get('rate')),
+      treatment: vatFree ? 'Exclusive' : String(form.get('treatment')), note: String(form.get('note')).trim() || null,
+      source: null }, !!choice))
   }
-  return <Card className="workspace-card"><h2>Add a fiscal classification</h2>
+  return <div><h3>{choice ? 'Edit classification' : 'Add classification'}</h3>
     <form onSubmit={submit}><fieldset className="form-grid onboarding-numbering" disabled={disabled}>
-      <Field id="new-fiscal-group" label="Fiscal group"><Select id="new-fiscal-group" value={group}
-        onChange={event => setGroup(event.target.value as FiscalChoice['group'])}>
-        {groups.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-      </Select></Field>
-      <Field id="new-fiscal-code" label="Classification code"><Input id="new-fiscal-code" name="code" pattern="[A-Za-z0-9][A-Za-z0-9\-]{0,23}" required /></Field>
-      <Field id="new-fiscal-label" label="Classification name"><Input id="new-fiscal-label" name="label" maxLength={100} required /></Field>
-      <Field id="new-fiscal-kind" label="Classification type"><Select key={group} id="new-fiscal-kind" name="classification">
+      <Field id="new-fiscal-code" label="Classification code"><Input id="new-fiscal-code" name="code"
+        defaultValue={choice?.id.slice('custom-'.length)} readOnly={!!choice} pattern="[A-Za-z0-9][A-Za-z0-9\-]{0,23}" required /></Field>
+      <Field id="new-fiscal-label" label="Classification name"><Input id="new-fiscal-label" name="label" maxLength={100} defaultValue={choice?.label} required /></Field>
+      <Field id="new-fiscal-kind" label="Classification type"><Select id="new-fiscal-kind" value={classification}
+        onChange={event => setClassification(event.target.value)}>
         {classifications[group].map(([value, label]) => <option value={value} key={value}>{label}</option>)}
       </Select></Field>
-      <Field id="new-fiscal-rate" label="Rate (%)"><Input id="new-fiscal-rate" name="rate" type="number" min="0" max="100" step="0.0001" required /></Field>
-      <Field id="new-fiscal-treatment" label="Treatment"><Select key={group} id="new-fiscal-treatment" name="treatment">
+      <Field id="new-fiscal-rate" label="Rate (%)"><Input key={String(vatFree)} id="new-fiscal-rate" name="rate" type="number"
+        min="0.0001" max="100" step="0.0001" defaultValue={vatFree ? 0 : choice?.rate || undefined} disabled={vatFree} required /></Field>
+      <Field id="new-fiscal-treatment" label="Treatment"><Select key={String(vatFree)} id="new-fiscal-treatment" name="treatment"
+        disabled={vatFree} defaultValue={vatFree ? 'Exclusive' : choice?.treatment ?? undefined}>
         {treatments[group].map(([value, label]) => <option value={value} key={value}>{label}</option>)}
       </Select></Field>
-      <Field id="new-fiscal-note" label="Applicability note"><Input id="new-fiscal-note" name="note" maxLength={240} /></Field>
-      <div><Button type="submit">Add classification</Button></div>
+      <Field id="new-fiscal-note" label="Applicability note"><Input id="new-fiscal-note" name="note" maxLength={240} defaultValue={choice?.note ?? ''} /></Field>
+      <div className="access-actions"><Button type="submit">{choice ? 'Save classification' : 'Add classification'}</Button>
+        <Button type="button" variant="light" onClick={close}>Cancel</Button></div>
     </fieldset></form>
     {error && <ErrorState>{error}</ErrorState>}
-    {notice && <p role="status">{notice}</p>}
-  </Card>
+  </div>
 }

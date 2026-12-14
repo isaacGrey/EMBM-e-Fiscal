@@ -294,9 +294,11 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
         private void DrawAnnexTotals(double x, double width)
         {
             var vat = parties.Seller.VatStatus == "VAT" && !ExemptInvoice && !ZeroRatedInvoice;
+            var mixedNonVat = parties.Seller.VatStatus == "NonVAT" && document.ExemptSales != 0m && document.NonVatSales != 0m;
+            var percentageTaxSales = mixedNonVat ? document.Lines.Where(PercentageTaxSale).Sum(line => line.NonVatSales) : 0m;
             var discount = document.CommercialDiscount + document.StatutoryDiscount;
             var sales = document.Total + discount;
-            Ensure(Leading * (vat ? 10 : 6) + 28);
+            Ensure(Leading * (vat ? 10 : percentageTaxSales != 0m ? 8 : 6) + 28);
             var top = y;
             var divider = x + width * .47;
             if (vat)
@@ -305,12 +307,15 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
                     ("Zero-Rated Sales", document.ZeroRatedSales), ("VAT-Exempt Sales", document.ExemptSales) })
                     AnnexRow(x, width * .42, [.59, .41], [taxLabel, PrintMoney(document, amount)]);
             }
-            else if (parties.Seller.VatStatus == "NonVAT" && document.ExemptSales != 0m && document.NonVatSales != 0m)
+            else if (mixedNonVat)
             {
                 AnnexRow(x, width * .42, [.59, .41], ["Exempt Sales", PrintMoney(document, document.ExemptSales)]);
-                AnnexRow(x, width * .42, [.59, .41], ["Non-VAT Sales", PrintMoney(document, document.NonVatSales)]);
+                if (percentageTaxSales != 0m)
+                    AnnexRow(x, width * .42, [.59, .41], ["Sales Subject to Percentage Tax", PrintMoney(document, percentageTaxSales)]);
+                if (percentageTaxSales != document.NonVatSales)
+                    AnnexRow(x, width * .42, [.59, .41], ["Non-VAT Sales", PrintMoney(document, document.NonVatSales - percentageTaxSales)]);
             }
-            if (vat || parties.Seller.VatStatus == "NonVAT")
+            if (vat || parties.Seller.VatStatus == "NonVAT" && percentageTaxSales == 0m)
             {
                 y += 8;
                 Block("[ ] Received the amount of", x + 4, width * .42);
@@ -336,6 +341,10 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             void Total(string title, decimal amount, bool emphasis = false) =>
                 AnnexRow(divider, width * .53, [.60, .40], [title, PrintMoney(document, amount)], emphasis);
         }
+
+        private static bool PercentageTaxSale(FiscalDocumentLine line) => line.NonVatSales != 0m &&
+            line.Terms.ValueKind == JsonValueKind.Object && line.Terms.TryGetProperty("rule", out var rule) &&
+            rule.ValueKind == JsonValueKind.Object && rule.TryGetProperty("terms", out var tax) && tax.Flag("subjectToPercentageTax");
 
         private void AnnexRow(double x, double width, double[] proportions, string[] values, bool headerRow = false,
             double minHeight = 0, string[]? continueHeader = null)

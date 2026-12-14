@@ -13,7 +13,8 @@ internal sealed class OfficialEmailSettings
 }
 
 internal sealed record OfficialEmailView(string? Email, int Revision, bool NotificationReady, bool Development,
-    string? SmtpHost, int SmtpPort, string? SmtpSender, string? SmtpUsername, bool SmtpPasswordConfigured);
+    string? SmtpHost, int SmtpPort, string? SmtpSender, string? SmtpUsername, bool SmtpPasswordConfigured,
+    bool TestReady, string TestDelivery);
 internal sealed record OfficialSmtpProfile(string? Username, string? Password);
 internal sealed record ProtectedOfficialRelay(string Host, int Port, string Sender, OfficialSmtpProfile Profile);
 
@@ -91,7 +92,7 @@ internal static class OfficialEmail
     private static async Task<IResult> Test(HttpContext http, EfiscalDbContext db, ConnectionRequestNotifier notifier, CancellationToken ct)
     {
         var settings = await notifier.Settings(ct);
-        if (!settings.NotificationReady) return ApiSupport.Problem(409, "The saved mailbox is not ready for notification delivery.");
+        if (!settings.TestReady) return ApiSupport.Problem(409, "Check the saved official address and SMTP settings before sending a test.");
         var reference = Guid.NewGuid();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
@@ -104,7 +105,7 @@ internal static class OfficialEmail
         }
         db.Audit("Platform.OfficialEmailTestSent", http.UserId(), target: reference);
         await db.SaveChangesAsync(ct);
-        return Results.Ok(new { reference });
+        return Results.Ok(new { reference, delivery = settings.TestDelivery });
     }
 
     internal static string? Address(string? value)

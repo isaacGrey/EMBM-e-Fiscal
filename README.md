@@ -47,6 +47,8 @@ In the Vendor Portal, open **Platform Administration → Official Email** to sav
 
 For live delivery, set the verified `ClientIntake__Mailbox`, the HTTPS `ClientIntake__PublicOrigin`, and the approved `Host`, STARTTLS `Port`, and verified `Sender` under `ClientIntake__Smtp__` on the server. The approved relay appears in the portal. Enter its username and password there or supply them through deployment secrets. Configure a persistent ASP.NET Core Data Protection key ring accessible to the API instances before saving SMTP credentials in the portal. After a relay host, port, or sender change, save credentials for the new relay. Notifications contain the request reference and portal link. Identity invitations use a separate email provider.
 
+An isolated HTTPS trial with `Identity__AllowRealTrialEmails=true` can set `ClientIntake__Smtp__EnableDevelopmentTest=true` to send a manual authenticated test to the single approved official mailbox. The official address saved in the portal must match `ClientIntake__Mailbox`. Enter the mailbox password through Official Email. Trial notifications and identity messages continue to use their private local mailboxes.
+
 Open **Companies → Client users** to invite staff, edit company access, or remove a user's assignment. A role shared across company files stays the same when editing access for an individual file. The **Audit activity** link in the company register opens the vendor audit view filtered to that company.
 
 For test automation that needs a synthetic onboarding account without a paid subscription, run this after verifying its email.

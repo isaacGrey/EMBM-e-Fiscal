@@ -283,6 +283,8 @@ internal sealed partial class MasterRegistry(EfiscalDbContext db)
                 : vat.ValueKind == JsonValueKind.Undefined || vat.Num("rate") == 0, "components", "The VAT component must match the tax classification.");
             Need(data.Str("treatment") != "Inclusive" || data.Str("classification") == "VATable",
                 "treatment", "Inclusive VAT requires a VATable classification.");
+            Need(!data.Flag("subjectToPercentageTax") || data.Str("classification") == "NonVAT",
+                "subjectToPercentageTax", "The percentage-tax sales breakdown applies to a non-VAT tax group.");
         }
         if (kind == "custom-fields")
         {

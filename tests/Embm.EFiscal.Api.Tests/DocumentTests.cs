@@ -207,6 +207,26 @@ public sealed partial class IdentityTenantTests
             using var sample = PdfReader.Open(new MemoryStream(await previewResponse.Content.ReadAsByteArrayAsync()));
             Assert.Equal(paper == "A4" ? 595 : 612, (int)Math.Round(issued.Pages[0].Width.Point));
             Assert.Equal(issued.Pages[0].Width, sample.Pages[0].Width);
+            foreach (var variant in new[] { "B1", "B2", "B3", "B4", "B5" })
+            {
+                using var platformSample = await Mutate(vendor, path + "/invoice-preview", new { paper, style, variant });
+                using var companySample = await Mutate(owner, f.Path + "/template-preview/SalesInvoice?variant=" + variant);
+                Assert.Equal(HttpStatusCode.OK, platformSample.StatusCode);
+                Assert.Equal(HttpStatusCode.OK, companySample.StatusCode);
+                Assert.Equal("application/pdf", platformSample.Content.Headers.ContentType?.MediaType);
+                Assert.Equal("application/pdf", companySample.Content.Headers.ContentType?.MediaType);
+            }
+            await Expect(Mutate(vendor, path + "/invoice-preview", new { paper, style, variant = "B6" }), HttpStatusCode.BadRequest);
+            FiscalChoice[] revised = [classifications[0], classifications[1] with { Label = "Revised CWT preset", Rate = 3m }];
+            var remaining = published.Where(id => id != "custom-promo").ToArray();
+            await Expect(Mutate(vendor, path, new { expectedRevision = revision + 1, choiceIds = remaining,
+                invoicePaper = paper, invoiceStyle = style, customChoices = revised }, HttpMethod.Put), HttpStatusCode.OK);
+            var current = (await Json(owner, master)).GetProperty("fiscalChoices").EnumerateArray().ToArray();
+            Assert.DoesNotContain(current, choice => choice.GetProperty("id").GetString() == "custom-promo");
+            var edited = Assert.Single(current, choice => choice.GetProperty("id").GetString() == "custom-cwt");
+            Assert.Equal("Revised CWT preset", edited.GetProperty("label").GetString());
+            Assert.Equal(3m, edited.GetProperty("rate").GetDecimal());
+            Assert.Equal(after.Pdf, await owner.GetByteArrayAsync(after.Path + "/pdf"));
         }
         finally
         {

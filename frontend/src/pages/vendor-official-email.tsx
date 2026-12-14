@@ -7,6 +7,7 @@ type OfficialEmail = {
   email: string | null; revision: number; notificationReady: boolean; development: boolean
   smtpHost: string | null; smtpPort: number; smtpSender: string | null
   smtpUsername: string | null; smtpPasswordConfigured: boolean
+  testReady: boolean; testDelivery: 'LocalMailbox' | 'Smtp'
 }
 const path = '/vendor/official-email'
 const queryKey = ['vendor-official-email']
@@ -57,8 +58,8 @@ function OfficialEmailForm({ settings }: { settings: OfficialEmail }) {
   async function sendTest() {
     setBusy(true); setStatus(''); setError('')
     try {
-      const { reference } = await api<{ reference: string }>(path + '/test', 'POST')
-      setStatus((settings.development ? 'Test written to the local mailbox.' : 'Test accepted by the mail relay.') + ' Reference ' + reference)
+      const { reference, delivery } = await api<{ reference: string; delivery: OfficialEmail['testDelivery'] }>(path + '/test', 'POST')
+      setStatus((delivery === 'LocalMailbox' ? 'Test written to the local mailbox.' : 'Test accepted by the mail relay.') + ' Reference ' + reference)
     } catch (failure) { setError(errorMessage(failure)) }
     finally { setBusy(false) }
   }
@@ -67,7 +68,7 @@ function OfficialEmailForm({ settings }: { settings: OfficialEmail }) {
     <div className="access-actions">
       <h2>eFiscal company email</h2>
       <Badge tone={settings.notificationReady ? 'success' : 'warning'}>
-        {settings.notificationReady ? settings.development ? 'Local test delivery' : 'Notifications enabled' : 'Delivery pending'}
+        {settings.notificationReady ? settings.development ? 'Notifications saved locally' : 'Notifications enabled' : 'Notifications pending'}
       </Badge>
     </div>
     <p>Connection request notifications go to this mailbox. Use it to reply to prospective clients from your email app.</p>
@@ -91,14 +92,14 @@ function OfficialEmailForm({ settings }: { settings: OfficialEmail }) {
           onChange={event => edit({ clear: event.target.checked, password: '' })} /> Remove saved SMTP password</label>}
       </fieldset>
       {!settings.smtpHost && <p>Configure the approved relay host, STARTTLS port, and sender on the server to enable SMTP credentials here.</p>}
+      {settings.testDelivery === 'Smtp' && !settings.testReady && settings.smtpHost &&
+        <p>Save the approved official email address and the SMTP username and password to enable the test.</p>}
       <div className="access-actions">
         <Button type="submit" disabled={busy || !changed}>Save email settings</Button>
         <Button type="button" variant="light" onClick={() => void sendTest()}
-          disabled={busy || changed || !settings.notificationReady}>Send test email</Button>
+          disabled={busy || changed || !settings.testReady}>Send test email</Button>
       </div>
     </form>
-    {settings.development ? <p>Use a synthetic <code>.test</code> address to test delivery on this computer.</p>
-      : !settings.notificationReady && <p>Notifications require an approved recipient and mail relay on the server.</p>}
     {status && <p role="status">{status}</p>}
     {error && <ErrorState>{error}</ErrorState>}
   </Card>

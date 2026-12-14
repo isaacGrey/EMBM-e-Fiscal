@@ -166,7 +166,7 @@ public sealed partial class IdentityTenantTests
         await Expect(Mutate(onboardingOnly, official, new { email, expectedRevision = 0 }, HttpMethod.Put), HttpStatusCode.Forbidden);
         var existing = await Json(mailSettings, official);
         var revision = existing.GetProperty("revision").GetInt32();
-        var officialAddress = Email("official");
+        var officialAddress = Email("official").Replace("@example.test", "@example.com", StringComparison.Ordinal);
         await Expect(Mutate(mailSettings, official, new { email = "Name <mail@example.test>", expectedRevision = revision }, HttpMethod.Put),
             HttpStatusCode.BadRequest);
         await Expect(Mutate(mailSettings, official, new { email = officialAddress, expectedRevision = revision }, HttpMethod.Put), HttpStatusCode.OK);
@@ -192,9 +192,31 @@ public sealed partial class IdentityTenantTests
         using (var test = await Mutate(mailSettings, official + "/test"))
         {
             Assert.Equal(HttpStatusCode.OK, test.StatusCode);
-            var testReference = (await test.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reference").GetGuid();
+            var receipt = await test.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("LocalMailbox", receipt.GetProperty("delivery").GetString());
+            var testReference = receipt.GetProperty("reference").GetGuid();
             using var testMail = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(notificationDirectory, $"official-email-test-{testReference:N}.json")));
             Assert.Equal(officialAddress, testMail.RootElement.GetProperty("recipient").GetString());
+        }
+        using (var smtpTrial = manual.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, configuration) =>
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ClientIntake:Smtp:EnableDevelopmentTest"] = "true",
+                ["ClientIntake:Mailbox"] = officialAddress,
+            }))))
+        {
+            using var smtpAdmin = smtpTrial.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            await Expect(Mutate(smtpAdmin, "/api/auth/vendor/login", new { email = vendorEmail, password = _password }), HttpStatusCode.NoContent);
+            var smtpSettings = await Json(smtpAdmin, official);
+            Assert.Equal("Smtp", smtpSettings.GetProperty("testDelivery").GetString());
+            Assert.True(smtpSettings.GetProperty("testReady").GetBoolean());
+            Assert.True(smtpSettings.GetProperty("notificationReady").GetBoolean());
+            var approvedRevision = smtpSettings.GetProperty("revision").GetInt32();
+            await Expect(Mutate(smtpAdmin, official, new { email, expectedRevision = approvedRevision }, HttpMethod.Put), HttpStatusCode.OK);
+            Assert.False((await Json(smtpAdmin, official)).GetProperty("testReady").GetBoolean());
+            await Expect(Mutate(smtpAdmin, official + "/test"), HttpStatusCode.Conflict);
+            await Expect(Mutate(smtpAdmin, official, new { email = officialAddress, expectedRevision = approvedRevision + 1 },
+                HttpMethod.Put), HttpStatusCode.OK);
         }
         await Expect(Mutate(contact, "/api/auth/register", Registration(email)), HttpStatusCode.NotFound);
         var catalog = await Json(contact, "/api/billing/catalog");
