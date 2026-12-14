@@ -192,6 +192,12 @@ internal static class AccountingSuiteInvoice
                     !sourceLink.Lines.TryGetValue(lineId, out var original)) return null;
                 line[credit ? "Invoice_Key" : "Order_Key"] = sourceLink.Id;
                 line[credit ? "InvoiceLineID" : "OrderLineID"] = original.ToString();
+                if (credit && sourceLink.OrderLines is { } orderLines)
+                {
+                    if (!orderLines.TryGetValue(original, out var orderLine)) return null;
+                    line["Order_Key"] = orderLine.Order;
+                    line["OrderLineID"] = orderLine.Line;
+                }
             }
             lines.Add(line);
             taxes.Add(new JsonObject
@@ -268,4 +274,6 @@ internal static class AccountingSuiteInvoice
         FinancialMath.Round(net * 0.12m, 2) == line.Vat && line.Total == net + line.Vat;
 }
 
-internal sealed record SuiteSource(Guid Id, Dictionary<Guid, Guid> Lines, Guid? HeaderClass = null, Guid? LineClass = null);
+internal sealed record SuiteSource(Guid Id, IReadOnlyDictionary<Guid, Guid> Lines, Guid? HeaderClass = null, Guid? LineClass = null,
+    IReadOnlyDictionary<Guid, SuiteOrderLine>? OrderLines = null);
+internal sealed record SuiteOrderLine(Guid Order, Guid Line);

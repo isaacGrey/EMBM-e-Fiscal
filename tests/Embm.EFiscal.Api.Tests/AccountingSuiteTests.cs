@@ -62,6 +62,59 @@ public sealed class AccountingSuiteTests
         Assert.Null(AccountingSuiteInvoice.Draft(invoice));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CreditReadbackRequiresTheOriginalOrderLineForEachLinkedInvoiceLine(bool fromOrder)
+    {
+        var credit = Invoice();
+        credit.Type = "CreditMemo";
+        credit.SourceDocumentId = Guid.NewGuid();
+        var originalInvoice = Guid.NewGuid();
+        var originalLine = Guid.NewGuid();
+        var order = Guid.NewGuid();
+        var orderLine = Guid.NewGuid();
+        var classId = Guid.NewGuid();
+        var providerClass = Guid.NewGuid();
+        credit.Snapshot = new FiscalDocumentSnapshot
+        {
+            Header = ConnectorRules.Freeze(new { adjustmentKind = "Return", @class = new DocumentClass(classId, "QA", "Test Class", 1) })
+        };
+        var keys = Enumerable.Range(0, 12).Select(_ => Guid.NewGuid()).ToArray();
+        var refs = new SuiteInvoiceReferences(keys[0], keys[1], keys[2], keys[3], keys[4], keys[5], keys[6], keys[7],
+            keys[8], keys[9], keys[10], keys[11], providerClass, providerClass);
+        var mapping = new SuiteInvoiceMapping(credit.CustomerId, credit.Lines[0].ItemId, credit.Lines[0].UnitId, credit.BranchId, refs, classId);
+        var links = new Dictionary<Guid, Guid> { [credit.Lines[0].Id] = originalLine };
+        JsonElement SourceReadback(Guid sourceOrderLine) => JsonSerializer.SerializeToElement(new
+        {
+            Class_Key = providerClass,
+            LineItems = new[] { new { LineID = originalLine, Class_Key = providerClass, Order_Key = order, OrderLineID = sourceOrderLine } }
+        });
+
+        var source = AccountingSuiteJobs.CreditSource(originalInvoice, links, SourceReadback(orderLine), fromOrder);
+        Assert.NotNull(source);
+        var payload = AccountingSuiteInvoice.ProviderPayload(credit, mapping, source);
+        Assert.True(payload.HasValue);
+        Assert.Equal(originalInvoice, payload.Value.GetProperty("ParentDocument").GetGuid());
+        Assert.Equal(providerClass, payload.Value.GetProperty("Class_Key").GetGuid());
+        var line = payload.Value.GetProperty("LineItems")[0];
+        Assert.Equal(originalInvoice, line.GetProperty("Invoice_Key").GetGuid());
+        Assert.Equal(originalLine, line.GetProperty("InvoiceLineID").GetGuid());
+        Assert.Equal(providerClass, line.GetProperty("Class_Key").GetGuid());
+        if (fromOrder)
+        {
+            Assert.Equal(order, line.GetProperty("Order_Key").GetGuid());
+            Assert.Equal(orderLine, line.GetProperty("OrderLineID").GetGuid());
+            Assert.False(SuiteReadback.FieldMatches("OrderLineID", line.GetProperty("OrderLineID"), JsonSerializer.SerializeToElement(Guid.NewGuid())));
+            Assert.Null(AccountingSuiteJobs.CreditSource(originalInvoice, links, SourceReadback(Guid.Empty), true));
+        }
+        else
+        {
+            Assert.False(line.TryGetProperty("Order_Key", out _));
+            Assert.False(line.TryGetProperty("OrderLineID", out _));
+        }
+    }
+
     [Fact]
     public async Task BothDevelopmentRoutesRequireAuthentication()
     {

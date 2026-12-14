@@ -149,30 +149,54 @@ internal static class AccountingSuiteJobs
         var identity = await db.ExternalDocumentIdentities.AsNoTracking().SingleOrDefaultAsync(x => x.SubscriberId == op.SubscriberId &&
             x.CompanyId == op.CompanyId && x.DocumentId == sourceId, ct);
         if (identity is null) return (null, true);
-        if (identity.ConnectionId != op.ConnectionId || identity.ExternalType != (credit ? "SalesInvoice" : "SalesOrder") ||
-            !Guid.TryParseExact(identity.ExternalId, "N", out var externalOrder)) return (null, false);
+        if (identity.ConnectionId != op.ConnectionId || identity.Status != "Posted" ||
+            identity.ExternalType != (credit ? "SalesInvoice" : "SalesOrder") ||
+            !Guid.TryParseExact(identity.ExternalId, "N", out var externalSource)) return (null, false);
         var ids = document.Lines.Select(x => x.Id).ToArray();
         var allocations = await db.DocumentAllocations.AsNoTracking().Where(x => x.SubscriberId == op.SubscriberId &&
             x.CompanyId == op.CompanyId && x.Kind == (credit ? "CreditInvoice" : "InvoiceOrder") && ids.Contains(x.LineId) && x.SourceLineId.HasValue)
             .Select(x => new { x.LineId, Source = x.SourceLineId!.Value }).ToArrayAsync(ct);
         if (allocations.Length != ids.Length || allocations.Select(x => x.LineId).Distinct().Count() != ids.Length) return (null, false);
         var links = allocations.ToDictionary(x => x.LineId, x => x.Source);
-        if (!credit) return (new SuiteSource(externalOrder, links), false);
+        if (!credit) return (new SuiteSource(externalSource, links), false);
 
+        var sourceInvoice = await db.FiscalDocuments.AsNoTracking().Where(x => x.SubscriberId == op.SubscriberId &&
+            x.CompanyId == op.CompanyId && x.Id == sourceId && x.Type == "SalesInvoice")
+            .Select(x => new { x.SourceDocumentId }).SingleOrDefaultAsync(ct);
         var observed = await db.SyncOperations.AsNoTracking().Where(x => x.Id == identity.OperationId && x.SubscriberId == op.SubscriberId &&
             x.CompanyId == op.CompanyId && x.DocumentId == sourceId).Select(x => x.BridgeObservation).SingleOrDefaultAsync(ct);
-        if (observed is not { } original || SpecImport.Get(original, "LineItems") is not { ValueKind: JsonValueKind.Array } lines)
-            return (null, false);
-        var requested = links.Values.ToHashSet();
-        var matched = lines.EnumerateArray().Where(line =>
-            Guid.TryParse(SpecImport.Str(line, "LineID"), out var id) && requested.Contains(id)).ToArray();
-        var classes = matched.Select(ProviderClass).Distinct().ToArray();
-        if (matched.Length != requested.Count || classes.Length != 1) return (null, false);
-        return (new SuiteSource(externalOrder, links, ProviderClass(original), classes[0]), false);
+        return (sourceInvoice is not null && observed is { } original
+            ? CreditSource(externalSource, links, original, sourceInvoice.SourceDocumentId.HasValue) : null, false);
     }
 
-    private static Guid? ProviderClass(JsonElement value) =>
-        Guid.TryParse(SpecImport.Str(value, "Class_Key"), out var key) && key != Guid.Empty ? key : null;
+    internal static SuiteSource? CreditSource(Guid invoice, IReadOnlyDictionary<Guid, Guid> links, JsonElement original, bool fromOrder)
+    {
+        if (SpecImport.Get(original, "LineItems") is not { ValueKind: JsonValueKind.Array } lines) return null;
+        var requested = links.Values.ToHashSet();
+        var matched = new Dictionary<Guid, JsonElement>();
+        foreach (var line in lines.EnumerateArray())
+            if (ProviderKey(line, "LineID") is Guid id && requested.Contains(id) && !matched.TryAdd(id, line)) return null;
+
+        var classes = matched.Values.Select(line => ProviderKey(line, "Class_Key")).Distinct().ToArray();
+        if (matched.Count != requested.Count || classes.Length != 1) return null;
+
+        Dictionary<Guid, SuiteOrderLine>? orderLines = null;
+        if (fromOrder)
+        {
+            // AccountingSuite validates returns against the original invoice's order and order line.
+            orderLines = new();
+            foreach (var (id, line) in matched)
+            {
+                if (ProviderKey(line, "Order_Key") is not Guid order || ProviderKey(line, "OrderLineID") is not Guid orderLine)
+                    return null;
+                orderLines.Add(id, new SuiteOrderLine(order, orderLine));
+            }
+        }
+        return new SuiteSource(invoice, links, ProviderKey(original, "Class_Key"), classes[0], orderLines);
+    }
+
+    private static Guid? ProviderKey(JsonElement value, string name) =>
+        Guid.TryParse(SpecImport.Str(value, name), out var key) && key != Guid.Empty ? key : null;
 
     private static void Finish(EfiscalDbContext db, DocumentOutboxMessage job, DocumentProcessing processing, SyncAttempt attempt,
         DateTimeOffset now, string status, string? category, string? evidence = null)

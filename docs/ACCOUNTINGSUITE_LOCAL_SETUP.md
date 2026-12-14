@@ -54,6 +54,8 @@ To update the control invoice on the same bound publication, stop the bridge pro
 
 AccountingSuite 2.26 can replace `RefNum` on a Sales Return. The bridge uses the entire eFiscal source marker in `Memo` to find that Credit Memo. It verifies the provider document key, original invoice and source line, stored amounts and posting state before confirming the operation. Invoice and Sales Order readback verifies both the short reference and the full marker.
 
+When a Credit Memo reverses an invoice created from a Sales Order, each credit line also carries that invoice line’s verified AccountingSuite Sales Order and order-line references. The bridge verifies those references in the draft and posted readback. If the posted invoice evidence is missing a required reference, the transfer goes to review. A transfer that already has an unconfirmed AccountingSuite draft should be reviewed by its existing provider reference before any new posting attempt.
+
 The tested publication exposes document lines, the price list and exchange rates. It lacks catalog collections and an authoritative remaining-quantity register for independently created Sales Orders. External Sales Order intake and general catalog synchronization require a reviewed provider capability. Production activation requires authorization for the intended edition, region and operations.
 
 ## Read the metadata on Windows
