@@ -768,3 +768,9 @@ Credit Memos copied from order-backed invoices now carry the AccountingSuite ord
 The signed Windows bridge posted a synthetic Sales Order, its Sales Invoice and two partial Credit Memos in the original Paramount269 test infobase. An independent readback verified both posted credits, their invoice and order links, Class on the headers and lines, and the original amounts and VAT. The configured eFiscal branch required Class, and its sibling accepted a preview without Class. AccountingSuite’s Class setting was enabled throughout. Reconciliation matched the four records, and eFiscal rejected an additional credit after the invoice had been fully credited.
 
 Production AccountingSuite access still requires the approved signed distribution and production authorization for the provider resource.
+
+## Discount presets in transaction entry
+
+Sales Order and Sales Invoice entry now open published discount presets beside the line grid. Authorized users can review and save a company discount group from the existing editor and select the saved active group in the transaction. The company permission, effective-date and statutory eligibility rules continue to govern use.
+
+The production frontend build passed. Edge verified that the Sales Order form loaded and saved a commercial preset through the company API, then confirmed that both transaction forms could select the new group.

@@ -4,14 +4,15 @@ import { Tabs } from 'radix-ui'
 import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Calculator, Check, ClipboardList, FileMinus2, Plus, ReceiptText, Send } from 'lucide-react'
-import { Badge, Button, Card, Dialog, DialogContent, ErrorState, Field, Input, LoadingState, Money, Select } from '@/components/ui'
+import { Badge, Button, Card, Dialog, DialogContent, DialogTrigger, ErrorState, Field, Input, LoadingState, Money, Select } from '@/components/ui'
 import { api, apiBlob, ApiError, errorMessage, manilaDate } from '@/lib/account-api'
-import { asText, masterRoot, type MasterDetail, type MasterFields, type MasterMenu } from '@/lib/master-data'
+import { asText, masterQueryKey, masterRoot, type MasterDetail, type MasterFields, type MasterMenu } from '@/lib/master-data'
 import {
   decimalEntry, documentLabels, documentsRoot, procedureName, transactionNumber, type DocumentOptions, type DocumentPreview, type DocumentReceipt,
   type CwtChoice, type DocumentSourceChoice, type DocumentType, type EmailPreview, type ExternalSource, type SourceDocument, type SourceLine,
 } from '@/lib/document-api'
 import { Reference } from './master-fields'
+import { MasterRecordPanel } from './master-record'
 import { SearchDropdown } from '@/components/search-dropdown'
 import { TemplateVariableEditor } from '@/components/template-variable-editor'
 import { blankLine, DiscountSelections, DocumentCustomFields, DocumentLineFields, type LineDraft } from './document-line-fields'
@@ -82,6 +83,10 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const form = useRef<HTMLFormElement>(null)
   const nextLine = useRef(2)
   const menu = useQuery({ queryKey: ['master-data', master, 'menu'], queryFn: () => api<MasterMenu>(master), retry: false })
+  const discountDefinition = menu.data?.definitions.find(definition => definition.key === 'discount-groups')
+  const discountPresets = menu.data?.fiscalChoices.filter(choice => choice.group === 'Discount') ?? []
+  const [discountPresetsOpen, setDiscountPresetsOpen] = useState(false)
+  const [discountNotice, setDiscountNotice] = useState('')
   const datedCwt = date !== manilaDate()
   const cwtOptions = useQuery({ queryKey: ['invoice-cwt-options', path, date], enabled: type === 'SalesInvoice' && datedCwt && !!date,
     queryFn: () => api<DocumentOptions>(path + '/options?' + new URLSearchParams({ date })), retry: false })
@@ -402,7 +407,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
           <option value={x.id} key={x.id}>{x.name} · v{x.currentVersion}{x.isDefault ? ' · Default' : ''}</option>)}</Select>
     </Field>
 
-  return <div className="doc-stack doc-workstation">
+  return <Dialog open={discountPresetsOpen} onOpenChange={setDiscountPresetsOpen}>
+  <div className="doc-stack doc-workstation">
     <Card className="workspace-card doc-panel doc-editor">
       <header className="doc-editor-header">
         <Link className="text-link doc-back" to={documentsRoot + '/' + type}><ArrowLeft size={15} aria-hidden="true" /> Back to register</Link>
@@ -503,6 +509,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               <div className="doc-entry-header">
                 <h2 id="doc-entry-title">{credit ? 'Lines to credit' : 'Line items'}</h2>
                 <div className="doc-actions">
+                  {!credit && discountDefinition && discountPresets.length > 0 &&
+                    <DialogTrigger asChild><Button type="button" variant="light">Discount presets</Button></DialogTrigger>}
                   {sourcing === 'direct' && menu.data?.definitions.some(definition => definition.key === 'items' && definition.canWrite) &&
                     <Link className="text-link" to={masterRoot + '/items'} target="_blank" rel="noreferrer">Manage items</Link>}
                   <span className="doc-note">{lines.length} {lines.length === 1 ? 'line' : 'lines'}</span>
@@ -541,6 +549,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 }} />
               </div>}
             </section>
+            {discountNotice && <p role="status">{discountNotice}</p>}
             </Tabs.Content>
             <Tabs.Content value="terms" className="doc-entry-tabpanel doc-options-panel" data-document-tab="terms" forceMount>
             {!order && !credit && options.development && <Field id="doc-source-mode" label="Invoice source"><Select id="doc-source-mode" value={sourcing} onChange={e => { changeSource(e.target.value); setTab('items') }}>
@@ -738,6 +747,21 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       {email.signature && <p className="doc-preview-mails">{email.signature}</p>}
       {email.footer && <p className="doc-preview-mails">{email.footer}</p>}
     </Card>}
+    {discountPresetsOpen && menu.data && discountDefinition &&
+      <DialogContent className="master-record-dialog" title="Discount presets"
+        description={discountDefinition.canWrite
+          ? 'Load a published preset, review its terms, and save it as a company discount group. Active groups can be selected in the Discount field.'
+          : 'Ask a company administrator or accountant to set up a preset before using it on a transaction.'}>
+        {discountDefinition.canWrite ?
+          <MasterRecordPanel definition={discountDefinition} menu={menu.data} base={master} editing
+            startEdit={() => {}} close={() => setDiscountPresetsOpen(false)} saved={async record => {
+              await client.invalidateQueries({ queryKey: masterQueryKey(master) })
+              setDiscountNotice(record.active ? 'Discount group saved. You can select it in the Discount field.'
+                : 'Discount group saved as inactive. Activate it in Discount Groups before using it.')
+              setDiscountPresetsOpen(false)
+            }} /> :
+          <ul>{discountPresets.map(choice => <li key={choice.id}>{choice.label}{choice.rate != null ? ' · ' + choice.rate + '%' : ''}</li>)}</ul>}
+      </DialogContent>}
     {confirm && !order && <Dialog open onOpenChange={open => { if (!open) setConfirm(undefined) }}>
       <DialogContent title={'Review ' + label} description="This document will be permanently committed and cannot be edited or deleted.">
         <dl className="workspace-definitions">
@@ -764,5 +788,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       </DialogContent>
     </Dialog>}
   </div>
+  </Dialog>
 }
 

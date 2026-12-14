@@ -151,6 +151,8 @@ The Development bootstrap grants this permission to new synthetic vendor adminis
 
 The published fiscal choices control suggestions and references in company master data. Supported presets populate a new form for company review. Client writes still require company permissions and existing financial rule validation. Withholding choices are references, and company withholding components may be configured for calculation preview. Platform publishing uses no document credits and writes only platform configuration.
 
+Sales Order and Sales Invoice entry expose published discount presets next to the line grid. Users with permission to manage Discount Groups can load and save a preset in the existing company editor without leaving the transaction. The Discount field refreshes its company lookup after saving. Only active effective company groups can be used in a calculation, and statutory eligibility checks still apply.
+
 New Sales Invoices pin the shared layout version at commitment. The template version advances when paper size or appearance changes. The chart of accounts is a company-scoped master list with CSV/XLSX import. Sales lines can select an active account from that list. The client wallet directory supports lookup by subscriber or company name and uses the existing permission-gated, idempotent credit adjustment API.
 
 
