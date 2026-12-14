@@ -1,4 +1,5 @@
 using Embm.EFiscal.Api.Modules.Identity;
+using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.EntityFrameworkCore;
 
 namespace Embm.EFiscal.Api.Infrastructure;
@@ -14,6 +15,29 @@ internal static class VendorMonitoring
         group.MapGet("/subscribers", Subscribers);
         group.MapGet("/companies", Companies);
         group.MapGet("/security", Security);
+        group.MapPost("/navigation", RecordNavigation);
+    }
+
+    private sealed record Navigation(string? Section);
+    private static readonly HashSet<string> VendorSections =
+    [
+        "dashboard", "connection-requests", "companies", "client-users", "subscribers", "credits", "connectors",
+        "connectors/api-sandbox", "connectors/mapping-templates", "connectors/monitor", "bir-access", "fiscal-defaults",
+        "system", "security", "platform", "official-email", "access", "accreditation", "bir-connector",
+        "taxpayer-review", "regulatory-schemas", "subscriptions"
+    ];
+
+    private static async Task<IResult> RecordNavigation(Navigation input, HttpContext http, EfiscalDbContext db, CancellationToken ct)
+    {
+        if (input.Section is null || !VendorSections.Contains(input.Section))
+            return ApiSupport.Invalid("section", "Choose a vendor workspace section.");
+        db.SecurityAudits.Add(new SecurityAudit
+        {
+            Action = "VendorTabVisited", ActorId = http.UserId(), At = DateTimeOffset.UtcNow,
+            Endpoint = "/portal/vendor/" + input.Section, Method = "NAVIGATE",
+        });
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> Activity(int? days, EfiscalDbContext db, IWebHostEnvironment environment, CancellationToken ct)
@@ -87,17 +111,57 @@ internal static class VendorMonitoring
         return Results.Ok(Page(items, number));
     }
 
-    private static async Task<IResult> Security(string? q, int? page, EfiscalDbContext db, CancellationToken ct)
+    private static async Task<IResult> Security(string? q, int? page, DateOnly? from, DateOnly? through, Guid? companyId,
+        HttpContext http, EfiscalDbContext db, IWebHostEnvironment environment, CancellationToken ct)
     {
         if (q?.Length > 120) return ApiSupport.Invalid("q", "Use at most 120 characters.");
+        if (from > through) return ApiSupport.Invalid("through", "The end date must be on or after the start date.");
+        var startDate = from;
         var search = (q ?? "").Trim().ToUpperInvariant();
+        var id = Guid.TryParse(q, out var parsed) ? (Guid?)parsed : null;
         var number = PageNumber(page);
-        var items = await db.SecurityAudits.AsNoTracking()
-            .Where(x => (x.Action.StartsWith("AccessAdministration.") || x.Action.StartsWith("Regulator.") ||
-                x.Action == "IdentityLocked" || x.Action == "SessionRevoked" || x.Action == "PasswordChanged" ||
-                x.Action == "PasswordReset" || x.Action == "LocalVendorBootstrapped") && x.Action.ToUpper().Contains(search))
-            .OrderByDescending(x => x.Id).Skip((number - 1) * 25).Take(26)
-            .Select(x => new { x.Id, x.Action, x.At }).ToArrayAsync(ct);
+        var fixture = environment.IsDevelopment();
+        var grants = await db.VendorConnectorGrants.Where(x => x.UserId == http.UserId()).Select(x => x.Permission).ToArrayAsync(ct);
+        var onboarding = grants.Contains(TenantEndpoints.OnboardClients);
+        var manageAccess = grants.Contains("Access.ManageDevelopmentUsers");
+        var regulator = grants.Contains("Regulator.ManageDevelopmentAccess");
+        var users = db.Users.AsNoTracking();
+        var accounts = db.Subscribers.AsNoTracking().Where(x => x.DevelopmentFixture == fixture);
+        var items = await (from entry in db.SecurityAudits.AsNoTracking()
+                           join actor in users on entry.ActorId equals actor.Id into actors
+                           from actor in actors.DefaultIfEmpty()
+                           join target in users on entry.TargetId equals target.Id into targets
+                           from target in targets.DefaultIfEmpty()
+                           join company in db.Companies.AsNoTracking() on entry.CompanyId equals company.Id into companies
+                           from company in companies.DefaultIfEmpty()
+                           where (entry.SubscriberId == null || accounts.Any(x => x.Id == entry.SubscriberId)) &&
+                               (startDate == null || entry.BusinessDate >= startDate) && (through == null || entry.BusinessDate <= through) &&
+                               (companyId == null || entry.CompanyId == companyId) &&
+                               (
+                                   entry.SubscriberId == null && actor != null && actor.Kind == IdentityKind.Vendor &&
+                                       actor.DevelopmentFixture == fixture ||
+                                   manageAccess && entry.Action.StartsWith("AccessAdministration.") ||
+                                   regulator && entry.Action.StartsWith("Regulator.") ||
+                                   onboarding && entry.SubscriberId != null && (
+                                       entry.Action.StartsWith("CompanyUser.") || entry.Action.StartsWith("CompanyOperator.") ||
+                                       entry.Action == "UserSignedIn" || entry.Action == "UserSignedOut" ||
+                                       entry.Action == "CompanyTabVisited" || entry.Action == "CompanyContextSelected" ||
+                                       entry.Action == "CompanyAccessSuspended" || entry.Action == "CompanyAccessRestored" ||
+                                       actor != null && actor.Kind == IdentityKind.Vendor && actor.DevelopmentFixture == fixture)
+                               ) &&
+                               (search == "" || entry.Action.ToUpper().Contains(search) ||
+                                   (entry.Endpoint ?? "").ToUpper().Contains(search) ||
+                                   actor != null && actor.FullName.ToUpper().Contains(search) ||
+                                   company != null && ((company.RegisteredName ?? "").ToUpper().Contains(search) || company.Code.ToUpper().Contains(search)) ||
+                                   id != null && (entry.ActorId == id || entry.TargetId == id || entry.CompanyId == id || entry.SubscriberId == id))
+                           orderby entry.Id descending
+                           select new
+                           {
+                               entry.Id, entry.Action, entry.At, entry.ActorId, actorName = actor == null ? null : actor.FullName,
+                               entry.TargetId, targetName = target == null ? null : target.FullName, entry.SubscriberId, entry.CompanyId,
+                               companyName = company == null ? null : company.RegisteredName, entry.BranchId,
+                               entry.Endpoint, entry.Method, entry.StatusCode
+                           }).Skip((number - 1) * 25).Take(26).ToArrayAsync(ct);
         return Results.Ok(Page(items, number));
     }
 

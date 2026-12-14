@@ -13,7 +13,9 @@ type Summary = Record<Metric, number> & { connectionHealth: { status: string; co
 type VendorActivity = { date: string; accounts: number; companies: number; requests: number }
 type Directory = 'subscribers' | 'companies' | 'security'
 type Row = { id: string; name: string; status: string; planId?: string; subscriberId?: string; code?: string;
-  subscriberName?: string; action?: string; at?: string; developmentFixture?: boolean }
+  subscriberName?: string; action?: string; at?: string; developmentFixture?: boolean
+  actorId?: string; actorName?: string; targetId?: string; targetName?: string; companyId?: string; companyName?: string
+  branchId?: string; endpoint?: string; method?: string; statusCode?: number }
 type Page<T> = { items: T[]; page: number; hasMore: boolean }
 const labels = { subscribers: 'Client Accounts', companies: 'Companies', security: 'Security & Audit' }
 const registerTitles = { subscribers: 'Subscriber register', companies: 'Company register', security: 'Security event register' }
@@ -77,21 +79,54 @@ export function VendorOverview({ section, canOnboard, canConnect, canAssignBir }
 export function VendorDirectory({ type, canAssignBir, canOnboard }: { type: Directory; canAssignBir?: boolean; canOnboard?: boolean }) {
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
-  const results = useQuery({ queryKey: ['vendor-monitoring', type, q, page], queryFn: () =>
-    api<Page<Row>>('/vendor/monitoring/' + type + '?' + new URLSearchParams({ q, page: String(page) })), retry: false })
-  const headers = type === 'security' ? ['Event', 'Time'] : type === 'companies'
+  const [period, setPeriod] = useState({ from: '', through: '' })
+  const [params] = useSearchParams()
+  const companyId = type === 'security' ? params.get('company') : null
+  const query = new URLSearchParams({ q, page: String(page) })
+  if (companyId) query.set('companyId', companyId)
+  if (type === 'security') {
+    if (period.from) query.set('from', period.from)
+    if (period.through) query.set('through', period.through)
+  }
+  const results = useQuery({ queryKey: ['vendor-monitoring', type, query.toString()], queryFn: () =>
+    api<Page<Row>>('/vendor/monitoring/' + type + '?' + query), retry: false })
+  const headers = type === 'security' ? ['Time · Manila', 'Event', 'User', 'Company', 'Target', 'Route and outcome'] : type === 'companies'
     ? ['Code', 'Company', 'Subscriber', 'Status', 'Access'] : ['Subscriber', 'Plan', 'Status']
   return <Card className={type === 'companies' ? 'workspace-card vendor-company-register' : 'workspace-card'}>
     <h2>{registerTitles[type]}</h2>
-    <form className="connect-actions vendor-register-toolbar" onSubmit={event => { event.preventDefault(); setPage(1); setQ(String(new FormData(event.currentTarget).get('q') ?? '').trim()) }}>
-      <Field id="vendor-directory-search" label={'Search ' + labels[type]}><Input id="vendor-directory-search" name="q" type="search" maxLength={120} /></Field>
+    {companyId && <Link className="text-link" to="/portal/vendor/security">Show all audit events</Link>}
+    <form className="connect-actions vendor-register-toolbar" onSubmit={event => {
+      event.preventDefault()
+      const form = new FormData(event.currentTarget)
+      setPage(1)
+      setQ(String(form.get('q') ?? '').trim())
+      if (type === 'security') setPeriod({ from: String(form.get('from') ?? ''), through: String(form.get('through') ?? '') })
+    }}>
+      <Field id="vendor-directory-search" label={type === 'security' ? 'Search events' : 'Search ' + labels[type]}>
+        <Input id="vendor-directory-search" name="q" type="search" maxLength={120}
+          placeholder={type === 'security' ? 'User, company, action, route, or ID' : undefined} />
+      </Field>
+      {type === 'security' && <>
+        <Field id="vendor-audit-from" label="From"><Input id="vendor-audit-from" name="from" type="date" /></Field>
+        <Field id="vendor-audit-through" label="Through"><Input id="vendor-audit-through" name="through" type="date" /></Field>
+      </>}
       <Button type="submit">Search</Button>
     </form>
     {results.isPending ? <LoadingState /> : results.isError ? <ErrorState>{errorMessage(results.error)}</ErrorState> :
       results.data.items.length === 0 ? <EmptyState title="No matching records">Try another search.</EmptyState> : <>
         <ScrollTable name={labels[type]}><thead><tr>{headers.map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
           <tbody>{results.data.items.map(item => <tr key={item.id}>{type === 'security' ? <>
-            <td>{item.action}</td><td>{item.at && dateTime(item.at)}</td>
+            <td>{item.at && dateTime(item.at)}<small className="vendor-audit-detail">Event #{item.id}</small></td>
+            <td>{item.action}</td>
+            <td>{item.actorName ?? (item.actorId ? 'User' : 'System')}
+              {item.actorId && <small className="vendor-audit-detail">{item.actorId}</small>}</td>
+            <td>{item.companyName ?? '—'}
+              {item.companyId && <small className="vendor-audit-detail">{item.companyId}</small>}
+              {item.branchId && <small className="vendor-audit-detail">Branch {item.branchId}</small>}</td>
+            <td>{item.targetName ?? (item.targetId ? 'Record' : '—')}
+              {item.targetId && <small className="vendor-audit-detail">{item.targetId}</small>}</td>
+            <td>{[item.method, item.statusCode].filter(Boolean).join(' ') || '—'}
+              {item.endpoint && <small className="vendor-audit-detail">{item.endpoint}</small>}</td>
           </> : type === 'companies' ? <>
             <td>{item.code}</td><td>{item.name}<small className="vendor-company-register-meta">
               {item.subscriberName} · {item.status}
@@ -99,6 +134,8 @@ export function VendorDirectory({ type, canAssignBir, canOnboard }: { type: Dire
             <td><div className="access-actions">
               {canOnboard && <Link className="text-link"
                 to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>Client users</Link>}
+              {canOnboard && <Link className="text-link"
+                to={'/portal/vendor/security?' + new URLSearchParams({ company: item.id })}>Audit activity</Link>}
               {canOnboard && <Link className="text-link"
                 to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: item.subscriberId!, invoicePermit: item.id })}>Invoice permit</Link>}
               {canOnboard && <Link className="text-link"

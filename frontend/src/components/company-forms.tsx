@@ -3,7 +3,7 @@ import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button, Card, ErrorState, Field, Input, Select } from './ui'
 import { api, errorMessage, manilaDate, type BranchInput, type CompanyInput, type RdoReference, type TaxpayerInput } from '@/lib/account-api'
 import { CompanyLogoField, type CompanyLogo } from './company-logo-field'
-import { InvoicePermitFields, permitValues } from './invoice-permit-fields'
+import { InvoicePermitFields, SerialInput, permitValues } from './invoice-permit-fields'
 
 const emptyCompany: CompanyInput = { code: '', registeredName: '', tradeName: '', businessClassification: '', address: '', email: '', phone: '' }
 const emptyTaxpayer: TaxpayerInput = { tin: '', vatStatus: '', rdoCode: '', effectiveFrom: '', registrationDetails: '', permitReference: '' }
@@ -170,12 +170,15 @@ export function CompanyWizard({ path, rdos, complete, suggestedCompany, suggeste
               const id = 'setup-series-' + row.type + '-' + field
               const label = { prefix: 'Prefix', digits: 'Digits', initialNumber: 'Next number' }[field]
               return <Field id={id} key={field} label={row.label + ' ' + label.toLowerCase()}>
+                {field === 'initialNumber' ? <SerialInput id={id} initial={row.initialNumber} digits={row.digits}
+                  change={value => setSeries(previous => previous.map((item, index) =>
+                    index === i ? { ...item, initialNumber: value } : item))} /> :
                 <Input id={id} value={row[field]} required type={field === 'prefix' ? 'text' : 'number'}
-                  min={field === 'digits' ? 6 : field === 'initialNumber' ? 1 : undefined}
-                  max={field === 'digits' ? 12 : field === 'initialNumber' ? 10 ** row.digits - 1 : undefined}
+                  min={field === 'digits' ? 6 : undefined}
+                  max={field === 'digits' ? 12 : undefined}
                   maxLength={field === 'prefix' ? 24 : undefined}
                   onChange={event => setSeries(previous => previous.map((item, index) =>
-                    index === i ? { ...item, [field]: field === 'prefix' ? event.target.value : Number(event.target.value) } : item))} />
+                    index === i ? { ...item, [field]: field === 'prefix' ? event.target.value : Number(event.target.value) } : item))} />}
               </Field>
             })}
           </fieldset>)}

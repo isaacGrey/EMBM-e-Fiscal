@@ -46,8 +46,8 @@
 .vendor-invoice-options { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; }
 .vendor-invoice-options .field { min-width: 180px; }
 .vendor-invoice-options p { padding-block: 10px; }
-.vendor-fiscal-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr)); align-items: start; gap: 14px; }
-.vendor-fiscal-groups .workspace-card { align-content: start; }
+.vendor-fiscal-add[data-state=inactive] { display: none; }
+.vendor-audit-detail { display: block; overflow-wrap: anywhere; color: var(--desk-muted); }
 .vendor-fiscal-choice { padding-block: 10px; border-top: 1px solid var(--color-line); font-size: 13px; }
 .vendor-fiscal-choice label { display: flex; align-items: baseline; gap: 8px; font-weight: 650; }
 .vendor-fiscal-choice label input { flex: none; accent-color: var(--action); }

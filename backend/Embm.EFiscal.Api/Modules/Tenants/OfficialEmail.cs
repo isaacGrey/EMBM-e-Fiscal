@@ -8,15 +8,19 @@ internal sealed class OfficialEmailSettings
 {
     public bool DevelopmentFixture { get; set; }
     public string Email { get; set; } = "";
+    public string? SmtpProfile { get; set; }
     public int Revision { get; set; }
 }
 
-internal sealed record OfficialEmailView(string? Email, int Revision, bool NotificationReady, bool Development);
+internal sealed record OfficialEmailView(string? Email, int Revision, bool NotificationReady, bool Development,
+    string? SmtpHost, int SmtpPort, string? SmtpSender, string? SmtpUsername, bool SmtpPasswordConfigured);
+internal sealed record OfficialSmtpProfile(string? Username, string? Password);
+internal sealed record ProtectedOfficialRelay(string Host, int Port, string Sender, OfficialSmtpProfile Profile);
 
 internal static class OfficialEmail
 {
     internal const string Manage = "Platform.ManageOfficialEmail";
-    private sealed record Update(string? Email, int ExpectedRevision);
+    private sealed record Update(string? Email, int ExpectedRevision, string? SmtpUsername, string? SmtpPassword, bool ClearSmtpPassword = false);
 
     internal static void Configure(ModelBuilder model)
     {
@@ -56,7 +60,23 @@ internal static class OfficialEmail
             row = new OfficialEmailSettings { DevelopmentFixture = development };
             db.Add(row);
         }
-        if (!string.Equals(row.Email, email, StringComparison.Ordinal))
+        var hasSmtpUpdate = input.SmtpUsername is not null || input.SmtpPassword is not null || input.ClearSmtpPassword;
+        if (hasSmtpUpdate && (input.SmtpUsername?.Length > 254 ||
+            input.SmtpPassword?.Length > 1024 ||
+            (input.ClearSmtpPassword && input.SmtpPassword is not null)))
+            return ApiSupport.Invalid("smtpUsername", "Check the SMTP credentials and password options.");
+        if (hasSmtpUpdate && !notifier.SmtpApproved)
+            return ApiSupport.Problem(409, "An approved SMTP relay and sender must be configured on the server.");
+        if (hasSmtpUpdate)
+        {
+            var current = notifier.Profile(row.SmtpProfile);
+            var username = input.SmtpUsername?.Trim() ?? current.Username;
+            var password = input.ClearSmtpPassword ? null : input.SmtpPassword ?? current.Password;
+            if (!string.IsNullOrEmpty(password) && string.IsNullOrEmpty(username))
+                return ApiSupport.Invalid("smtpUsername", "Enter the SMTP username for this password.");
+            row.SmtpProfile = notifier.ProtectProfile(new(string.IsNullOrEmpty(username) ? null : username, password));
+        }
+        if (hasSmtpUpdate || !string.Equals(row.Email, email, StringComparison.Ordinal))
         {
             row.Email = email;
             row.Revision++;
@@ -76,8 +96,10 @@ internal static class OfficialEmail
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         try { await notifier.SendTest(settings.Email!, reference, timeout.Token); }
-        catch (Exception error) when (!ct.IsCancellationRequested && error is SmtpException or IOException or UnauthorizedAccessException or OperationCanceledException)
+        catch (Exception error) when (!ct.IsCancellationRequested && error is SmtpException or IOException or UnauthorizedAccessException or OperationCanceledException or InvalidOperationException)
         {
+            db.Audit("Platform.OfficialEmailTestFailed", http.UserId(), target: reference);
+            await db.SaveChangesAsync(ct);
             return ApiSupport.Problem(503, "The test email could not be delivered to the configured mail service.");
         }
         db.Audit("Platform.OfficialEmailTestSent", http.UserId(), target: reference);

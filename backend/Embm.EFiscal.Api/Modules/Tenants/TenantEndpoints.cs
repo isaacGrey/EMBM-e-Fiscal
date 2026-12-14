@@ -71,6 +71,10 @@ public static partial class TenantEndpoints
             .RequireRateLimiting("identity");
         onboarding.MapGet("/{subscriberId:guid}/companies/{companyId:guid}/operators", TeamEndpoints.CompanyOperators);
         onboarding.MapPut("/{subscriberId:guid}/companies/{companyId:guid}/operators/{operatorId:guid}", TeamEndpoints.SetCompanyOperator);
+        onboarding.MapGet("/{subscriberId:guid}/companies/{companyId:guid}/users", TeamEndpoints.CompanyUsers);
+        onboarding.MapPut("/{subscriberId:guid}/companies/{companyId:guid}/users/{userId:guid}", TeamEndpoints.SaveCompanyUser);
+        onboarding.MapDelete("/{subscriberId:guid}/companies/{companyId:guid}/users/{userId:guid}", TeamEndpoints.RemoveCompanyUser);
+        onboarding.MapDelete("/{subscriberId:guid}/companies/{companyId:guid}/invitations/{invitationId:guid}", TeamEndpoints.CancelCompanyInvitation);
     }
 
     private sealed record OwnerLookup(string? Email);

@@ -670,3 +670,13 @@ The hosted trial accepts valid email addresses without a `.test` suffix for conn
 Verified public HTTPS intake with a reserved `example.com` address through OTP, vendor company setup, owner activation, and linked PHP Sales Order, Sales Invoice and Credit Memo commitment. The invoice attachment hash matched the issued PDF. The trial RDO selector has 131 reference entries from the [BIR eAFS registration selector](https://eafs.bir.gov.ph/eafs/registration.xhtml). The change requires no database migration.
 
 The Release and frontend builds passed. The two PostgreSQL onboarding tests and three document recovery and commitment tests passed. The hosted trial guide explains how to open the private approval and activation messages. Refreshed Graphify.
+
+## Vendor numbering, fiscal defaults, email, and client access
+
+Sales Order, Sales Invoice, Credit Memo, and PTI serial fields display leading zeroes at the configured width. Fiscal Defaults uses tabs for VAT, withholding tax, discounts, classification entry, and the invoice template. The vendor can invite users, cancel pending invitations, edit company assignments and access status, and remove assignments while retaining audit authorship. Role changes respect existing assignments to other companies and protect the owner and last active Company Administrator.
+
+Official Email accepts encrypted credentials for a server-approved STARTTLS relay. The vendor Security & Audit register shows the user, company, target, timestamp in Manila, and stored activity details with date and company filters. The company register links to that company's audit activity.
+
+Desktop and mobile Playwright verified onboarding, padded series and PTI, classification tabs, company invitations, and filtered audit. Edge verified SMTP credential storage, local test delivery, and its audit entry. The migration was applied to isolated PostgreSQL and the hosted trial. A synthetic vendor sign-in confirmed Fiscal Defaults, Official Email, Security & Audit, and scoped company users on the public trial. Live delivery requires the team's approved relay and verified mailbox. Refreshed Graphify.
+
+The PostgreSQL regression passed 82 of 84 cases on the first complete run. The onboarding test passed on rerun after its attachment assertion was updated to select the single successful delivery when retry history is present. The database provisioning test was skipped by the main run and passed separately with dedicated provisioning and storage roles.

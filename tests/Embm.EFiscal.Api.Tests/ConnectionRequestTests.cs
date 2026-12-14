@@ -144,6 +144,8 @@ public sealed partial class IdentityTenantTests
                 ["ClientIntake:Mailbox"] = "intake@example.test",
                 ["ClientIntake:DevelopmentMailbox"] = notificationDirectory,
                 ["ClientIntake:PublicOrigin"] = "https://intake.example.com",
+                ["ClientIntake:Smtp:Host"] = "smtp.example.test",
+                ["ClientIntake:Smtp:Sender"] = "intake@example.test",
             })));
         using var contact = manual.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         using var vendorAccount = await ConnectorVendor(TenantEndpoints.OnboardClients, VendorBillingEndpoints.Manage,
@@ -169,6 +171,24 @@ public sealed partial class IdentityTenantTests
             HttpStatusCode.BadRequest);
         await Expect(Mutate(mailSettings, official, new { email = officialAddress, expectedRevision = revision }, HttpMethod.Put), HttpStatusCode.OK);
         await Expect(Mutate(mailSettings, official, new { email = Email("stale"), expectedRevision = revision }, HttpMethod.Put), HttpStatusCode.Conflict);
+        var relayPassword = Guid.NewGuid().ToString("N");
+        using (var saved = await Mutate(mailSettings, official, new { email = officialAddress, expectedRevision = revision + 1,
+                   smtpUsername = "relay@example.test", smtpPassword = relayPassword }, HttpMethod.Put))
+        {
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            var json = await saved.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(relayPassword, json);
+            using var view = JsonDocument.Parse(json);
+            Assert.Equal("smtp.example.test", view.RootElement.GetProperty("smtpHost").GetString());
+            Assert.True(view.RootElement.GetProperty("smtpPasswordConfigured").GetBoolean());
+        }
+        await Db(async db =>
+        {
+            var protectedProfile = await db.Set<OfficialEmailSettings>().Where(x => x.DevelopmentFixture)
+                .Select(x => x.SmtpProfile).SingleAsync();
+            Assert.NotNull(protectedProfile);
+            Assert.DoesNotContain(relayPassword, protectedProfile);
+        });
         using (var test = await Mutate(mailSettings, official + "/test"))
         {
             Assert.Equal(HttpStatusCode.OK, test.StatusCode);
@@ -281,6 +301,47 @@ public sealed partial class IdentityTenantTests
             HttpStatusCode.NotFound);
         await Expect(Mutate(vendor, invite, new { email = additionalEmail, roleId = Permissions.ClientOperator }), HttpStatusCode.Accepted);
         var contactId = (await Json(contact, "/api/auth/me")).GetProperty("id").GetGuid();
+        using var operatorBrowser = Browser();
+        await Expect(Mutate(operatorBrowser, "/api/invitations/register", new InvitationRegistration(
+            Mail(additionalEmail, "Your eFiscal invitation"), "Synthetic Company Operator", input.phone, _password, _password, true, true)),
+            HttpStatusCode.NoContent);
+        await Login(operatorBrowser, additionalEmail, _password);
+        var operatorId = (await Json(operatorBrowser, "/api/auth/me")).GetProperty("id").GetGuid();
+        var usersPath = fiscalSetup + "/users";
+        var accessPath = usersPath + "/" + operatorId;
+        var listed = (await Json(vendor, usersPath)).GetProperty("members").EnumerateArray().ToArray();
+        Assert.Contains(listed, member => member.GetProperty("id").GetGuid() == operatorId && member.GetProperty("assigned").GetBoolean());
+        await Expect(ungranted.GetAsync(usersPath), HttpStatusCode.Forbidden);
+        await Expect(vendor.GetAsync(usersPath.Replace(company.ToString(), Guid.NewGuid().ToString())), HttpStatusCode.NotFound);
+        await Expect(Mutate(vendor, usersPath + "/" + contactId, method: HttpMethod.Delete), HttpStatusCode.Conflict);
+        await Expect(Mutate(vendor, accessPath, new { roleId = Permissions.Administrator, suspended = false }, HttpMethod.Put), HttpStatusCode.NoContent);
+        await Expect(Mutate(vendor, accessPath, method: HttpMethod.Delete), HttpStatusCode.Conflict);
+        var pending = await RequestJson(vendor, invite, new { email = Email("cancelled-operator"), roleId = Permissions.ClientOperator });
+        await Expect(Mutate(vendor, invite + "/" + pending.GetProperty("id").GetGuid(), method: HttpMethod.Delete), HttpStatusCode.NoContent);
+        var security = $"/api/vendor/monitoring/security?companyId={company}&q=CompanyUser";
+        var events = (await Json(vendor, security)).GetProperty("items").EnumerateArray().ToArray();
+        Assert.Contains(events, row => row.GetProperty("action").GetString() == "CompanyUser.RoleSetToAdministrator" &&
+            row.GetProperty("targetId").GetGuid() == operatorId && row.GetProperty("targetName").GetString() == "Synthetic Company Operator" &&
+            row.GetProperty("actorId").GetGuid() != operatorId);
+        Assert.Empty((await Json(ungranted, security)).GetProperty("items").EnumerateArray());
+        var removableEmail = Email("removable-operator");
+        await Expect(Mutate(vendor, invite, new { email = removableEmail, roleId = Permissions.ClientOperator }), HttpStatusCode.Accepted);
+        using var removable = Browser();
+        await Expect(Mutate(removable, "/api/invitations/register", new InvitationRegistration(
+            Mail(removableEmail, "Your eFiscal invitation"), "Synthetic Removable Operator", input.phone, _password, _password, true, true)),
+            HttpStatusCode.NoContent);
+        await Login(removable, removableEmail, _password);
+        var removableId = (await Json(removable, "/api/auth/me")).GetProperty("id").GetGuid();
+        var removableAccess = usersPath + "/" + removableId;
+        var companyPath = $"/api/workspace/{tenant}/companies/{company}";
+        await Expect(removable.GetAsync(companyPath), HttpStatusCode.OK);
+        await Expect(Mutate(vendor, removableAccess, new { roleId = Permissions.ClientOperator, suspended = true }, HttpMethod.Put), HttpStatusCode.NoContent);
+        await Expect(removable.GetAsync(companyPath), HttpStatusCode.NotFound);
+        await Expect(Mutate(vendor, removableAccess, new { roleId = Permissions.ClientOperator, suspended = false }, HttpMethod.Put), HttpStatusCode.NoContent);
+        await Expect(removable.GetAsync(companyPath), HttpStatusCode.OK);
+        await Expect(Mutate(vendor, removableAccess, method: HttpMethod.Delete), HttpStatusCode.NoContent);
+        await Expect(removable.GetAsync(companyPath), HttpStatusCode.NotFound);
+        Assert.Equal(removableId, (await Json(removable, "/api/auth/me")).GetProperty("id").GetGuid());
         await Db(async db =>
         {
             var member = await db.SubscriberMemberships.SingleAsync(x => x.SubscriberId == tenant && x.UserId == contactId);
@@ -368,7 +429,8 @@ public sealed partial class IdentityTenantTests
         var issuedPath = fixture.Path + "/SalesInvoice/" + invoiceId;
         var delivered = await WaitForDocument(contact, issuedPath,
             row => row.GetProperty("electronicDelivery").GetString() == "AcceptedByProvider");
-        var attempt = Assert.Single(delivered.GetProperty("delivery").EnumerateArray());
+        var attempt = Assert.Single(delivered.GetProperty("delivery").EnumerateArray(),
+            row => row.GetProperty("status").GetString() == "AcceptedByProvider");
         var issuedPdf = await contact.GetByteArrayAsync(issuedPath + "/pdf");
         Assert.Equal(Convert.ToHexString(SHA256.HashData(issuedPdf)), attempt.GetProperty("attachmentSha256").GetString());
         var mailReference = attempt.GetProperty("providerReference").GetString();
@@ -420,9 +482,14 @@ public sealed partial class IdentityTenantTests
         await Expect(Mutate(contact, "/api/auth/logout"), HttpStatusCode.NoContent);
         await Login(contact, email, _password);
         var sessions = (await Json(contact, auditPath + "&activity=session")).GetProperty("items").EnumerateArray().ToArray();
-        Assert.Contains(sessions, evt => evt.GetProperty("action").GetString() == "UserSignedIn");
-        Assert.Contains(sessions, evt => evt.GetProperty("action").GetString() == "UserSignedOut");
-        Assert.All(sessions, evt => Assert.Equal("Synthetic Contact", evt.GetProperty("actor").GetString()));
+        var ownerSessions = sessions.Where(evt => evt.GetProperty("actorId").GetGuid() == contactId).ToArray();
+        Assert.Contains(ownerSessions, evt => evt.GetProperty("action").GetString() == "UserSignedIn");
+        Assert.Contains(ownerSessions, evt => evt.GetProperty("action").GetString() == "UserSignedOut");
+        Assert.All(ownerSessions, evt => Assert.Equal("Synthetic Contact", evt.GetProperty("actor").GetString()));
+        Assert.Contains(sessions, evt => evt.GetProperty("actorId").GetGuid() == operatorId &&
+            evt.GetProperty("actor").GetString() == "Synthetic Company Operator");
+        Assert.Contains(sessions, evt => evt.GetProperty("actorId").GetGuid() == removableId &&
+            evt.GetProperty("actor").GetString() == "Synthetic Removable Operator");
         var audit = (await Json(contact, auditPath)).GetProperty("items").EnumerateArray().ToArray();
         Assert.Contains(audit, x => x.GetProperty("documentId").GetString() == memoRow.GetProperty("id").GetString());
         var memoNumber = memoRow.GetProperty("number").GetString();

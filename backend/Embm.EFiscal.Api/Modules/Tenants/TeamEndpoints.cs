@@ -248,7 +248,144 @@ public static class TeamEndpoints
             db.CompanyMemberships.Add(new CompanyMembership { SubscriberId = subscriberId, CompanyId = companyId, UserId = operatorId });
         else
             scope.SuspendedAt = input.Suspended.Value ? DateTimeOffset.UtcNow : null;
+        if (input.Suspended.Value) await ClearCompanyContext(db, subscriberId, companyId, operatorId, ct);
         db.Audit(input.Suspended.Value ? "CompanyOperator.Suspended" : "CompanyOperator.Granted", http.UserId(), subscriberId, operatorId, companyId);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return Results.NoContent();
+    }
+
+    internal sealed record CompanyUserUpdate(string? RoleId, bool? Suspended);
+
+    internal static async Task<IResult> CompanyUsers(Guid subscriberId, Guid companyId, string? q, int? page, HttpContext http,
+        EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
+    {
+        if (!await CanOnboardCompany(db, http.UserId(), ct) || !await OnboardingCompany(db, subscriberId, companyId, env.IsDevelopment(), ct))
+            return TenantAccess.Missing();
+        if (!ApiSupport.Optional(q, 100)) return ApiSupport.Invalid("q", "Use a shorter name or email.");
+        var search = (q ?? "").Trim().ToUpperInvariant();
+        var number = Math.Clamp(page ?? 1, 1, 10000);
+        const int pageSize = 25;
+        var assignments = db.CompanyMemberships.AsNoTracking();
+        var members = await (from member in db.SubscriberMemberships.AsNoTracking()
+                             join user in db.Users on member.UserId equals user.Id
+                             join identity in db.UserIdentities on user.Id equals identity.UserId
+                             join assignment in assignments.Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId)
+                                 on user.Id equals assignment.UserId into companyAssignments
+                             from assignment in companyAssignments.DefaultIfEmpty()
+                             where member.SubscriberId == subscriberId && user.Kind == IdentityKind.Customer &&
+                                 (assignment != null || member.RoleId == Permissions.Owner ||
+                                  (search != "" && user.Status == IdentityStatus.Verified &&
+                                   (member.RoleId == Permissions.Administrator || member.RoleId == Permissions.ClientOperator))) &&
+                                 (search == "" || identity.NormalizedEmail.Contains(search) || user.FullName.ToUpper().Contains(search))
+                             orderby user.FullName, user.Id
+                             select new
+                             {
+                                 user.Id, user.FullName, identity.Email, member.RoleId, user.Status,
+                                 assigned = assignment != null || member.RoleId == Permissions.Owner,
+                                 suspended = assignment != null && assignment.SuspendedAt != null,
+                                 roleEditable = !assignments.Any(x => x.SubscriberId == subscriberId && x.UserId == user.Id && x.CompanyId != companyId)
+                             }).Skip((number - 1) * pageSize).Take(pageSize + 1).ToArrayAsync(ct);
+        var company = await db.Companies.AsNoTracking().Where(x => x.SubscriberId == subscriberId && x.Id == companyId)
+            .Select(x => new { x.Id, x.Code, x.RegisteredName }).SingleAsync(ct);
+        return Results.Ok(new
+        {
+            company, hasMore = members.Length > pageSize,
+            members = members.Take(pageSize).Select(x => new
+                { x.Id, x.FullName, x.Email, x.RoleId, identityStatus = x.Status.ToString(), x.assigned, x.suspended, x.roleEditable })
+        });
+    }
+
+    internal static Task<IResult> SaveCompanyUser(Guid subscriberId, Guid companyId, Guid userId, CompanyUserUpdate input,
+        HttpContext http, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct) =>
+        ChangeCompanyUser(subscriberId, companyId, userId, input, http, db, env, ct);
+
+    internal static Task<IResult> RemoveCompanyUser(Guid subscriberId, Guid companyId, Guid userId,
+        HttpContext http, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct) =>
+        ChangeCompanyUser(subscriberId, companyId, userId, null, http, db, env, ct);
+
+    private static async Task<IResult> ChangeCompanyUser(Guid subscriberId, Guid companyId, Guid userId, CompanyUserUpdate? input,
+        HttpContext http, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
+    {
+        var actor = http.UserId();
+        await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
+        if (!await CanOnboardCompany(db, actor, ct) || !await OnboardingCompany(db, subscriberId, companyId, env.IsDevelopment(), ct))
+            return TenantAccess.Missing();
+        var member = await db.SubscriberMemberships.FindAsync([subscriberId, userId], ct);
+        if (member is null || !await db.Users.AnyAsync(x => x.Id == userId && x.Kind == IdentityKind.Customer, ct))
+            return TenantAccess.Missing();
+        if (member.RoleId == Permissions.Owner) return ApiSupport.Problem(409, "Owner changes require a secure transfer.");
+        var assignment = await db.CompanyMemberships.FindAsync([subscriberId, companyId, userId], ct);
+        var otherCompanies = await db.CompanyMemberships.AnyAsync(x => x.SubscriberId == subscriberId && x.UserId == userId &&
+            x.CompanyId != companyId, ct);
+        if (input is null)
+        {
+            if (assignment is null) return TenantAccess.Missing();
+            if (member.RoleId == Permissions.Administrator && await LosesLastAdministrator(db, subscriberId, userId, [companyId], ct))
+                return LastAdministrator();
+            db.CompanyMemberships.Remove(assignment);
+            await ClearCompanyContext(db, subscriberId, companyId, userId, ct);
+            db.Audit("CompanyUser.Removed", actor, subscriberId, userId, companyId);
+        }
+        else
+        {
+            if (input.RoleId is not (Permissions.Administrator or Permissions.ClientOperator) || input.Suspended is not bool suspended)
+                return ApiSupport.Invalid("roleId", "Choose a client role and access status.");
+            if (member.RoleId is not (Permissions.Administrator or Permissions.ClientOperator))
+                return ApiSupport.Problem(409, "This account role cannot be edited from a company file.");
+            var roleChanged = member.RoleId != input.RoleId;
+            if (roleChanged && otherCompanies) return ApiSupport.Problem(409, "This user's role also applies to other company files.");
+            if (assignment is null && suspended) return ApiSupport.Invalid("suspended", "Grant access before suspending a user.");
+            if (assignment is not null && !roleChanged && suspended == assignment.SuspendedAt.HasValue) return Results.NoContent();
+            if ((!suspended || roleChanged) &&
+                (!await db.Users.AnyAsync(x => x.Id == userId && x.Status == IdentityStatus.Verified, ct) ||
+                 !await new CreditEngine(db).AllowsOperations(subscriberId, DateTimeOffset.UtcNow, ct)))
+                return ApiSupport.Problem(409, "The client account and user must be active to grant or change access.");
+            if (member.RoleId == Permissions.Administrator && (suspended || roleChanged) &&
+                await LosesLastAdministrator(db, subscriberId, userId, [companyId], ct)) return LastAdministrator();
+            if (assignment is null)
+            {
+                assignment = new CompanyMembership { SubscriberId = subscriberId, CompanyId = companyId, UserId = userId };
+                db.CompanyMemberships.Add(assignment);
+            }
+            if (roleChanged)
+            {
+                member.RoleId = input.RoleId;
+                db.Audit(input.RoleId == Permissions.Administrator ? "CompanyUser.RoleSetToAdministrator" : "CompanyUser.RoleSetToOperator",
+                    actor, subscriberId, userId, companyId);
+            }
+            if (suspended != assignment.SuspendedAt.HasValue || db.Entry(assignment).State == EntityState.Added)
+                db.Audit(suspended ? "CompanyUser.Suspended" : "CompanyUser.Granted", actor, subscriberId, userId, companyId);
+            assignment.SuspendedAt = suspended ? assignment.SuspendedAt ?? DateTimeOffset.UtcNow : null;
+            if (suspended) await ClearCompanyContext(db, subscriberId, companyId, userId, ct);
+        }
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static Task<int> ClearCompanyContext(EfiscalDbContext db, Guid subscriberId, Guid companyId, Guid userId, CancellationToken ct) =>
+        db.Sessions.Where(x => x.UserId == userId && x.ActiveSubscriberId == subscriberId && x.ActiveCompanyId == companyId)
+            .ExecuteUpdateAsync(sessions => sessions.SetProperty(x => x.ActiveCompanyId, (Guid?)null)
+                .SetProperty(x => x.ActiveBranchId, (Guid?)null).SetProperty(x => x.ActiveSubscriberId, (Guid?)null), ct);
+
+    internal static async Task<IResult> CancelCompanyInvitation(Guid subscriberId, Guid companyId, Guid invitationId,
+        HttpContext http, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
+    {
+        var actor = http.UserId();
+        await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
+        if (!await CanOnboardCompany(db, actor, ct) || !await OnboardingCompany(db, subscriberId, companyId, env.IsDevelopment(), ct))
+            return TenantAccess.Missing();
+        var invitation = await db.Invitations.SingleOrDefaultAsync(x => x.SubscriberId == subscriberId && x.Id == invitationId &&
+            x.VendorInvitedById != null && x.RoleId != Permissions.Owner &&
+            db.InvitationCompanies.Any(scope => scope.SubscriberId == subscriberId && scope.InvitationId == invitationId && scope.CompanyId == companyId) &&
+            !db.InvitationCompanies.Any(scope => scope.SubscriberId == subscriberId && scope.InvitationId == invitationId && scope.CompanyId != companyId), ct);
+        if (invitation is null) return TenantAccess.Missing();
+        if (invitation.AcceptedAt is not null) return ApiSupport.Problem(409, "This invitation was already accepted. Manage the user's company access.");
+        var now = DateTimeOffset.UtcNow;
+        if (invitation.ExpiresAt <= now) return Results.NoContent();
+        invitation.ExpiresAt = now;
+        db.Audit("CompanyUser.InvitationCancelled", actor, subscriberId, invitationId, companyId);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return Results.NoContent();
@@ -291,7 +428,8 @@ public static class TeamEndpoints
             ActivationDigest = activation is null ? null : IdentitySecurity.Digest(activation) };
         db.Invitations.Add(invitation);
         db.InvitationCompanies.AddRange(companyIds.Select(company => new InvitationCompany { SubscriberId = subscriberId, InvitationId = invitation.Id, CompanyId = company }));
-        db.Audit("InvitationCreated", actor, subscriberId, invitation.Id);
+        db.Audit(vendor ? "CompanyUser.Invited" : "InvitationCreated", actor, subscriberId, invitation.Id,
+            companyIds.Length == 1 ? companyIds[0] : null);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         await delivery.SendAsync(invitation.Email, "Your eFiscal invitation", activation is null ? "/invitation" : "/invitation?setup=owner", token, ct,
@@ -390,7 +528,8 @@ public static class TeamEndpoints
         db.SubscriberMemberships.Add(new SubscriberMembership { SubscriberId = subscriberId, UserId = userId, RoleId = invite.RoleId, CreatedAt = now,
             JobTitle = ownerActivation ? registration?.JobTitle?.Trim() : null, OfficePhone = ownerActivation ? registration?.OfficePhone?.Trim() : null });
         db.CompanyMemberships.AddRange(companies.Select(company => new CompanyMembership { SubscriberId = subscriberId, CompanyId = company, UserId = userId }));
-        db.Audit("InvitationAccepted", userId, subscriberId, invite.Id);
+        db.Audit(vendorInvitation ? "CompanyUser.InvitationAccepted" : "InvitationAccepted", userId, subscriberId, invite.Id,
+            companies.Length == 1 ? companies[0] : null);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException error) when (ApiSupport.IsUniqueViolation(error)) { return ApiSupport.Problem(409, "Sign in with the invited account and try again."); }
         await transaction.CommitAsync(ct);

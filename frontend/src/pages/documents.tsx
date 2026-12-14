@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ClipboardList, FileMinus2, ReceiptText } from 'lucide-react'
+import { SerialInput } from '@/components/invoice-permit-fields'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
 import {
@@ -204,9 +205,8 @@ export function Numbering({ base, initialType, initialBranch, initialDate, canPu
 function SeriesFields({ prefix, digits, number, effectiveFrom }: { prefix: string; digits: number; number: number; effectiveFrom: string }) {
   const [prefixInput, setPrefix] = useState(prefix)
   const [lengthInput, setLength] = useState(String(digits))
-  const [numberInput, setNumber] = useState(String(number))
+  const [sequence, setNumber] = useState(number)
   const length = Number(lengthInput)
-  const sequence = Number(numberInput)
   const maximum = length >= 3 && length <= 12 && Number.isInteger(length) ? 10 ** length - 1 : 0
   const normalized = prefixInput.trim().toUpperCase()
   const example = /^[A-Z0-9/-]{1,24}$/.test(normalized) && Number.isInteger(sequence) && sequence > 0 && sequence <= maximum
@@ -216,8 +216,8 @@ function SeriesFields({ prefix, digits, number, effectiveFrom }: { prefix: strin
       value={prefixInput} onChange={event => setPrefix(event.target.value)} /></Field>
     <Field id="series-length" label="Number length"><Input id="series-length" name="digits" type="number" min="3" max="12"
       value={lengthInput} onChange={event => setLength(event.target.value)} required /></Field>
-    <Field id="series-number" label="Starting sequence"><Input id="series-number" name="number" type="number" min="1"
-      max={maximum || undefined} value={numberInput} onChange={event => setNumber(event.target.value)} required /></Field>
+    <Field id="series-number" label="Starting sequence"><SerialInput id="series-number" name="number"
+      initial={number} digits={length} change={setNumber} /></Field>
     <Field id="series-effective" label="Effective from"><Input id="series-effective" name="effective" type="date" defaultValue={effectiveFrom} required /></Field>
     <div className="doc-series-example"><label htmlFor="series-example">Example document number</label>
       <output id="series-example" htmlFor="series-prefix series-length series-number" className="doc-amount">{example}</output></div>

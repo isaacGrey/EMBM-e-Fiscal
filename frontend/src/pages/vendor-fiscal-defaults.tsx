@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Tabs } from 'radix-ui'
+import { useLocation } from 'react-router-dom'
 import { PdfSample } from '@/components/company-template-fields'
 import { TemplateVariableEditor } from '@/components/template-variable-editor'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui'
@@ -35,6 +37,7 @@ export function VendorFiscalDefaults() {
 
 function DefaultsEditor({ published }: { published: Defaults }) {
   const cache = useQueryClient()
+  const { hash } = useLocation()
   const [draft, setDraft] = useState(published)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -90,6 +93,13 @@ function DefaultsEditor({ published }: { published: Defaults }) {
       {error && <ErrorState>{error}</ErrorState>}
       {notice && <p role="status">{notice}</p>}
     </Card>
+    <Tabs.Root key={hash} defaultValue={hash === '#invoice-template' ? 'template' : 'VAT'}>
+      <Tabs.List className="doc-entry-tablist" aria-label="Fiscal defaults">
+        {groups.map(([group, title]) => <Tabs.Trigger key={group} value={group}>{title}</Tabs.Trigger>)}
+        <Tabs.Trigger value="add">Add classification</Tabs.Trigger>
+        <Tabs.Trigger value="template">Invoice template</Tabs.Trigger>
+      </Tabs.List>
+      <Tabs.Content value="template">
     <Card className="workspace-card vendor-invoice-default" id="invoice-template">
       <h2>Default Sales Invoice template</h2>
       <p>All companies use the shared invoice layout with their own business details and logo. Changes apply when a new invoice is committed.</p>
@@ -136,8 +146,9 @@ function DefaultsEditor({ published }: { published: Defaults }) {
         payload={{ paper: draft.invoicePaper, style: draft.invoiceStyle }} />
       <a className="text-link" href={reference} target="_blank" rel="noreferrer">BIR RMC 77-2024 invoice examples</a>
     </Card>
-    <div className="vendor-fiscal-groups">
-      {groups.map(([group, title, description]) => <Card className="workspace-card" key={group}>
+      </Tabs.Content>
+      {groups.map(([group, title, description]) => <Tabs.Content key={group} value={group}>
+        <Card className="workspace-card">
         <h2>{title}</h2><p>{description}</p>
         <div className="vendor-fiscal-choices" role="group" aria-label={title}>
           {[...published.choices.filter(choice => !choice.id.startsWith('custom-')), ...draft.customChoices]
@@ -149,9 +160,12 @@ function DefaultsEditor({ published }: { published: Defaults }) {
               aria-label={'Official source for ' + choice.label}>Official source</a>}
           </div>)}
         </div>
-      </Card>)}
-    </div>
-    <AddClassification add={addChoice} disabled={busy || draft.customChoices.length >= 60} />
+        </Card>
+      </Tabs.Content>)}
+      <Tabs.Content value="add" forceMount className="vendor-fiscal-add">
+        <AddClassification add={addChoice} disabled={busy || draft.customChoices.length >= 60} />
+      </Tabs.Content>
+    </Tabs.Root>
   </>
 }
 

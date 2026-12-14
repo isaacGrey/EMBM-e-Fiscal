@@ -5099,6 +5099,9 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("integer");
 
+                    b.Property<string>("SmtpProfile")
+                        .HasColumnType("text");
+
                     b.HasKey("DevelopmentFixture");
 
                     b.ToTable("OfficialEmailSettings", (string)null);

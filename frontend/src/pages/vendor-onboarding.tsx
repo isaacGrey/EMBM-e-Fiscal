@@ -168,49 +168,90 @@ function ManualCompanySetup({ request, canManageCredits }: { request: string; ca
 }
 
 type Invitation = { id: string; email: string; expiresAt: string; roleId: string; status: 'Accepted' | 'Pending' | 'Expired' }
-type Operators = { company: CreatedCompany; members: { id: string; fullName: string; email: string; assigned: boolean }[] }
+type CompanyUser = {
+  id: string; fullName: string; email: string; roleId: string; identityStatus: string
+  assigned: boolean; suspended: boolean; roleEditable: boolean
+}
+type CompanyUsers = { company: CreatedCompany; members: CompanyUser[]; hasMore: boolean }
+const clientRole = 'client-operator'
+const adminRole = 'company-admin'
+const roleName = (id: string) => id === 'owner' ? 'Account Owner' : id === adminRole ? 'Company Administrator' : id === clientRole ? 'Client Operator' : id
 
 function FocusedClientAccess({ subscriber, companyId }: { subscriber: string; companyId: string }) {
-  const path = '/vendor/onboarding/' + encodeURIComponent(subscriber) + '/companies/' + encodeURIComponent(companyId) + '/operators'
+  const path = '/vendor/onboarding/' + encodeURIComponent(subscriber) + '/companies/' + encodeURIComponent(companyId) + '/users'
   const cache = useQueryClient()
   const [filter, setFilter] = useState('')
+  const [page, setPage] = useState(1)
+  const [editing, setEditing] = useState<CompanyUser>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const operators = useQuery({ queryKey: ['vendor-company-operators', path, filter], retry: false,
-    queryFn: () => api<Operators>(path + '?' + new URLSearchParams({ q: filter })) })
-  async function assign(id: string, suspended: boolean) {
+  const users = useQuery({ queryKey: ['vendor-company-users', path, filter, page], retry: false,
+    queryFn: () => api<CompanyUsers>(path + '?' + new URLSearchParams({ q: filter, page: String(page) })) })
+  async function update(member: CompanyUser, action: 'PUT' | 'DELETE') {
     setBusy(true); setError(''); setNotice('')
     try {
-      await api(path + '/' + id, 'PUT', { suspended })
-      await cache.invalidateQueries({ queryKey: ['vendor-company-operators', path] })
-      setNotice(suspended ? 'Company access suspended.' : 'Company access granted.')
+      await api(path + '/' + member.id, action, action === 'PUT' ? { roleId: member.roleId, suspended: member.suspended } : undefined)
+      setEditing(undefined)
+      if (action === 'DELETE' && users.data?.members.length === 1 && page > 1) setPage(page - 1)
+      await cache.invalidateQueries({ queryKey: ['vendor-company-users', path] })
+      setNotice(action === 'DELETE' ? 'User removed from this company.' : 'Company user access saved.')
     } catch (failure) { setError(errorMessage(failure)) }
     finally { setBusy(false) }
   }
-  if (operators.isPending) return <LoadingState />
-  if (operators.isError) return <ErrorState>{errorMessage(operators.error)}</ErrorState>
+  if (users.isError) return <ErrorState>{errorMessage(users.error)}</ErrorState>
+  const company = users.data?.company
   return <>
     <Card className="workspace-card"><Link className="text-link" to="/portal/vendor/companies">Back to Companies</Link>
-      <h2>{operators.data.company.registeredName}</h2>
-      <p>Manage operators for this company file. Operators can enter sales documents and upload customers and chart of accounts.</p>
+      <h2>{company?.registeredName ?? 'Company users'}</h2>
+      <p>Review access for this company. Search by name or email to find an existing user on the client account.</p>
       <form className="connect-actions" onSubmit={event => {
-        event.preventDefault(); setFilter(String(new FormData(event.currentTarget).get('q')).trim())
-      }}><Field id="operator-search" label="Find an existing client operator"><Input id="operator-search" name="q" type="search" maxLength={100} /></Field>
+        event.preventDefault(); setPage(1); setEditing(undefined); setFilter(String(new FormData(event.currentTarget).get('q')).trim())
+      }}><Field id="operator-search" label="Search client users"><Input id="operator-search" name="q" type="search" maxLength={100} /></Field>
         <Button type="submit" variant="light">Search</Button></form>
-      {operators.data.members.length ? <Table className="workspace-table vendor-invitation-table" aria-label="Client operators">
-        <thead><tr><th scope="col">User</th><th scope="col">Company access</th><th scope="col">Action</th></tr></thead>
-        <tbody>{operators.data.members.map(member => <tr key={member.id}><td>{member.fullName}<br />{member.email}</td>
-          <td><Badge tone={member.assigned ? 'success' : 'neutral'}>{member.assigned ? 'Granted' : 'Unassigned'}</Badge></td>
-          <td><Button type="button" variant="light" disabled={busy} onClick={() => void assign(member.id, member.assigned)}>
-            {member.assigned ? 'Suspend access' : 'Grant access'}
-          </Button></td></tr>)}</tbody>
-      </Table> : <p>No matching client operators on this subscriber.</p>}
+      {users.isPending ? <LoadingState /> : users.data.members.length ?
+        <Table className="workspace-table vendor-invitation-table" aria-label="Company users">
+          <thead><tr><th scope="col">User</th><th scope="col">Role</th><th scope="col">Company access</th><th scope="col">Actions</th></tr></thead>
+          <tbody>{users.data.members.map(member => <tr key={member.id}>
+            <td>{member.fullName}<br />{member.email}</td><td>{roleName(member.roleId)}</td>
+            <td><Badge tone={member.assigned && !member.suspended ? 'success' : 'neutral'}>
+              {member.suspended ? 'Suspended' : member.assigned ? member.identityStatus === 'Verified' ? 'Active' : member.identityStatus : 'Unassigned'}
+            </Badge></td>
+            <td>{member.roleId !== 'owner' && <div className="access-actions">
+              {([clientRole, adminRole].includes(member.roleId)) &&
+                <Button type="button" variant="light" disabled={busy}
+                  onClick={() => setEditing(member)}>{member.assigned ? 'Edit access' : 'Add to company'}</Button>}
+              {member.assigned && <Button type="button" variant="light" disabled={busy} onClick={() => {
+                if (window.confirm('Remove ' + member.fullName + ' from ' + company?.registeredName + '?')) void update(member, 'DELETE')
+              }}>Remove access</Button>}
+            </div>}</td>
+          </tr>)}</tbody>
+        </Table> : <p>No matching company users.</p>}
+      {(page > 1 || users.data?.hasMore) && <div className="access-actions">
+        <Button variant="light" disabled={page === 1 || busy} onClick={() => { setEditing(undefined); setPage(page - 1) }}>Previous</Button>
+        <span>Page {page}</span>
+        <Button variant="light" disabled={!users.data?.hasMore || busy} onClick={() => { setEditing(undefined); setPage(page + 1) }}>Next</Button>
+      </div>}
+      {editing && <form className="workspace-form" onSubmit={event => { event.preventDefault(); void update(editing, 'PUT') }}>
+        <h3>{editing.assigned ? 'Edit access for ' : 'Add access for '}{editing.fullName}</h3>
+        <Field id="edit-company-role" label="Company role"><Select id="edit-company-role" value={editing.roleId}
+          disabled={busy || !editing.roleEditable} onChange={event => setEditing({ ...editing, roleId: event.target.value })}>
+          <option value={clientRole}>Client Operator</option><option value={adminRole}>Company Administrator</option>
+        </Select></Field>
+        {!editing.roleEditable && <p>The current role also applies to the user's other company files.</p>}
+        {editing.assigned && <Field id="edit-company-status" label="Company access"><Select id="edit-company-status"
+          value={editing.suspended ? 'suspended' : 'active'} disabled={busy}
+          onChange={event => setEditing({ ...editing, suspended: event.target.value === 'suspended' })}>
+          <option value="active">Active</option><option value="suspended">Suspended</option>
+        </Select></Field>}
+        <div className="access-actions"><Button type="submit" disabled={busy}>Save access</Button>
+          <Button type="button" variant="light" disabled={busy} onClick={() => setEditing(undefined)}>Cancel</Button></div>
+      </form>}
       {notice && <p role="status">{notice}</p>}
       {error && <ErrorState>{error}</ErrorState>}
     </Card>
-    <InviteAdministrator subscriber={subscriber} companies={[operators.data.company]} companyId={companyId}
-      selectCompany={() => {}} showHistory fixedCompany />
+    {company && <InviteAdministrator subscriber={subscriber} companies={[company]} companyId={companyId}
+      selectCompany={() => {}} showHistory fixedCompany />}
   </>
 }
 
@@ -221,15 +262,25 @@ function InviteAdministrator({ subscriber, companies, companyId, selectCompany, 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [sent, setSent] = useState(false)
+  const [cancelled, setCancelled] = useState(false)
   const path = '/vendor/onboarding/' + subscriber + '/companies/' + companyId + '/invitations'
   const history = useQuery({ queryKey: ['vendor-company-invitations', subscriber, companyId],
     queryFn: () => api<{ invitations: Invitation[] }>(path), enabled: showHistory && !!companyId, retry: false })
   async function invite(data: FormData) {
-    setBusy(true); setError(''); setSent(false)
+    setBusy(true); setError(''); setSent(false); setCancelled(false)
     try {
       await api(path, 'POST', { email: ownerEmail ?? data.get('email'), roleId: ownerEmail ? 'owner' : data.get('role'), reissue: activeOwnerInvite })
       if (showHistory) await history.refetch()
       setSent(true)
+    } catch (failure) { setError(errorMessage(failure)) }
+    finally { setBusy(false) }
+  }
+  async function cancelInvitation(invitation: Invitation) {
+    setBusy(true); setError(''); setSent(false); setCancelled(false)
+    try {
+      await api(path + '/' + invitation.id, 'DELETE')
+      await history.refetch()
+      setCancelled(true)
     } catch (failure) { setError(errorMessage(failure)) }
     finally { setBusy(false) }
   }
@@ -252,14 +303,18 @@ function InviteAdministrator({ subscriber, companies, companyId, selectCompany, 
       <Button type="submit" disabled={busy || !companyId}>{activeOwnerInvite ? 'Replace activation invitation' : 'Send setup invitation'}</Button>
     </form>
     {sent && <p role="status">Setup invitation created.</p>}
+    {cancelled && <p role="status">Company invitation cancelled.</p>}
     {error && <ErrorState>{error}</ErrorState>}
     {showHistory && companyId && <><h3>Company invitations</h3>
       {history.isPending ? <LoadingState /> : history.isError ? <ErrorState>{errorMessage(history.error)}</ErrorState> :
         history.data.invitations.length ? <Table className="workspace-table vendor-invitation-table" aria-label="Company invitations">
-          <thead><tr><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Expires · Manila</th></tr></thead>
-          <tbody>{history.data.invitations.map(item => <tr key={item.id}><td>{item.email}<br />{item.roleId === 'owner' ? 'Account Owner' : item.roleId === 'client-operator' ? 'Client Operator' : 'Company Administrator'}</td>
+          <thead><tr><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Expires · Manila</th><th scope="col">Actions</th></tr></thead>
+          <tbody>{history.data.invitations.map(item => <tr key={item.id}><td>{item.email}<br />{roleName(item.roleId)}</td>
             <td><Badge tone={item.status === 'Accepted' ? 'success' : item.status === 'Pending' ? 'warning' : 'neutral'}>{item.status}</Badge></td>
-            <td>{manilaTimestamp.format(new Date(item.expiresAt))}</td></tr>)}</tbody>
+            <td>{manilaTimestamp.format(new Date(item.expiresAt))}</td><td>{item.status === 'Pending' && item.roleId !== 'owner' &&
+              <Button type="button" variant="light" disabled={busy} onClick={() => {
+                if (window.confirm('Cancel the invitation for ' + item.email + '?')) void cancelInvitation(item)
+              }}>Cancel invitation</Button>}</td></tr>)}</tbody>
         </Table> : <p>No vendor invitations for this company.</p>}
     </>}
   </Card>

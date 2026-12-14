@@ -3,12 +3,13 @@ using System.Net.Mail;
 using System.Text.Json;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Identity;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
 namespace Embm.EFiscal.Api.Modules.Tenants;
 
 internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostEnvironment env, EfiscalDbContext db,
-    DevelopmentMailPolicy mail) : IDisposable
+    DevelopmentMailPolicy mail, IDataProtectionProvider protection)
 {
     private readonly string? developmentMailbox = config["ClientIntake:DevelopmentMailbox"];
     private readonly string? approvedMailbox = OfficialEmail.Address(config["ClientIntake:Mailbox"]);
@@ -16,20 +17,41 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
     private readonly string? host = config["ClientIntake:Smtp:Host"];
     private readonly int port = config.GetValue("ClientIntake:Smtp:Port", 587);
     private readonly Uri? origin = env.IsDevelopment() ? mail.PublicOrigin(config["ClientIntake:PublicOrigin"]) : PublicOrigin(config["ClientIntake:PublicOrigin"]);
-    private SmtpClient? client;
+    private readonly IDataProtector profileProtector = protection.CreateProtector("OfficialEmail.SmtpProfile.v1",
+        env.IsDevelopment() ? "Development" : "Production");
+
+    internal bool SmtpApproved => sender is not null && !string.IsNullOrWhiteSpace(host) && port is > 0 and <= 65535 and not 465;
+    internal OfficialSmtpProfile Profile(string? saved)
+    {
+        if (SmtpApproved && saved is not null)
+        {
+            var relay = JsonSerializer.Deserialize<ProtectedOfficialRelay>(profileProtector.Unprotect(saved))!;
+            if (relay.Host.Equals(host, StringComparison.OrdinalIgnoreCase) && relay.Port == port &&
+                relay.Sender.Equals(sender, StringComparison.OrdinalIgnoreCase)) return relay.Profile;
+        }
+        return new(config["ClientIntake:Smtp:Username"], config["ClientIntake:Smtp:Password"]);
+    }
+
+    internal string ProtectProfile(OfficialSmtpProfile profile) =>
+        profileProtector.Protect(JsonSerializer.Serialize(new ProtectedOfficialRelay(host!, port, sender!, profile)));
+
+    private Task<OfficialEmailSettings?> Saved(CancellationToken ct) => db.Set<OfficialEmailSettings>().AsNoTracking()
+        .SingleOrDefaultAsync(x => x.DevelopmentFixture == env.IsDevelopment(), ct);
 
     internal async Task<OfficialEmailView> Settings(CancellationToken ct)
     {
         var development = env.IsDevelopment();
-        var saved = await db.Set<OfficialEmailSettings>().AsNoTracking()
-            .SingleOrDefaultAsync(x => x.DevelopmentFixture == development, ct);
+        var saved = await Saved(ct);
         var email = saved?.Email ?? approvedMailbox;
-        return new(email, saved?.Revision ?? 0, CanDeliver(email), development);
+        var profile = Profile(saved?.SmtpProfile);
+        return new(email, saved?.Revision ?? 0, CanDeliver(email, profile), development,
+            SmtpApproved ? host : null, port, sender, profile.Username, !string.IsNullOrEmpty(profile.Password));
     }
 
-    private bool CanDeliver(string? email) => origin is not null && email is not null && (env.IsDevelopment()
+    private bool CanDeliver(string? email, OfficialSmtpProfile profile) => origin is not null && email is not null && (env.IsDevelopment()
         ? !string.IsNullOrWhiteSpace(developmentMailbox) && email.EndsWith(".test", StringComparison.OrdinalIgnoreCase)
-        : sender is not null && !string.IsNullOrWhiteSpace(host) && port is > 0 and <= 65535 &&
+        : SmtpApproved &&
+          string.IsNullOrEmpty(profile.Username) == string.IsNullOrEmpty(profile.Password) &&
           string.Equals(email, approvedMailbox, StringComparison.OrdinalIgnoreCase));
 
     internal Task SendTest(string recipient, Guid reference, CancellationToken ct) =>
@@ -46,7 +68,10 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
 
     private async Task Send(string recipient, string subject, string body, string file, CancellationToken ct, string? url = null)
     {
-        if (!CanDeliver(recipient)) throw new InvalidOperationException("Official email delivery is unavailable.");
+        var saved = await Saved(ct);
+        var profile = Profile(saved?.SmtpProfile);
+        if (!CanDeliver(recipient, profile) || !string.Equals(recipient, saved?.Email ?? approvedMailbox, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Official email delivery is unavailable or the settings changed.");
         if (env.IsDevelopment())
         {
             Directory.CreateDirectory(developmentMailbox!);
@@ -56,12 +81,12 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
             return;
         }
 
-        client ??= new SmtpClient(host!, port)
+        using var client = new SmtpClient(host!, port)
         {
             EnableSsl = true,
             UseDefaultCredentials = false,
-            Credentials = config["ClientIntake:Smtp:Username"] is { Length: > 0 } username
-                ? new NetworkCredential(username, config["ClientIntake:Smtp:Password"])
+            Credentials = profile.Username is { Length: > 0 } username
+                ? new NetworkCredential(username, profile.Password)
                 : null,
         };
         using var message = new MailMessage(sender!, recipient!, subject, body);
@@ -71,7 +96,6 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
     private static Uri? PublicOrigin(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.UserInfo.Length == 0 && uri.Scheme == Uri.UriSchemeHttps ? uri : null;
 
-    public void Dispose() => client?.Dispose();
 }
 
 internal sealed class ConnectionRequestMailWorker(IServiceScopeFactory scopes, IWebHostEnvironment env,

@@ -3,7 +3,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState } from '@/components/ui'
 import { api, errorMessage } from '@/lib/account-api'
 
-type OfficialEmail = { email: string | null; revision: number; notificationReady: boolean; development: boolean }
+type OfficialEmail = {
+  email: string | null; revision: number; notificationReady: boolean; development: boolean
+  smtpHost: string | null; smtpPort: number; smtpSender: string | null
+  smtpUsername: string | null; smtpPasswordConfigured: boolean
+}
 const path = '/vendor/official-email'
 const queryKey = ['vendor-official-email']
 
@@ -16,18 +20,32 @@ export function VendorOfficialEmail() {
 
 function OfficialEmailForm({ settings }: { settings: OfficialEmail }) {
   const cache = useQueryClient()
-  const [draft, setDraft] = useState<{ email: string; revision: number }>()
+  const [draft, setDraft] = useState<{ email: string; username: string; password: string; clear: boolean; revision: number }>()
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const value = draft?.email ?? settings.email ?? ''
-  const changed = value.trim() !== (settings.email ?? '')
+  const username = draft?.username ?? settings.smtpUsername ?? ''
+  const password = draft?.password ?? ''
+  const clear = draft?.clear ?? false
+  const smtpChanged = username.trim() !== (settings.smtpUsername ?? '') || password !== '' || clear
+  const changed = value.trim() !== (settings.email ?? '') || smtpChanged
+
+  function edit(updates: Partial<NonNullable<typeof draft>>) {
+    setDraft(current => ({ email: settings.email ?? '', username: settings.smtpUsername ?? '',
+      password: '', clear: false, revision: settings.revision, ...current, ...updates }))
+    setStatus('')
+    setError('')
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setBusy(true); setStatus(''); setError('')
     try {
-      const saved = await api<OfficialEmail>(path, 'PUT', { email: value, expectedRevision: draft?.revision ?? settings.revision })
+      const saved = await api<OfficialEmail>(path, 'PUT', {
+        email: value, expectedRevision: draft?.revision ?? settings.revision,
+        ...(smtpChanged && { smtpUsername: username, smtpPassword: password || null, clearSmtpPassword: clear }),
+      })
       cache.setQueryData(queryKey, saved)
       void cache.invalidateQueries({ queryKey: ['connection-requests'] })
       setDraft(undefined)
@@ -56,10 +74,25 @@ function OfficialEmailForm({ settings }: { settings: OfficialEmail }) {
     <form className="workspace-form" onSubmit={event => void save(event)}>
       <Field id="official-efiscal-email" label="Official email address">
         <Input id="official-efiscal-email" type="email" value={value} maxLength={254} required disabled={busy}
-          onChange={event => { setDraft({ email: event.target.value, revision: draft?.revision ?? settings.revision }); setStatus(''); setError('') }} />
+          onChange={event => edit({ email: event.target.value })} />
       </Field>
+      <fieldset className="form-grid onboarding-numbering" disabled={busy || !settings.smtpHost}>
+        <legend>SMTP relay</legend>
+        <Field id="official-smtp-host" label="Approved SMTP host"><Input id="official-smtp-host" readOnly value={settings.smtpHost ?? ''} /></Field>
+        <Field id="official-smtp-port" label="STARTTLS port"><Input id="official-smtp-port" readOnly value={settings.smtpHost ? settings.smtpPort : ''} /></Field>
+        <Field id="official-smtp-sender" label="Approved sender"><Input id="official-smtp-sender" readOnly value={settings.smtpSender ?? ''} /></Field>
+        <Field id="official-smtp-user" label="SMTP username"><Input id="official-smtp-user" value={username} maxLength={254}
+          onChange={event => edit({ username: event.target.value })} /></Field>
+        <Field id="official-smtp-password" label="SMTP password"><Input id="official-smtp-password" type="password"
+          autoComplete="new-password" value={password} maxLength={1024} disabled={clear}
+          placeholder={settings.smtpPasswordConfigured ? 'Saved password' : 'Enter SMTP password'}
+          onChange={event => edit({ password: event.target.value })} /></Field>
+        {settings.smtpPasswordConfigured && <label className="master-check"><input type="checkbox" checked={clear}
+          onChange={event => edit({ clear: event.target.checked, password: '' })} /> Remove saved SMTP password</label>}
+      </fieldset>
+      {!settings.smtpHost && <p>Configure the approved relay host, STARTTLS port, and sender on the server to enable SMTP credentials here.</p>}
       <div className="access-actions">
-        <Button type="submit" disabled={busy || !changed}>Save official email</Button>
+        <Button type="submit" disabled={busy || !changed}>Save email settings</Button>
         <Button type="button" variant="light" onClick={() => void sendTest()}
           disabled={busy || changed || !settings.notificationReady}>Send test email</Button>
       </div>

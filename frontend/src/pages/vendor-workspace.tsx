@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity, ArrowUpRight, Building2, Inbox, LayoutDashboard, LogOut, Plug, Settings2, ShieldCheck, SlidersHorizontal, Users, Wallet,
@@ -64,7 +64,13 @@ function VendorConsole({ user }: { user: Session }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const checkout = useQuery(catalogQuery).data?.checkoutAvailable === true
-  const [section = ''] = useLocation().pathname.slice(root.length + 1).split('/')
+  const subpath = useLocation().pathname.slice(root.length + 1)
+  const [section = ''] = subpath.split('/')
+  useEffect(() => {
+    if (subpath && !navigation.some(([, entries]) => entries.some(([path]) => path === section)) &&
+        !['official-email', 'access', 'accreditation', 'bir-connector', 'taxpayer-review', 'regulatory-schemas', 'subscriptions'].includes(section)) return
+    void api('/vendor/monitoring/navigation', 'POST', { section: subpath || 'dashboard' }).catch(() => {})
+  }, [section, subpath])
   const has = (permission: string) => user.vendor?.permissions.includes(permission) ?? false
   const canOnboard = has('Companies.OnboardClients')
   const canManageEmail = has('Platform.ManageOfficialEmail')

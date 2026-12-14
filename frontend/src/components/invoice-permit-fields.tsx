@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Field, Input } from './ui'
 
 export type InvoicePermit = {
@@ -23,16 +24,40 @@ const fields = [
 export type PermitSeries = Pick<InvoicePermit, 'prefix' | 'digits' | 'firstSerial'>
 const defaults: Partial<InvoicePermit> = { prefix: 'SI-', digits: 6, firstSerial: 1 }
 
+export function SerialInput({ id, name, digits, initial, change }: {
+  id: string; name?: string; digits: number; initial?: number; change?: (value: number) => void
+}) {
+  const [value, setValue] = useState(initial === undefined ? '' : String(initial))
+  const [focused, setFocused] = useState(false)
+  const width = Number.isInteger(digits) && digits >= 3 && digits <= 12 ? digits : 12
+  const serial = value.replace(/^0+(?=[0-9])/, '')
+  return <Input id={id} name={name} type="text" inputMode="numeric" required
+    pattern={`(?=.*[1-9])[0-9]{1,${width}}`} title={`Enter a positive serial of up to ${width} digits.`}
+    value={focused || value === '' ? value : serial.padStart(width, '0')}
+    onFocus={event => { setValue(event.target.value); setFocused(true) }}
+    onBlur={() => { setValue(serial); setFocused(false) }}
+    onChange={event => {
+      const next = event.target.value
+      if (!/^[0-9]{0,12}$/.test(next)) return
+      setValue(next)
+      change?.(Number(next))
+    }} />
+}
+
 export function InvoicePermitFields({ permit, disabled, series }: {
   permit?: Partial<InvoicePermit> | null; disabled?: boolean; series?: PermitSeries
 }) {
+  const [digits, setDigits] = useState(String(permit?.digits ?? defaults.digits))
   return <fieldset className="form-grid" disabled={disabled}>
     {fields.filter(([name]) => !series || !(name in series)).map(([name, label, type, required]) =>
       <Field key={name} id={'invoice-permit-' + name} label={label}>
-        <Input id={'invoice-permit-' + name} name={name} type={type} required={required}
-          maxLength={name === 'prefix' ? 24 : 80} defaultValue={permit?.[name] ?? defaults[name] ?? undefined}
-          min={name === 'digits' ? 6 : type === 'number' ? 1 : undefined}
-          max={name === 'digits' ? 12 : name === 'lastSerial' && series ? 10 ** series.digits - 1 : type === 'number' ? 999999999999 : undefined} />
+        {name === 'firstSerial' || name === 'lastSerial' ?
+          <SerialInput id={'invoice-permit-' + name} name={name} digits={series?.digits ?? Number(digits)}
+            initial={permit?.[name] ?? defaults[name]} /> :
+          name === 'digits' ? <Input id="invoice-permit-digits" name={name} type="number" min={6} max={12}
+            value={digits} onChange={event => setDigits(event.target.value)} required /> :
+          <Input id={'invoice-permit-' + name} name={name} type={type} required={required}
+            maxLength={name === 'prefix' ? 24 : 80} defaultValue={permit?.[name] ?? defaults[name] ?? undefined} />}
       </Field>)}
   </fieldset>
 }
