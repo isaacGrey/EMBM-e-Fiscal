@@ -11,3 +11,14 @@
 .report-feed span { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .report-columns { margin: 0; border: 1px solid #e2e8f0; border-radius: 8px; padding: .8rem 1rem; display: flex; flex-wrap: wrap; gap: .65rem 1rem; }
 .report-columns label { display: inline-flex; align-items: center; gap: .3rem; font-size: .875rem; }
+.report-number { text-align: right !important; font-variant-numeric: tabular-nums; }
+.report-result-table th { white-space: nowrap; background: var(--action-surface); }
+@media print {
+  .client-workspace:has(.report-print) .portal-header,
+  .client-workspace:has(.report-print) .portal-sidebar,
+  .client-workspace:has(.report-print) .portal-content > h1,
+  .client-workspace:has(.report-print) .report-controls { display: none; }
+  .client-workspace:has(.report-print), .report-print { display: block; }
+  .report-print .table-scroll { overflow: visible; }
+  .report-print tr { break-inside: avoid; }
+}

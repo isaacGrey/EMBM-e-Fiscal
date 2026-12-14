@@ -19,7 +19,7 @@ import { VendorFiscalDefaults } from './vendor-fiscal-defaults'
 import { VendorInvoicePermit } from './vendor-invoice-permit'
 import { Numbering } from './documents'
 import { VendorBirAccess, VendorDirectory, VendorOverview } from './vendor-monitoring'
-import { VendorOnboarding } from './vendor-onboarding'
+import { StartVendorOnboarding, VendorCompanyDetails, VendorOnboarding } from './vendor-onboarding'
 import { VendorConnectionRequests } from './vendor-connection-requests'
 import { VendorOfficialEmail } from './vendor-official-email'
 import { VendorRegulatorySchemas } from './vendor-regulatory-schemas'
@@ -125,6 +125,14 @@ function VendorConsole({ user }: { user: Session }) {
       content = canOnboard ? <VendorConnectionRequests canManageEmail={canManageEmail} /> : <ErrorState>Company onboarding permission is required.</ErrorState>
       break
     case 'companies':
+      if (params.has('create') || params.has('details')) {
+        const subscriber = params.get('subscriber') ?? ''
+        const company = params.get('details') ?? ''
+        content = canOnboard ? params.has('create') ? <StartVendorOnboarding /> :
+          <VendorCompanyDetails key={subscriber + company} subscriber={subscriber} company={company}
+            canManageCredits={has('Billing.ManagePlatform')} /> : <ErrorState>Company onboarding permission is required.</ErrorState>
+        break
+      }
       if (params.has('numbering')) {
         const subscriber = params.get('subscriber') ?? ''
         const company = params.get('numbering') ?? ''

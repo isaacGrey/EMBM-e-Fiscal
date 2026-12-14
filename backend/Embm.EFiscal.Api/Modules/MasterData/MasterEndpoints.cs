@@ -10,6 +10,32 @@ internal record MasterScope(Guid SubscriberId, Guid CompanyId, TenantGrant Grant
 
 internal static class MasterEndpoints
 {
+    internal static void MapVendorImport(RouteGroupBuilder onboarding)
+    {
+        var routes = onboarding.MapGroup("/{subscriber:guid}/companies/{company:guid}/master-import");
+        routes.MapGet("/", async (Guid subscriber, Guid company, HttpContext http, EfiscalDbContext db, CancellationToken ct) =>
+        {
+            if (await TenantEndpoints.VendorCompany(db, http, subscriber, company, ct) is null) return TenantAccess.Missing();
+            var history = await db.MasterImportOperations.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company)
+                .OrderByDescending(x => x.At).Take(50).Select(x => new { x.Kind, x.Rows, x.At }).ToArrayAsync(ct);
+            return Results.Ok(new { kinds = MasterSchema.Definitions.Where(x => x.Import).Select(x => new { x.Key, x.Label }), history });
+        });
+        routes.MapGet("/{kind}/file", async (Guid subscriber, Guid company, string kind, string format, bool? template, HttpContext http,
+            EfiscalDbContext db, CancellationToken ct) =>
+        {
+            if (Definition(kind) is not { Import: true } definition || template != true ||
+                await TenantEndpoints.VendorCompany(db, http, subscriber, company, ct) is null) return TenantAccess.Missing();
+            return format is "csv" or "xlsx" ? MasterImport.Download(definition, [], format, true) : ApiSupport.Invalid("format", "Choose CSV or XLSX.");
+        });
+        routes.MapPost("/{kind}/import/{action}", Import).DisableAntiforgery();
+    }
+
+    internal static async Task<bool> CanImport(Guid subscriber, Guid company, MasterDefinition definition, HttpContext http,
+        EfiscalDbContext db, CancellationToken ct) =>
+        http.User.FindFirst("identity_kind")?.Value == "Vendor"
+            ? await TenantEndpoints.VendorCompany(db, http, subscriber, company, ct) is not null
+            : await Authorize(subscriber, company, MasterSchema.ImportPermission(definition), http, db, ct) is not null;
+
     public static void MapMasterData(this WebApplication app)
     {
         var routes = app.MapGroup("/api/workspace/{subscriber:guid}/companies/{company:guid}/master-data")
@@ -160,7 +186,7 @@ internal static class MasterEndpoints
     {
         var definition = Definition(kind);
         if (definition is not { Import: true } || action is not ("preview" or "confirm" or "errors") ||
-            await Authorize(subscriber, company, MasterSchema.ImportPermission(definition), http, db, ct) is null) return TenantAccess.Missing();
+            !await CanImport(subscriber, company, definition, http, db, ct)) return TenantAccess.Missing();
         if (!http.Request.HasFormContentType || http.Request.ContentLength is > MasterImport.MaxFileBytes + 32768)
             return ApiSupport.Invalid("file", "Upload one CSV or XLSX file, up to 2 MB.");
         try

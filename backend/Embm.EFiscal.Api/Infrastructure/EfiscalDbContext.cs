@@ -125,10 +125,12 @@ public sealed class EfiscalDbContext(DbContextOptions<EfiscalDbContext> options)
         });
         Modules.Reporting.RegulatorySchemas.Configure(b);
         CompanyConfigurationModel.Configure(b);
+        CompanySmtp.Configure(b);
         BillingModel.Configure(b);
         ManualBilling.Configure(b);
         ConnectionRequests.Configure(b);
         OfficialEmail.Configure(b);
+        OnboardingMail.Configure(b);
         CompanyDatabases.Configure(b);
         MasterModel.Configure(b);
         DocumentModel.Configure(b);

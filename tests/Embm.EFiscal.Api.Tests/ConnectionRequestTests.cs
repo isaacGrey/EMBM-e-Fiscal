@@ -20,6 +20,51 @@ namespace Embm.EFiscal.Api.Tests;
 
 public sealed partial class IdentityTenantTests
 {
+    [PostgresFact]
+    public async Task VendorStartsOnboardingWithoutPublicRequestAndSmtpFailureStaysUnconfirmed()
+    {
+        using var manual = _app.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, configuration) =>
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Identity:AllowRealTrialEmails"] = "true",
+                ["ClientIntake:PublicOrigin"] = "https://onboarding.example.test",
+                ["ClientIntake:Smtp:EnableOnboardingDelivery"] = "true",
+                ["ClientIntake:Mailbox"] = "official@example.test"
+            })));
+        using var account = await ConnectorVendor(TenantEndpoints.OnboardClients);
+        using var vendor = manual.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var anonymous = manual.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var vendorEmail = (await Json(account, "/api/auth/me")).GetProperty("email").GetString();
+        await Expect(Mutate(vendor, "/api/auth/vendor/login", new { email = vendorEmail, password = _password }), HttpStatusCode.NoContent);
+        var email = Email("direct-vendor-intake");
+        var input = new { operationId = Guid.NewGuid(), companyName = "Fictional Direct Setup", contactName = "Fictional Owner",
+            email, phone = "09000000000", userLimit = 4 };
+        const string path = "/api/vendor/onboarding/requests";
+        await Expect(Mutate(anonymous, path, input), HttpStatusCode.Unauthorized);
+        var started = await RequestJson(vendor, path, input);
+        var subscriber = started.GetProperty("subscriberId").GetGuid();
+        Assert.Equal(subscriber, (await RequestJson(vendor, path, input)).GetProperty("subscriberId").GetGuid());
+        var setupPath = path + "/" + input.operationId;
+        await Expect(Mutate(vendor, setupPath + "/resend-confirmation"), HttpStatusCode.Conflict);
+        using var scope = manual.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<OnboardingMail>().ProcessNext(CancellationToken.None);
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            var setup = await Json(vendor, setupPath + "/setup");
+            if (setup.GetProperty("emailDelivery").GetString() == "DeliveryUnconfirmed") break;
+            await Task.Delay(100);
+        }
+        var result = await Json(vendor, setupPath + "/setup");
+        Assert.Equal("DeliveryUnconfirmed", result.GetProperty("emailDelivery").GetString());
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("emailConfirmedAt").ValueKind);
+        await Db(async db =>
+        {
+            var job = await db.Set<OnboardingMailJob>().SingleAsync(x => x.SubscriberId == subscriber && x.TargetId == input.operationId);
+            Assert.Null(job.Payload);
+            Assert.Equal("DeliveryUnconfirmed", job.State);
+        });
+    }
+
     private static object IntakeProfile(string? logo = null) => new
     {
         address = "Synthetic registered office", tin = "000-000-000", vatStatus = "VAT",

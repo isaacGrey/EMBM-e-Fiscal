@@ -230,7 +230,7 @@ internal static partial class DocumentEndpoints
                     var pinned = Read<DeliveryStamp>(doc.Snapshot.Delivery);
                     recipient = string.IsNullOrWhiteSpace(input.Recipient) ? pinned.Recipient : input.Recipient.Trim();
                     var current = await assembly.Recipients(subscriber, company, doc.CustomerId, ct);
-                    Need(recipient is not null && service.CanDeliverLocally(recipient) &&
+                    Need(recipient is not null && await service.SenderReady(doc, pinned, ct) && service.CanDeliverLocally(recipient) &&
                         (string.Equals(recipient, pinned.Recipient, StringComparison.OrdinalIgnoreCase) || current.Contains(recipient, StringComparer.OrdinalIgnoreCase)),
                         "recipient", "Choose the original address or a current authorized address for this customer.");
                 }

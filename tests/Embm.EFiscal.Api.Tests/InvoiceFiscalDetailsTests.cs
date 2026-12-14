@@ -99,7 +99,7 @@ public sealed partial class IdentityTenantTests
         Assert.Equal("SI-000020", (await Json(vendor, permitPath)).GetProperty("nextInvoiceNumber").GetString());
 
         if (vatStatus == "NonVAT")
-            await Expect(Mutate(owner, $"/api/workspace/{f.Subscriber}/companies/{f.Company}/taxpayer",
+            await Expect(Mutate(vendor, $"/api/vendor/onboarding/{f.Subscriber}/companies/{f.Company}/taxpayer",
                 new TaxpayerInput("000000000", vatStatus, "001", today.AddDays(-1), null, null), HttpMethod.Put), HttpStatusCode.NoContent);
         var master = MasterPath(f.Subscriber, f.Company);
         var tax = await Add(owner, master, "tax-groups", "QA-TAX", vatStatus == "VAT" ? Vat("Exclusive", "2026-01-01") : new

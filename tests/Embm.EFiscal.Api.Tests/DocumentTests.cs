@@ -129,7 +129,18 @@ public sealed partial class IdentityTenantTests
                 AdjustmentReason = "Synthetic return", Lines = [new(company.Item, company.Unit, "1", null, null, null, null, SourceLineId: line)] };
             var credited = await CommitDocument(owner, company, "CreditMemo", memo, await DocPreview(owner, company, "CreditMemo", memo));
             Assert.Equal("CM-000001", credited.GetProperty("number").GetString());
-            await Expect((owner == firstOwner ? secondOwner : firstOwner).GetAsync(company.Path + "/SalesInvoice/" + invoiceId), HttpStatusCode.NotFound);
+            var outsider = owner == firstOwner ? secondOwner : firstOwner;
+            await Expect(outsider.GetAsync(company.Path + "/SalesInvoice/" + invoiceId), HttpStatusCode.NotFound);
+            var report = $"/api/workspace/{company.Subscriber}/companies/{company.Company}/reports/builder?" +
+                $"from={order.Date:yyyy-MM-dd}&through={order.Date:yyyy-MM-dd}&layout=summary&groupBy=month&branch={company.Branch}";
+            await Expect(outsider.GetAsync(report + "&export=true"), HttpStatusCode.NotFound);
+            var summary = await Json(owner, report);
+            var totals = Assert.Single(summary.GetProperty("totals").EnumerateArray());
+            Assert.Equal(3, totals.GetProperty("count").GetInt64());
+            Assert.Equal(2, totals.GetProperty("credits").GetInt64());
+            var spreadsheet = MasterSpreadsheet.Read(await owner.GetByteArrayAsync(report + "&export=true"), "xlsx");
+            Assert.Contains("Credits used", spreadsheet[0]);
+            Assert.Equal("2", spreadsheet[^1][Array.IndexOf(spreadsheet[0], "Credits used")]);
         }
     }
 

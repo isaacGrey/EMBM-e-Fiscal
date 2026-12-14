@@ -18,7 +18,8 @@ public sealed partial class IdentityTenantTests
         var second = await CreateCompany(owner, first.Subscriber, "BIRSECOND");
         var otherBranch = (await Json(owner, $"/api/workspace/{first.Subscriber}/companies/{second}/branches"))
             .EnumerateArray().First().GetProperty("id").GetGuid();
-        using var siblingResponse = await Mutate(owner, $"/api/workspace/{first.Subscriber}/companies/{first.Company}/branches",
+        using var provisioningVendor = await ConnectorVendor(Modules.Tenants.TenantEndpoints.OnboardClients);
+        using var siblingResponse = await Mutate(provisioningVendor, $"/api/vendor/onboarding/{first.Subscriber}/companies/{first.Company}/branches",
             Branch("DISTRICT") with { RdoCode = "009" });
         Assert.Equal(HttpStatusCode.Created, siblingResponse.StatusCode);
         var siblingBranch = (await siblingResponse.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("id").GetGuid();

@@ -43,6 +43,7 @@ internal static class ConnectionRequests
     private sealed record SubmittedCompanyProfile(string? Address, string? Tin, string? VatStatus, string? RdoCode,
         string? RegistrationDetails, string? BusinessClassification, string? TradeName, string? Logo);
     private sealed record Approval(int UserLimit);
+    private sealed record VendorIntake(Guid OperationId, string? CompanyName, string? ContactName, string? Email, string? Phone, int UserLimit);
     private sealed record Confirmation(Guid Request, string? Code);
     private static readonly PasswordHasher<ConnectionRequest> ConfirmationHasher = new();
     private static readonly TimeSpan ConfirmationDuration = TimeSpan.FromMinutes(30);
@@ -77,10 +78,42 @@ internal static class ConnectionRequests
     internal static void MapVendor(RouteGroupBuilder onboarding)
     {
         onboarding.MapGet("/requests", List);
+        onboarding.MapPost("/requests", StartVendorOnboarding).RequireRateLimiting("identity");
         onboarding.MapGet("/requests/{id:guid}/profile", Profile);
         onboarding.MapPut("/requests/{id:guid}/contacted", MarkContacted);
         onboarding.MapPost("/requests/{id:guid}/prepare", Prepare);
         onboarding.MapPost("/requests/{id:guid}/resend-confirmation", ResendConfirmation).RequireRateLimiting("identity");
+    }
+
+    private static async Task<IResult> StartVendorOnboarding(VendorIntake input, HttpContext http, EfiscalDbContext db,
+        IWebHostEnvironment env, DevelopmentMailPolicy mail, IIdentityEmail delivery, OnboardingMail onboardingMail, CancellationToken ct)
+    {
+        if (input.OperationId == Guid.Empty || !ApiSupport.Text(input.CompanyName, 150) || !ApiSupport.Text(input.ContactName, 100) ||
+            !ApiSupport.Text(input.Phone, 30) || input.UserLimit is < 1 or > 50)
+            return ApiSupport.Invalid("companyName", "Enter the company and contact details, and choose 1 to 50 client users.");
+        var email = OfficialEmail.Address(input.Email);
+        if (email is null || env.IsDevelopment() && !mail.AcceptsAddress(email))
+            return ApiSupport.Invalid("email", "Enter an email address accepted by this environment.");
+        var request = await db.Set<ConnectionRequest>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == input.OperationId, ct);
+        if (request is null)
+        {
+            var now = DateTimeOffset.UtcNow;
+            request = new ConnectionRequest
+            {
+                Id = input.OperationId, CompanyName = input.CompanyName!.Trim(), ContactName = input.ContactName!.Trim(),
+                Email = email, Phone = input.Phone!.Trim(), Connection = "Standalone eFiscal",
+                DevelopmentFixture = env.IsDevelopment(), CreatedAt = now, ContactedAt = now, NotifiedAt = now, NextNotificationAt = now
+            };
+            db.Add(request);
+            db.Audit("ConnectionRequest.CreatedByVendor", http.UserId(), target: request.Id);
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateException error) when (ApiSupport.IsUniqueViolation(error))
+            { return ApiSupport.Problem(409, "This setup is already being saved. Retry the same operation."); }
+        }
+        else if (request.DevelopmentFixture != env.IsDevelopment() || request.Profile is not null ||
+                 request.CompanyName != input.CompanyName!.Trim() || !string.Equals(request.Email, email, StringComparison.OrdinalIgnoreCase))
+            return TenantAccess.Missing();
+        return await Prepare(request.Id, new Approval(input.UserLimit), http, db, env, delivery, onboardingMail, ct);
     }
 
     private static async Task<IResult> Submit(Intake input, EfiscalDbContext db, IWebHostEnvironment env,
@@ -180,7 +213,7 @@ internal static class ConnectionRequests
     }
 
     private static async Task<IResult> Prepare(Guid id, Approval input, HttpContext http, EfiscalDbContext db,
-        IWebHostEnvironment env, IIdentityEmail delivery, CancellationToken ct)
+        IWebHostEnvironment env, IIdentityEmail delivery, OnboardingMail onboardingMail, CancellationToken ct)
     {
         if (input.UserLimit is < 1 or > 50) return ApiSupport.Invalid("userLimit", "Choose 1 to 50 client users.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -188,7 +221,7 @@ internal static class ConnectionRequests
         if (request is null) return TenantAccess.Missing();
         if (request.SubscriberId is Guid existing) return Results.Ok(new { subscriberId = existing });
         if (request.ContactedAt is null) return ApiSupport.Problem(409, "Contact the client before approving company setup.");
-        if (!delivery.Available) return ApiSupport.Problem(503, "Onboarding email delivery is unavailable.");
+        if (!delivery.Available && !onboardingMail.Enabled) return ApiSupport.Problem(503, "Onboarding email delivery is unavailable.");
         var now = DateTimeOffset.UtcNow;
         var subscriber = new Subscriber
         {
@@ -197,11 +230,12 @@ internal static class ConnectionRequests
         };
         request.SubscriberId = subscriber.Id;
         var code = NewConfirmation(request, now);
+        if (onboardingMail.Enabled) QueueConfirmation(request, code, onboardingMail);
         db.AddRange(subscriber, new CreditWallet { SubscriberId = subscriber.Id, CreatedAt = now });
         db.Audit("ConnectionRequest.Approved", http.UserId(), subscriber.Id, request.Id);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        await SendConfirmation(request, code, delivery, ct);
+        if (!onboardingMail.Enabled) await SendConfirmation(request, code, delivery, ct);
         return Results.Ok(new { subscriberId = subscriber.Id });
     }
 
@@ -214,14 +248,22 @@ internal static class ConnectionRequests
         return code;
     }
 
+    private const string ConfirmationSubject = "Confirm your eFiscal onboarding";
+    private const string ConfirmationPath = "/onboarding/confirm";
+    private static string ConfirmationBody(string code) =>
+        $"EMBM Services OPC approved your onboarding application. Open the confirmation link and enter this one-time email code: {code}. It expires in 30 minutes.";
+
     private static Task SendConfirmation(ConnectionRequest request, string code, IIdentityEmail delivery, CancellationToken ct) =>
-        delivery.SendAsync(request.Email, "Confirm your eFiscal onboarding", "/onboarding/confirm", request.Id.ToString("D"), ct,
-            $"EMBM Services OPC approved your onboarding application. Open the confirmation link and enter this one-time email code: {code}. It expires in 30 minutes.");
+        delivery.SendAsync(request.Email, ConfirmationSubject, ConfirmationPath, request.Id.ToString("D"), ct, ConfirmationBody(code));
+
+    private static void QueueConfirmation(ConnectionRequest request, string code, OnboardingMail mail) =>
+        mail.Queue(request.SubscriberId!.Value, request.Id, request.EmailConfirmationExpiresAt!.Value, request.Email,
+            ConfirmationSubject, ConfirmationPath, request.Id.ToString("D"), ConfirmationBody(code));
 
     private static async Task<IResult> ResendConfirmation(Guid id, HttpContext http, EfiscalDbContext db,
-        IWebHostEnvironment env, IIdentityEmail delivery, CancellationToken ct)
+        IWebHostEnvironment env, IIdentityEmail delivery, OnboardingMail onboardingMail, CancellationToken ct)
     {
-        if (!delivery.Available) return ApiSupport.Problem(503, "Onboarding email delivery is unavailable.");
+        if (!delivery.Available && !onboardingMail.Enabled) return ApiSupport.Problem(503, "Onboarding email delivery is unavailable.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var request = await Lock(id, env.IsDevelopment(), db, ct);
         if (request?.SubscriberId is not Guid subscriber) return TenantAccess.Missing();
@@ -230,10 +272,15 @@ internal static class ConnectionRequests
         if (request.EmailConfirmationExpiresAt is { } expires && now < expires - ConfirmationDuration + TimeSpan.FromMinutes(1))
             return ApiSupport.Problem(409, "Wait one minute before sending another confirmation code.");
         var code = NewConfirmation(request, now);
+        if (onboardingMail.Enabled)
+        {
+            await onboardingMail.CancelQueued(subscriber, request.Id, ct);
+            QueueConfirmation(request, code, onboardingMail);
+        }
         db.Audit("ConnectionRequest.EmailConfirmationResent", http.UserId(), subscriber, request.Id);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        await SendConfirmation(request, code, delivery, ct);
+        if (!onboardingMail.Enabled) await SendConfirmation(request, code, delivery, ct);
         return Results.NoContent();
     }
 
@@ -277,8 +324,10 @@ internal static class ConnectionRequests
                 databaseProvisioned = db.Set<CompanyDatabaseBinding>().Any(binding => binding.SubscriberId == c.SubscriberId && binding.CompanyId == c.Id)
             }).ToArrayAsync(ct);
         var ownerAssigned = await db.SubscriberMemberships.AnyAsync(x => x.SubscriberId == subscriber.Id && x.RoleId == Permissions.Owner, ct);
+        var emailDelivery = await db.Set<OnboardingMailJob>().Where(x => x.SubscriberId == subscriber.Id && x.TargetId == id)
+            .OrderByDescending(x => x.CreatedAt).Select(x => x.State).FirstOrDefaultAsync(ct);
         return Results.Ok(new { subscriber.Id, subscriber.Name, request.Email, request.Phone, request.Profile, request.EmailConfirmedAt, companies, ownerAssigned,
-            rdos = await TenantEndpoints.OnboardingRdos(db, development, ct) });
+            emailDelivery, rdos = await TenantEndpoints.OnboardingRdos(db, development, ct) });
     }
 
     private static async Task<ConnectionRequest?> Lock(Guid id, bool development, EfiscalDbContext db, CancellationToken ct) =>

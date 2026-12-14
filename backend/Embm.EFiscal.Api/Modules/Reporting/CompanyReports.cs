@@ -14,7 +14,7 @@ internal static class CompanyReports
         ("date", "Document date", false), ("type", "Document type", false), ("number", "Number", false),
         ("customer", "Customer", false), ("branch", "Branch", false), ("currency", "Currency", false),
         ("gross", "Gross sales", true), ("discount", "Discounts", true), ("vat", "VAT", true),
-        ("withholding", "Withholding", true), ("total", "Total", true), ("amountDue", "Amount due", true)
+        ("withholding", "Withholding", true), ("total", "Total", true), ("amountDue", "Amount due", true), ("credits", "Credits used", true)
     ];
 
     internal static void MapCompanyReports(this WebApplication app)
@@ -67,7 +67,7 @@ internal static class CompanyReports
     }
 
     private static async Task<IResult> Build(Guid subscriber, Guid company, Guid? branch, DateOnly from, DateOnly through,
-        string? type, Guid? customer, string? layout, string? groupBy, string? columns, int? page, bool? export,
+        string? type, Guid? customer, string? layout, string? groupBy, string? columns, int? page, bool? export, string? delivery,
         HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
         if (await Scope(subscriber, company, branch, http, db, ct) is not { } scope ||
@@ -76,7 +76,10 @@ internal static class CompanyReports
         var types = VisibleTypes(scope);
         if (types.Length == 0 || type is not null && !types.Contains(type)) return TenantAccess.Missing();
         if (!ValidPeriod(from, through) || page is < 1 or > 10000 || layout is not (null or "detail" or "summary") ||
-            groupBy is not (null or "type" or "date" or "month" or "customer" or "branch") || !ApiSupport.Optional(columns, 150))
+            groupBy is not (null or "type" or "date" or "month" or "customer" or "branch") ||
+            delivery is not (null or "AcceptedByProvider" or "Delivered" or "RequiresReview" or "PendingPdf" or "Queued" or
+                "Sending" or "Failed" or "RetryScheduled" or "Bounced") ||
+            !ApiSupport.Optional(columns, 150))
             return ApiSupport.Invalid("report", "Choose a supported report layout, filters and date range of up to one year.");
         var keys = columns?.Split(',') ?? Columns.Select(x => x.Key).ToArray();
         if (keys.Distinct().Count() != keys.Length || !keys.All(key => Columns.Any(x => x.Key == key)))
@@ -84,6 +87,8 @@ internal static class CompanyReports
         var chosen = keys.Select(key => Columns.Single(x => x.Key == key)).ToArray();
         var docs = Documents(db, subscriber, company, branch, from, through, type is null ? types : [type]);
         if (customer.HasValue) docs = docs.Where(x => x.CustomerId == customer);
+        if (delivery is not null) docs = docs.Where(x => db.DocumentProcessing.Any(p => p.SubscriberId == subscriber &&
+            p.CompanyId == company && p.DocumentId == x.Id && p.ElectronicDelivery == delivery));
         var index = page ?? 1;
         var offset = export == true ? 0 : (index - 1) * 25;
         var size = export == true ? 1000 : 25;
@@ -91,13 +96,28 @@ internal static class CompanyReports
             ? await Summary(docs, db.Branches.Where(x => x.SubscriberId == subscriber && x.CompanyId == company),
                 groupBy ?? "type", offset, size + 1, ct)
             : await Details(docs, db, chosen, offset, size + 1, ct);
+        var totals = await docs.GroupBy(x => x.Currency).OrderBy(g => g.Key)
+            .Select(g => new { currency = g.Key, count = g.LongCount(), credits = g.Sum(x => (long)x.Credits),
+                gross = g.Sum(x => x.GrossSales), discount = g.Sum(x => x.CommercialDiscount + x.StatutoryDiscount),
+                vat = g.Sum(x => x.Vat), withholding = g.Sum(x => x.IncomeWithholding + x.VatWithholding),
+                total = g.Sum(x => x.Total), amountDue = g.Sum(x => x.AmountDue) }).ToArrayAsync(ct);
         if (export != true)
             return Results.Ok(new { page = index, hasMore = rows.Rows.Length > size,
-                columns = rows.Columns.Select(x => new { x.Key, x.Label }), items = rows.Rows.Take(size) });
+                columns = rows.Columns.Select(x => new { x.Key, x.Label, x.Numeric }), items = rows.Rows.Take(size), totals });
         if (rows.Rows.Length > size) return ApiSupport.Invalid("export", "Filter your report to 1,000 rows or fewer.");
         var numeric = rows.Columns.Select((x, i) => (x, i)).Where(x => x.x.Numeric).Select(x => x.i).ToHashSet();
-        return Results.File(MasterSpreadsheet.Write([rows.Columns.Select(x => x.Label).ToArray(), ..rows.Rows.Select(x => x.Values)],
-            "xlsx", "Custom report", numeric), MasterSpreadsheet.ExcelMediaType, "efiscal-custom-report.xlsx");
+        var monetary = numeric.Where(index => rows.Columns[index].Key is not ("count" or "credits")).ToHashSet();
+        string[] TotalsRow(string currency, long count, long credits, string gross, string discount, string vat, string withholding, string total, string amountDue) =>
+            rows.Columns.Select(x => x.Key switch
+            {
+                "currency" => currency, "count" => count.ToString(CultureInfo.InvariantCulture), "credits" => credits.ToString(CultureInfo.InvariantCulture),
+                "gross" => gross, "discount" => discount, "vat" => vat, "withholding" => withholding,
+                "total" => total, "amountDue" => amountDue, _ => x == rows.Columns.FirstOrDefault(y => !y.Numeric && y.Key != "currency") ? "Report total" : ""
+            }).ToArray();
+        return Results.File(MasterSpreadsheet.Write([rows.Columns.Select(x => x.Label).ToArray(), ..rows.Rows.Select(x => x.Values),
+            ..totals.Select(row => TotalsRow(row.currency, row.count, row.credits, DocumentRules.Money(row.gross), DocumentRules.Money(row.discount),
+                DocumentRules.Money(row.vat), DocumentRules.Money(row.withholding), DocumentRules.Money(row.total), DocumentRules.Money(row.amountDue)))],
+            "xlsx", "Custom report", numeric, decimalColumns: monetary), MasterSpreadsheet.ExcelMediaType, "efiscal-custom-report.xlsx");
     }
 
     private sealed record Row(string[] Values, Guid? Id = null, string? Type = null);
@@ -122,6 +142,7 @@ internal static class CompanyReports
                 "branch" => item.branch ?? "", "currency" => x.Currency, "gross" => Money(x.GrossSales),
                 "discount" => Money(x.CommercialDiscount + x.StatutoryDiscount), "vat" => Money(x.Vat),
                 "withholding" => Money(x.VatWithholding + x.IncomeWithholding), "total" => Money(x.Total), "amountDue" => Money(x.AmountDue),
+                "credits" => x.Credits.ToString(CultureInfo.InvariantCulture),
                 _ => throw new InvalidOperationException()
             }).ToArray(), x.Id, x.Type);
         }).ToArray());
@@ -139,7 +160,7 @@ internal static class CompanyReports
             })
             .OrderBy(x => x.Key.Type).ThenBy(x => x.Key.date).ThenBy(x => x.Key.month).ThenBy(x => x.Key.keyId)
             .ThenBy(x => x.Key.Currency).Skip(skip).Take(take)
-            .Select(x => new { x.Key, count = x.LongCount(), gross = x.Sum(d => d.GrossSales),
+            .Select(x => new { x.Key, count = x.LongCount(), credits = x.Sum(d => (long)d.Credits), gross = x.Sum(d => d.GrossSales),
                 discount = x.Sum(d => d.CommercialDiscount + d.StatutoryDiscount), vat = x.Sum(d => d.Vat),
                 withholding = x.Sum(d => d.IncomeWithholding + d.VatWithholding), total = x.Sum(d => d.Total),
                 due = x.Sum(d => d.AmountDue),
@@ -163,7 +184,7 @@ internal static class CompanyReports
             };
             return new Row([..(group == "type" ? [] : new[] { label }), TypeLabel(x.Key.Type), x.Key.Currency,
                 x.count.ToString(CultureInfo.InvariantCulture), Money(x.gross), Money(x.discount), Money(x.vat),
-                Money(x.withholding), Money(x.total), Money(x.due)]);
+                Money(x.withholding), Money(x.total), Money(x.due), x.credits.ToString(CultureInfo.InvariantCulture)]);
         }).ToArray());
     }
 

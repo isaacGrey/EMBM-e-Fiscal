@@ -76,6 +76,9 @@ builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.Configure<PasswordHasherOptions>(options => options.IterationCount = 210_000);
 builder.Services.AddSingleton<DevelopmentMailPolicy>();
 builder.Services.AddScoped<IIdentityEmail, IdentityEmail>();
+builder.Services.AddScoped<OnboardingMail>();
+builder.Services.AddScoped<CompanySmtp>();
+builder.Services.AddScoped<SmtpDocumentDelivery>();
 builder.Services.AddScoped<ConnectionRequestNotifier>();
 builder.Services.AddSingleton<CompanyDatabases>();
 builder.Services.AddScoped<CompanyRegistrationEvidence>();
@@ -112,6 +115,8 @@ if (development && !string.IsNullOrWhiteSpace(builder.Configuration.GetConnectio
     builder.Services.AddHostedService<DocumentOutboxWorker>();
 if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Efiscal")))
     builder.Services.AddHostedService<ConnectionRequestMailWorker>();
+if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Efiscal")))
+    builder.Services.AddHostedService<OnboardingMailWorker>();
 if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Efiscal")))
     builder.Services.AddHostedService<BillingMaintenance>();
 if (development)

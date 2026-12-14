@@ -41,6 +41,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const [sourcing, setSourcing] = useState(incoming ? 'external' : credit || source ? 'internal' : 'direct')
   const [sourceId, setSourceId] = useState(source)
   const [sourceSearch, setSourceSearch] = useState('')
+  const [branchSearch, setBranchSearch] = useState('')
   const [cwt, setCwt] = useState(emptyCwt)
   const [statutoryIdentity, setStatutoryIdentity] = useState(emptyStatutoryIdentity)
   const [date, setDate] = useState(manilaDate)
@@ -349,8 +350,14 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                     setDate(e.target.value)
                     if (cwtChoices.some(choice => choice.company && choice.id === cwt.choice)) setCwt(emptyCwt)
                   }} required /></Field>
-                <Field id="doc-branch" label="Document branch"><Select id="doc-branch" value={branchId} required onChange={e => { modify(); setBranchId(e.target.value) }}>
-                  <option value="">Select branch</option>{options.branches.map(x => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}</Select></Field>
+                <Field id="doc-branch" label="Document branch"><div className="record-select">
+                  <Select id="doc-branch" value={branchId} required onChange={e => { modify(); setBranchId(e.target.value) }}>
+                    <option value="">Select branch</option>{options.branches.map(x => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
+                  </Select><SearchDropdown id="doc-branch" label="Document branch" onSearch={setBranchSearch}
+                    options={options.branches.map(x => ({ value: x.id, label: x.code + ' · ' + x.name }))
+                      .filter(x => x.label.toLowerCase().includes(branchSearch.trim().toLowerCase()))}
+                    choose={value => { modify(); setBranchId(value) }} />
+                </div></Field>
                 <Field id="doc-currency" label="Currency">
                   {sourcing === 'direct' ? <Select id="doc-currency" value={currency} onChange={e => { modify(); setCurrency(e.target.value) }}>
                     <option value="">{defaultCurrencyLabel}</option><option value="PHP">PHP</option>
@@ -378,8 +385,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   <Field id="adjustment-kind" label="Adjustment type"><Select id="adjustment-kind" value={header.adjustmentKind}
                     onChange={e => changeHeader('adjustmentKind', e.target.value)}><option value="Return">Quantity return</option>
                     <option value="PriceAdjustment">Price adjustment amount</option></Select></Field>
-                  <Field id="doc-reason" label="Adjustment reason"><Input id="doc-reason" placeholder="Reason for the credit" value={header.adjustmentReason} required maxLength={500}
-                    onChange={e => changeHeader('adjustmentReason', e.target.value)} /></Field>
                 </>}
             </div>}
             {(pick.isError || linked.isError) && <ErrorState>{errorMessage(pick.error ?? linked.error)}</ErrorState>}
@@ -480,8 +485,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 <Field id="doc-warehouse" label="Warehouse reference"><Input id="doc-warehouse" value={header.warehouseReference} maxLength={100}
                   onChange={e => changeHeader('warehouseReference', e.target.value)} /></Field>
               </>}
-              <Field id="doc-remarks" label="Remarks"><textarea id="doc-remarks" rows={2} maxLength={1000} value={header.remarks}
-                onChange={e => changeHeader('remarks', e.target.value)} /></Field>
             </div>
             {order && <label className="doc-check"><input type="checkbox" checked={allowPartial} onChange={e => { modify(); setAllowPartial(e.target.checked) }} />
               Allow partial invoicing</label>}
@@ -533,6 +536,12 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   }]} />)}
             </Tabs.Content>}
             </Tabs.Root>
+            <div className="doc-grid">
+              <Field id="doc-remarks" label="Remarks"><textarea id="doc-remarks" className="control" rows={3}
+                maxLength={1000} value={header.remarks} onChange={event => changeHeader('remarks', event.target.value)} /></Field>
+              {credit && <Field id="doc-reason" label="Adjustment reason"><textarea id="doc-reason" className="control" rows={3}
+                value={header.adjustmentReason} required maxLength={500} onChange={event => changeHeader('adjustmentReason', event.target.value)} /></Field>}
+            </div>
           </div>
           <div className="doc-posting-bar">
             <div className="doc-posting-status" role="status">
@@ -570,14 +579,15 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               </div>}
               {!order && <p><strong>Recipient</strong> · {review.recipient ?? 'No authorized customer email'}</p>}
               {!order && !review.senderConfigured && <div className="doc-warning doc-stack">
-                <p>{review.senderProvider && review.senderProvider !== 'platform'
+                <p>{review.senderProvider === 'custom-smtp' ? 'Send a test from the company’s approved SMTP settings to verify this sender.'
+                  : review.senderProvider && review.senderProvider !== 'platform'
                   ? 'This company’s sender settings are saved. Live provider authorization is pending.'
                   : options.development ? 'Save a platform sender for the trial mailbox.'
                     : 'Live sender authorization is pending.'}</p>
                 {canManageCompany && <Link className="text-link" to="/portal/client/delivery" target="_blank" rel="noreferrer">Open sender settings in a new tab</Link>}
               </div>}
               {!order && !review.recipientReady && <p className="doc-warning">{review.recipient
-                ? 'The trial mailbox requires an eligible, authorized recipient.'
+                ? 'Choose an eligible customer email for this environment.'
                 : 'Add an email under Master Data → Customers or select an authorized address in the Delivery tab.'}</p>}
               {!order && missingCredits && <p className="doc-warning">{options.canBuyCredits
                 ? 'Buy Save & Send Credits to continue.'

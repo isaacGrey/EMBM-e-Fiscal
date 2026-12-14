@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
 using Embm.EFiscal.Api.Modules.Identity;
+using MimeKit;
 using static Embm.EFiscal.Api.Modules.Documents.DocumentRules;
 
 namespace Embm.EFiscal.Api.Modules.Documents;
@@ -12,6 +13,37 @@ internal interface IDocumentDeliveryAdapter
 {
     bool Available { get; }
     Task<string> Deliver(FiscalDocument doc, DocumentOutboxMessage job, IssuedDocumentFile file, CancellationToken ct);
+}
+
+internal sealed class SmtpDocumentDelivery(CompanySmtp smtp)
+{
+    internal async Task<string> Deliver(FiscalDocument doc, DocumentOutboxMessage job, IssuedDocumentFile file, CancellationToken ct)
+    {
+        var delivery = Read<DeliveryStamp>(doc.Snapshot.Delivery);
+        if (delivery.Sender is not { Provider: "custom-smtp" } sender || delivery.SenderRevision is not int revision ||
+            !smtp.Approved(doc.CompanyId, sender) || await smtp.Find(doc.SubscriberId, doc.CompanyId, revision, ct) is not { VerifiedAt: not null } credential)
+            throw new InvalidOperationException("The pinned company SMTP configuration is unavailable.");
+        var recipient = job.Recipient ?? throw new InvalidOperationException("The document has no recipient.");
+        var template = Read<DocumentTemplates>(doc.Snapshot.Templates).Email?.Content ?? throw new InvalidOperationException();
+        var rendered = DevelopmentDocumentMailbox.RenderEmail(doc, template, recipient, false);
+        using var message = new MimeMessage();
+        message.MessageId = $"efiscal-{job.Id:N}@{MailboxAddress.Parse(sender.SenderEmail).Domain}";
+        message.From.Add(new MailboxAddress(sender.SenderName, sender.SenderEmail));
+        message.To.Add(MailboxAddress.Parse(recipient));
+        if (sender.ReplyTo is { } reply) message.ReplyTo.Add(MailboxAddress.Parse(reply));
+        if (template.IncludeConfiguredCopies)
+        {
+            message.Cc.AddRange(sender.Cc.Select(MailboxAddress.Parse));
+            message.Bcc.AddRange(sender.Bcc.Select(MailboxAddress.Parse));
+        }
+        message.Subject = rendered.Subject;
+        var body = new BodyBuilder { TextBody = string.Join("\n\n",
+            new[] { rendered.Brand, rendered.Body, rendered.Signature, rendered.Footer }.Where(x => !string.IsNullOrWhiteSpace(x))) };
+        body.Attachments.Add(doc.Number.Replace('/', '-') + ".pdf", file.Content, new ContentType("application", "pdf"));
+        message.Body = body.ToMessageBody();
+        await smtp.Submit(doc.CompanyId, sender, smtp.Read(credential), message, ct);
+        return message.MessageId;
+    }
 }
 
 internal sealed class DevelopmentDocumentMailbox(DevelopmentMailPolicy mail, IConfiguration configuration) : IDocumentDeliveryAdapter

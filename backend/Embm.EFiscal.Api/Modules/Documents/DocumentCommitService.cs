@@ -16,11 +16,16 @@ internal sealed class CommitmentConflict(string message) : Exception(message);
 
 internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembly assembly, DocumentSettings settings,
     CreditEngine credits, DocumentRelationships relationships, IWebHostEnvironment environment, AccountingRouting routing,
-    DevelopmentMailPolicy mail)
+    DevelopmentMailPolicy mail, CompanySmtp smtp)
 {
     public bool LocalFixture(TenantGrant access) => environment.IsDevelopment() && access.Subscriber.DevelopmentFixture;
     public bool CanCommit(string type, TenantGrant access) => SalesOrder(type) || LocalFixture(access);
     public bool CanDeliverLocally(string? email) => mail.Available && mail.AcceptsAddress(email);
+
+    internal async Task<bool> SenderReady(FiscalDocument doc, DeliveryStamp delivery, CancellationToken ct) =>
+        doc.DevelopmentFixture && (delivery.Sender is { Provider: "platform" } sender
+            ? TemplateRules.ValidateSender(sender) is null && CanDeliverLocally(sender.SenderEmail)
+            : await smtp.Ready(doc.SubscriberId, doc.CompanyId, delivery.SenderRevision, delivery.Sender, ct));
     public async Task<long> Balance(Guid subscriber, CancellationToken ct)
     {
         var wallet = await db.CreditWallets.AsNoTracking().Where(x => x.SubscriberId == subscriber).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
@@ -71,9 +76,8 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
         if (!SalesOrder(type))
         {
             var delivery = Read<DeliveryStamp>(doc.Snapshot.Delivery);
-            Need(delivery.Sender is { Provider: "platform" } && TemplateRules.ValidateSender(delivery.Sender) is null && CanDeliverLocally(delivery.Sender.SenderEmail),
-                "sender", "Save a company sender profile with the platform option for local delivery.");
-            Need(CanDeliverLocally(delivery.Recipient), "recipient", "Choose an authorized customer email for the trial mailbox.");
+            Need(await SenderReady(doc, delivery, ct), "sender", "Set up the company sender and verify its SMTP settings when required.");
+            Need(CanDeliverLocally(delivery.Recipient), "recipient", "Choose an authorized customer email.");
         }
         var series = prepared.Series ?? throw new CommitmentConflict("Publish an effective numbering series for this company or branch.");
         if (prepared.PermitBlock is not null) throw new CommitmentConflict(prepared.PermitBlock);

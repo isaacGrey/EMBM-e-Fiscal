@@ -64,7 +64,7 @@ export type ExternalSource = {
 }
 export type EmailPreview = { subject: string; body: string; brand: string; signature: string; footer: string; recipient: string | null; preview: boolean }
 export const procedureName = (type: DocumentType) => type === 'SalesOrder' ? 'Save' : 'Save & Send'
-export const statusName = (value: string) => value === 'AcceptedByProvider' ? 'Accepted by development adapter' : value.replace(/([a-z])([A-Z])/g, '$1 $2')
+export const statusName = (value: string) => value === 'AcceptedByProvider' ? 'Accepted by email service' : value.replace(/([a-z])([A-Z])/g, '$1 $2')
 
 export function decimalEntry(value: string) {
   if (!/^\d+(?:\.\d{0,2})?$/.test(value)) return value

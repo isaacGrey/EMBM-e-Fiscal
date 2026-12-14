@@ -17,9 +17,9 @@ import './documents.css'
 export const queryRoot = (base: string) => ['fiscal-documents', base]
 
 const transactionChoices = [
+  { type: 'SalesOrder', icon: ClipboardList, permission: 'SalesOrder', action: 'Save', description: 'Record a customer order for later invoicing.' },
   { type: 'SalesInvoice', icon: ReceiptText, permission: 'Invoice', action: 'SaveAndSend', description: 'Bill a customer for goods or services.' },
   { type: 'CreditMemo', icon: FileMinus2, permission: 'CreditMemo', action: 'SaveAndSend', description: 'Credit part or all of a committed invoice.' },
-  { type: 'SalesOrder', icon: ClipboardList, permission: 'SalesOrder', action: 'Save', description: 'Record a customer order for later invoicing.' },
 ] as const
 
 export function DocumentsWorkspace({ base, companyPath, section, branch, grants, active }: {

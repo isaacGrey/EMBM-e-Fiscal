@@ -30,7 +30,8 @@ internal static class DocumentDtos
         vatWithholding = Money(line.VatWithholding), netSales = Money(line.Total - line.Vat), total = Money(line.Total), line.Terms
     };
 
-    public static object Preview(PreparedDocument prepared, long? balance, ManualBillingTerm? billing, DocumentCommitService service)
+    public static async Task<object> Preview(PreparedDocument prepared, long? balance, ManualBillingTerm? billing, DocumentCommitService service,
+        CancellationToken ct)
     {
         var doc = prepared.Document;
         var template = Read<DocumentTemplates>(doc.Snapshot.Templates);
@@ -43,8 +44,7 @@ internal static class DocumentDtos
             doc.CustomerId, doc.CustomerCode, doc.CustomerName, doc.SourceDocumentId, doc.ExternalOrderNumber,
             documentNumber = (string?)null, seriesConfigured = prepared.Series is not null, prepared.PermitBlock, header.SalePayment, totals = Totals(doc),
             parties = doc.Snapshot.Parties, lines = doc.Lines.Select(Line), recipients = prepared.Recipients, delivery.Recipient,
-            senderConfigured = doc.DevelopmentFixture && delivery.Sender is { Provider: "platform" } sender
-                && service.CanDeliverLocally(sender.SenderEmail),
+            senderConfigured = await service.SenderReady(doc, delivery, ct),
             senderProvider = delivery.Sender?.Provider,
             recipientReady = delivery.Recipient is not null && (!doc.DevelopmentFixture || service.CanDeliverLocally(delivery.Recipient)),
             pdfTemplate = template.Pdf is null ? null : new { template.Pdf.Id, template.Pdf.Name, template.Pdf.Version },

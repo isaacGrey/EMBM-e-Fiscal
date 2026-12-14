@@ -116,7 +116,7 @@ internal static partial class MasterSpreadsheet
     public const string ExcelMediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
     public static byte[] Write(IReadOnlyList<string[]> table, string format, string sheetName = "Master data", IReadOnlySet<int>? numericColumns = null,
-        bool textTemplate = false)
+        bool textTemplate = false, IReadOnlySet<int>? decimalColumns = null)
     {
         if (format == "csv")
         {
@@ -126,7 +126,8 @@ internal static partial class MasterSpreadsheet
         using var bytes = new MemoryStream();
         using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, leaveOpen: true))
         {
-            var stylesPart = textTemplate ? "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>" : "";
+            var useStyles = textTemplate || decimalColumns is { Count: > 0 };
+            var stylesPart = useStyles ? "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>" : "";
             Entry(zip, "[Content_Types].xml", $"""
                 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>{stylesPart}</Types>
                 """);
@@ -136,18 +137,19 @@ internal static partial class MasterSpreadsheet
             Entry(zip, "xl/workbook.xml", $"""
                 <workbook xmlns="{SheetType}" xmlns:r="{OfficeRel}"><sheets><sheet name="{System.Security.SecurityElement.Escape(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>
                 """);
-            var stylesRelation = textTemplate ? $"<Relationship Id=\"rId2\" Type=\"{OfficeRel}/styles\" Target=\"styles.xml\"/>" : "";
+            var stylesRelation = useStyles ? $"<Relationship Id=\"rId2\" Type=\"{OfficeRel}/styles\" Target=\"styles.xml\"/>" : "";
             Entry(zip, "xl/_rels/workbook.xml.rels", $"""
                 <Relationships xmlns="{PackageRel}"><Relationship Id="rId1" Type="{OfficeRel}/worksheet" Target="worksheets/sheet1.xml"/>{stylesRelation}</Relationships>
                 """);
-            if (textTemplate)
+            if (useStyles)
                 Entry(zip, "xl/styles.xml", $"""
                     <styleSheet xmlns="{SheetType}"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>
                     <fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
                     <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
                     <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-                    <cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-                    <xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>
+                    <cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+                    <xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+                    <xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>
                     <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>
                     """);
             using var sheet = zip.CreateEntry("xl/worksheets/sheet1.xml").Open();
@@ -179,7 +181,10 @@ internal static partial class MasterSpreadsheet
                     var value = table[index][cell];
                     if (index > 0 && numericColumns?.Contains(cell) == true &&
                         decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number))
+                    {
+                        if (decimalColumns?.Contains(cell) == true) writer.WriteAttributeString("s", "2");
                         writer.WriteElementString("v", SheetType, number.ToString(CultureInfo.InvariantCulture));
+                    }
                     else
                     {
                         writer.WriteAttributeString("t", "inlineStr");

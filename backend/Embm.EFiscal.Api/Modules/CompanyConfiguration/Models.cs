@@ -41,7 +41,7 @@ public sealed class CompanyTemplateVersion
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SenderProfile(string SenderName, string SenderEmail, string? ReplyTo, string Provider,
     string? SmtpHost, int? SmtpPort, string? TlsMode, string? Authentication, string[] Cc, string[] Bcc);
-public sealed record SenderUpdate(int ExpectedRevision, SenderProfile Profile);
+public sealed record SenderUpdate(int ExpectedRevision, SenderProfile Profile, string? SmtpUsername = null, string? SmtpPassword = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record EmailTemplate(string Subject, string Body, string? Brand, string? Signature, string? Footer, bool IncludeConfiguredCopies);

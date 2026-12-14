@@ -1,13 +1,20 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { CompanyWizard, type CreatedCompany } from '@/components/company-forms'
-import { api, errorMessage, manilaTimestamp, type RdoReference, type SubmittedCompanyProfile } from '@/lib/account-api'
+import { api, errorMessage, manilaTimestamp, type Branch, type CompanyDetails, type RdoReference, type SubmittedCompanyProfile } from '@/lib/account-api'
+import { BranchSettings, CompanySettings, TaxpayerSettings } from './workspace-settings'
+import { MasterImportPanel } from './master-import'
 
 type OnboardingLookup = {
   subscribers: { id: string; name: string; companyLimit: number; companies: CreatedCompany[] }[]
   rdos: RdoReference[]
+}
+const deliveryLabels: Record<string, string> = {
+  Queued: 'Email queued', Sending: 'Sending email', AcceptedByRelay: 'Accepted by SMTP relay',
+  DeliveryUnconfirmed: 'SMTP delivery unconfirmed', OutcomeUnknown: 'SMTP delivery unconfirmed',
+  Expired: 'Email expired before sending', Superseded: 'Replaced by a newer email',
 }
 
 export function VendorOnboarding({ invitationsOnly = false, canReview = false, canAssignBir = false, canManageCredits = false }: {
@@ -62,7 +69,8 @@ export function VendorOnboarding({ invitationsOnly = false, canReview = false, c
   return <>
     <Card className="workspace-card">
       <h2>{invitationsOnly ? 'Find the client company' : 'Client company setup'}</h2>
-      {!invitationsOnly && <p>For a new client, start in <Link className="text-link" to="/portal/vendor/connection-requests">Connection Requests</Link>. To add a company for an existing client, find their verified Account Owner.</p>}
+      {!invitationsOnly && <Button asChild><Link to="/portal/vendor/companies?create=1">Create company</Link></Button>}
+      {!invitationsOnly && <p>Use Create Company for a new client. To add a company for an existing client, find their verified account owner.</p>}
       {canReview && !invitationsOnly && <Link className="text-link" to="/portal/vendor/taxpayer-review">Open taxpayer verification</Link>}
       <form className="workspace-form" onSubmit={event => {
         event.preventDefault()
@@ -103,6 +111,92 @@ export function VendorOnboarding({ invitationsOnly = false, canReview = false, c
   </>
 }
 
+export function StartVendorOnboarding() {
+  const navigate = useNavigate()
+  const [operationId] = useState(() => crypto.randomUUID())
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  return <Card className="workspace-card workspace-stack"><h2>Create company</h2>
+    <form className="workspace-form" onSubmit={async event => {
+      event.preventDefault()
+      const values = new FormData(event.currentTarget)
+      setBusy(true); setError('')
+      try {
+        await api('/vendor/onboarding/requests', 'POST', { ...Object.fromEntries(values), operationId, userLimit: Number(values.get('userLimit')) })
+        navigate('/portal/vendor/companies?request=' + operationId)
+      } catch (failure) { setError(errorMessage(failure)) }
+      finally { setBusy(false) }
+    }}>
+      <Field id="new-company-name" label="Registered company name"><Input id="new-company-name" name="companyName" maxLength={150} required /></Field>
+      <Field id="new-company-contact" label="Account owner name"><Input id="new-company-contact" name="contactName" maxLength={100} required /></Field>
+      <Field id="new-company-email" label="Account owner email"><Input id="new-company-email" name="email" type="email" maxLength={254} required /></Field>
+      <Field id="new-company-phone" label="Contact number"><Input id="new-company-phone" name="phone" type="tel" maxLength={30} required /></Field>
+      <Field id="new-company-user-limit" label="Client user limit"><Input id="new-company-user-limit" type="number" name="userLimit" min={1} max={50} defaultValue={3} required /></Field>
+      {error && <ErrorState>{error}</ErrorState>}
+      <div><Button disabled={busy} type="submit">Continue to company setup</Button></div>
+    </form>
+  </Card>
+}
+
+type CompanySetupData = { details: CompanyDetails; branches: Branch[]; rdos: RdoReference[]; databaseProvisioned: boolean }
+type ImportSetup = { kinds: { key: string; label: string }[]; history: { kind: string; rows: number; at: string }[] }
+
+export function VendorCompanyDetails({ subscriber, company, canManageCredits }: { subscriber: string; company: string; canManageCredits: boolean }) {
+  const base = '/vendor/onboarding/' + encodeURIComponent(subscriber) + '/companies/' + encodeURIComponent(company)
+  const setup = useQuery({ queryKey: ['vendor-company-setup', base], queryFn: () => api<CompanySetupData>(base + '/setup'), retry: false })
+  const [tab, setTab] = useState('company')
+  if (setup.isPending) return <LoadingState />
+  if (setup.isError) return <ErrorState>{errorMessage(setup.error)}</ErrorState>
+  const { details, branches, rdos, databaseProvisioned } = setup.data
+  const config = { path: base, details, saved: async () => { await setup.refetch() } }
+  const params = new URLSearchParams({ subscriber, company })
+  return <div className="workspace-stack">
+    <Card className="workspace-card">
+      <Link className="text-link" to="/portal/vendor/companies">Back to companies</Link>
+      <h2>{details.company.registeredName}</h2>
+      <Badge tone={databaseProvisioned ? 'success' : 'neutral'}>{databaseProvisioned ? 'Company database provisioned' : 'Company workspace provisioned'}</Badge>
+      <div className="access-actions">
+        <Link className="text-link" to={'/portal/vendor/client-users?' + params}>Client users</Link>
+        <Link className="text-link" to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber, numbering: company })}>Document numbering</Link>
+        <Link className="text-link" to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber, invoicePermit: company })}>Invoice permit</Link>
+        {canManageCredits && <Link className="text-link" to={'/portal/vendor/credits?' + new URLSearchParams({ subscriber })}>Subscription and credits</Link>}
+      </div>
+      <div className="access-actions" role="group" aria-label="Company setup sections">
+        {Object.entries({ company: 'Company profile', tax: 'Tax registration', branches: 'Branches', import: 'Initial master data' }).map(([key, title]) =>
+          <Button key={key} type="button" aria-pressed={tab === key} variant={tab === key ? 'primary' : 'light'} onClick={() => setTab(key)}>{title}</Button>)}
+      </div>
+    </Card>
+    {tab === 'company' && <CompanySettings {...config} />}
+    {tab === 'tax' && <TaxpayerSettings {...config} rdos={rdos} />}
+    {tab === 'branches' && <BranchSettings {...config} rdos={rdos} branches={branches} editable />}
+    {tab === 'import' && <VendorMasterImport base={base + '/master-import'} />}
+  </div>
+}
+
+function VendorMasterImport({ base }: { base: string }) {
+  const [kind, setKind] = useState('')
+  const [notice, setNotice] = useState('')
+  const imports = useQuery({ queryKey: ['vendor-master-import', base], queryFn: () => api<ImportSetup>(base), retry: false })
+  if (imports.isPending) return <LoadingState />
+  if (imports.isError) return <ErrorState>{errorMessage(imports.error)}</ErrorState>
+  const { kinds, history } = imports.data
+  return <Card className="workspace-card workspace-stack">
+    <h2>Initial master data</h2>
+    <Field id="vendor-import-kind" label="Record type"><Select id="vendor-import-kind" value={kind} onChange={event => setKind(event.target.value)}>
+      <option value="">Choose a record type</option>
+      {kinds.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+    </Select></Field>
+    {kind && <MasterImportPanel key={kind} path={base + '/' + kind} close={() => setKind('')} saved={async message => {
+      setNotice(message); await imports.refetch()
+    }} />}
+    {notice && <p role="status">{notice}</p>}
+    <h3>Import history</h3>
+    {history.length ? <Table className="workspace-table"><thead><tr><th>Record type</th><th>Rows</th><th>Date and time</th></tr></thead>
+      <tbody>{history.map(item => <tr key={item.kind + item.at}><td>{kinds.find(kind => kind.key === item.kind)?.label ?? item.kind}</td>
+        <td>{item.rows}</td><td>{manilaTimestamp.format(new Date(item.at))}</td></tr>)}</tbody></Table> : <p>No imports yet.</p>}
+  </Card>
+}
+
 function ManualCompanySetup({ request, canManageCredits }: { request: string; canManageCredits: boolean }) {
   const cache = useQueryClient()
   const [confirming, setConfirming] = useState(false)
@@ -112,7 +206,7 @@ function ManualCompanySetup({ request, canManageCredits }: { request: string; ca
   const setup = useQuery({
     queryKey: ['manual-company-setup', request],
     queryFn: () => api<{ id: string; name: string; email: string; phone: string; profile: SubmittedCompanyProfile | null
-      ownerAssigned: boolean; emailConfirmedAt: string | null; companies: CreatedCompany[]; rdos: RdoReference[] }>(requestPath + '/setup'),
+      ownerAssigned: boolean; emailConfirmedAt: string | null; emailDelivery: string | null; companies: CreatedCompany[]; rdos: RdoReference[] }>(requestPath + '/setup'),
     retry: false,
     refetchInterval: query => query.state.data?.emailConfirmedAt ? false : 8000,
   })
@@ -126,14 +220,15 @@ function ManualCompanySetup({ request, canManageCredits }: { request: string; ca
   }
   if (setup.isPending) return <LoadingState />
   if (setup.isError) return <ErrorState>{errorMessage(setup.error)}</ErrorState>
-  const { id, name, email, phone, profile, companies, rdos, ownerAssigned, emailConfirmedAt } = setup.data
+  const { id, name, email, phone, profile, companies, rdos, ownerAssigned, emailConfirmedAt, emailDelivery } = setup.data
   const company = companies[0]
   return <>
     <Card className="workspace-card">
-      <Link className="text-link" to="/portal/vendor/connection-requests">Back to connection requests</Link>
+      <Link className="text-link" to="/portal/vendor/companies">Back to companies</Link>
       <h2>{name}</h2>
       <div className="access-actions">
         <Badge tone={emailConfirmedAt ? 'success' : 'warning'}>{emailConfirmedAt ? 'Onboarding email confirmed' : 'Email confirmation pending'}</Badge>
+        {emailDelivery && <span>{deliveryLabels[emailDelivery]}</span>}
         {!emailConfirmedAt && !ownerAssigned && <Button type="button" variant="light" disabled={confirming} onClick={() => void resendConfirmation()}>
           Send a new confirmation code
         </Button>}
@@ -144,6 +239,7 @@ function ManualCompanySetup({ request, canManageCredits }: { request: string; ca
         <p role="status">Company file created. {company.registeredName}</p>
         {company.databaseProvisioned && <Badge tone="success">Registration evidence database ready</Badge>}
         <div className="access-actions">
+          <Link className="text-link" to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: id, details: company.id })}>Open company details</Link>
           <Link className="text-link" to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber: id, company: company.id })}>Manage client users</Link>
           <Link className="text-link" to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: id, invoicePermit: company.id })}>Invoice permit</Link>
           <Link className="text-link" to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: id, numbering: company.id })}>Document numbering</Link>
@@ -167,7 +263,7 @@ function ManualCompanySetup({ request, canManageCredits }: { request: string; ca
   </>
 }
 
-type Invitation = { id: string; email: string; expiresAt: string; roleId: string; status: 'Accepted' | 'Pending' | 'Expired' }
+type Invitation = { id: string; email: string; expiresAt: string; roleId: string; deliveryStatus?: string; status: 'Accepted' | 'Pending' | 'Expired' }
 type CompanyUser = {
   id: string; fullName: string; email: string; roleId: string; identityStatus: string
   assigned: boolean; suspended: boolean; roleEditable: boolean
@@ -265,7 +361,8 @@ function InviteAdministrator({ subscriber, companies, companyId, selectCompany, 
   const [cancelled, setCancelled] = useState(false)
   const path = '/vendor/onboarding/' + subscriber + '/companies/' + companyId + '/invitations'
   const history = useQuery({ queryKey: ['vendor-company-invitations', subscriber, companyId],
-    queryFn: () => api<{ invitations: Invitation[] }>(path), enabled: showHistory && !!companyId, retry: false })
+    queryFn: () => api<{ invitations: Invitation[] }>(path), enabled: showHistory && !!companyId, retry: false,
+    refetchInterval: query => query.state.data?.invitations.some(item => item.deliveryStatus === 'Queued' || item.deliveryStatus === 'Sending') ? 5000 : false })
   async function invite(data: FormData) {
     setBusy(true); setError(''); setSent(false); setCancelled(false)
     try {
@@ -310,7 +407,8 @@ function InviteAdministrator({ subscriber, companies, companyId, selectCompany, 
         history.data.invitations.length ? <Table className="workspace-table vendor-invitation-table" aria-label="Company invitations">
           <thead><tr><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Expires · Manila</th><th scope="col">Actions</th></tr></thead>
           <tbody>{history.data.invitations.map(item => <tr key={item.id}><td>{item.email}<br />{roleName(item.roleId)}</td>
-            <td><Badge tone={item.status === 'Accepted' ? 'success' : item.status === 'Pending' ? 'warning' : 'neutral'}>{item.status}</Badge></td>
+            <td><Badge tone={item.status === 'Accepted' ? 'success' : item.status === 'Pending' ? 'warning' : 'neutral'}>{item.status}</Badge>
+              {item.deliveryStatus && <div>{deliveryLabels[item.deliveryStatus]}</div>}</td>
             <td>{manilaTimestamp.format(new Date(item.expiresAt))}</td><td>{item.status === 'Pending' && item.roleId !== 'owner' &&
               <Button type="button" variant="light" disabled={busy} onClick={() => {
                 if (window.confirm('Cancel the invitation for ' + item.email + '?')) void cancelInvitation(item)

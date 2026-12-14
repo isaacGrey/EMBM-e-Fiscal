@@ -96,7 +96,7 @@ internal sealed class MasterImport(EfiscalDbContext db, MasterRegistry registry,
         await using var transaction = confirmation ? await db.LockSubscriberAsync(subscriber, ct) : null;
         if (confirmation)
         {
-            if (await MasterEndpoints.Authorize(subscriber, company, MasterSchema.ImportPermission(definition), http, db, ct) is null)
+            if (!await MasterEndpoints.CanImport(subscriber, company, definition, http, db, ct))
                 return Results.NotFound();
             var previous = await db.MasterImportOperations.SingleOrDefaultAsync(x => x.SubscriberId == subscriber &&
                 x.CompanyId == company && x.Kind == definition.Key && x.Digest == digest, ct);

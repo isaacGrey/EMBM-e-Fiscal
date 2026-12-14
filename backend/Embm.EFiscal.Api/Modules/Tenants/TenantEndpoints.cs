@@ -36,18 +36,17 @@ public static partial class TenantEndpoints
         account.MapPut("/", UpdateSubscriber);
         account.MapGet("/companies", Companies);
         account.MapGet("/rdos", References);
+        account.MapGet("/credits", WorkspaceCredits);
         account.MapPost("/context", SetContext);
         var company = account.MapGroup("/companies/{companyId:guid}");
         company.MapGet("/", Details);
-        company.MapPut("/", UpdateCompany);
-        company.MapPut("/branding", UpdateBranding);
-        company.MapPut("/taxpayer", UpdateTaxpayer);
+        company.MapPut("/", TenantAccess.Missing);
+        company.MapPut("/branding", TenantAccess.Missing);
+        company.MapPut("/taxpayer", TenantAccess.Missing);
         company.MapGet("/branches", Branches);
         company.MapGet("/branches/{branchId:guid}", GetBranch);
-        company.MapPost("/branches", (Guid subscriberId, Guid companyId, BranchInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct) =>
-            SaveBranch(subscriberId, companyId, null, input, http, db, ct));
-        company.MapPut("/branches/{branchId:guid}", (Guid subscriberId, Guid companyId, Guid branchId, BranchInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct) =>
-            SaveBranch(subscriberId, companyId, branchId, input, http, db, ct));
+        company.MapPost("/branches", TenantAccess.Missing);
+        company.MapPut("/branches/{branchId:guid}", TenantAccess.Missing);
         company.MapPost("/evidence", UploadEvidence).DisableAntiforgery(); // The group enforces the SPA antiforgery header.
 
         var onboarding = app.MapGroup("/api/vendor/onboarding").RequireAuthorization("vendor").WithTags("Company onboarding");
@@ -66,6 +65,16 @@ public static partial class TenantEndpoints
         InvoicePermits.Map(onboarding);
         Modules.Documents.DocumentEndpoints.MapVendorNumbering(onboarding);
         onboarding.MapPost("/{subscriberId:guid}/companies", CreateCompany);
+        var setup = onboarding.MapGroup("/{subscriberId:guid}/companies/{companyId:guid}");
+        setup.MapGet("/setup", VendorSetupDetails);
+        setup.MapPut("/", UpdateCompany);
+        setup.MapPut("/branding", UpdateBranding);
+        setup.MapPut("/taxpayer", UpdateTaxpayer);
+        setup.MapPost("/branches", (Guid subscriberId, Guid companyId, BranchInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct) =>
+            SaveBranch(subscriberId, companyId, null, input, http, db, ct));
+        setup.MapPut("/branches/{branchId:guid}", (Guid subscriberId, Guid companyId, Guid branchId, BranchInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct) =>
+            SaveBranch(subscriberId, companyId, branchId, input, http, db, ct));
+        Modules.MasterData.MasterEndpoints.MapVendorImport(onboarding);
         onboarding.MapGet("/{subscriberId:guid}/companies/{companyId:guid}/invitations", TeamEndpoints.CompanyAdministratorInvitations);
         onboarding.MapPost("/{subscriberId:guid}/companies/{companyId:guid}/invitations", TeamEndpoints.InviteCompanyAdministrator)
             .RequireRateLimiting("identity");
@@ -105,6 +114,43 @@ public static partial class TenantEndpoints
         db.RdoReferences.AsNoTracking().Where(x => x.Active && (development || !x.DevelopmentFixture))
             .OrderBy(x => x.Code).Select(x => new OnboardingRdo(x.Code, x.Name, x.DevelopmentFixture)).ToArrayAsync(ct);
 
+    internal static Task<Company?> VendorCompany(EfiscalDbContext db, HttpContext http, Guid subscriber, Guid company, CancellationToken ct)
+    {
+        var actor = http.UserId();
+        var fixture = http.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment();
+        return db.Companies.SingleOrDefaultAsync(x => x.SubscriberId == subscriber && x.Id == company &&
+            db.Subscribers.Any(s => s.Id == subscriber && s.DevelopmentFixture == fixture) &&
+            db.VendorConnectorGrants.Any(g => g.UserId == actor && g.Permission == OnboardClients), ct);
+    }
+
+    private static async Task<IResult> VendorSetupDetails(Guid subscriberId, Guid companyId, HttpContext http, EfiscalDbContext db,
+        IWebHostEnvironment environment, CancellationToken ct)
+    {
+        var company = await VendorCompany(db, http, subscriberId, companyId, ct);
+        if (company is null) return TenantAccess.Missing();
+        var taxpayer = await db.TaxpayerProfiles.AsNoTracking().SingleAsync(x => x.SubscriberId == subscriberId && x.CompanyId == companyId, ct);
+        var assignments = await db.RdoAssignments.AsNoTracking().Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId)
+            .OrderByDescending(x => x.EffectiveFrom).ToListAsync(ct);
+        return Results.Ok(new
+        {
+            details = new { company, taxpayer = new { taxpayer.Tin, taxpayer.VatStatus, taxpayer.RegistrationDetails, taxpayer.PermitReference,
+                verificationStatus = taxpayer.VerificationStatus.ToString(), issuanceStatus = taxpayer.IssuanceStatus.ToString() },
+                configurationStatus = company.ConfigurationStatus.ToString(), assignments, evidence = Array.Empty<object>() },
+            branches = await BranchQuery(db, subscriberId, companyId).OrderBy(x => x.Code).ToListAsync(ct),
+            rdos = await OnboardingRdos(db, environment.IsDevelopment(), ct),
+            databaseProvisioned = await db.Set<CompanyDatabaseBinding>().AnyAsync(x => x.SubscriberId == subscriberId && x.CompanyId == companyId, ct)
+        });
+    }
+
+    private static async Task<IResult> WorkspaceCredits(Guid subscriberId, HttpContext http, EfiscalDbContext db, CreditEngine engine, CancellationToken ct)
+    {
+        var grant = await TenantAccess.ResolveAsync(db, http, subscriberId, Permissions.CompanyView, ct, existingRecords: true);
+        if (grant is null) return TenantAccess.Missing();
+        var wallet = await db.CreditWallets.AsNoTracking().SingleOrDefaultAsync(x => x.SubscriberId == subscriberId, ct);
+        var available = wallet is null ? 0 : await engine.Available(wallet.Id, DateTimeOffset.UtcNow, ct);
+        return Results.Ok(new { available });
+    }
+
     private static async Task<IResult> Workspace(HttpContext http, EfiscalDbContext db, IWebHostEnvironment environment, CancellationToken ct)
     {
         var id = http.UserId();
@@ -126,6 +172,19 @@ public static partial class TenantEndpoints
             var branch = session.ActiveBranchId is Guid branchId &&
                 await db.Branches.AnyAsync(x => x.Id == branchId && x.SubscriberId == subscriber && x.CompanyId == company, ct) ? session.ActiveBranchId : null;
             active = new { subscriberId = subscriber, companyId = company, branchId = branch };
+        }
+        if (active is null)
+        {
+            foreach (var member in members.OrderBy(x => x.Id))
+            {
+                var grant = await TenantAccess.ResolveAsync(db, http, member.Id, Permissions.CompanyView, ct, existingRecords: true);
+                if (grant is null) continue;
+                var first = await TenantAccess.Companies(db, member.Id, id, grant).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id)
+                    .Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct);
+                if (first is null) continue;
+                active = new { subscriberId = member.Id, companyId = first.Value, branchId = (Guid?)null };
+                break;
+            }
         }
         return Results.Ok(new { subscribers, active, pending = members.Count == 0 && intent is not null
             ? new { intent.PlanId, intent.Billing, intent.Classification, status = "PendingPayment" } : null });
@@ -307,7 +366,7 @@ public static partial class TenantEndpoints
     private static async Task<IResult> UpdateCompany(Guid subscriberId, Guid companyId, CompanyInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
         await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
-        var company = await TenantAccess.CompanyAsync(db, http, subscriberId, companyId, Permissions.CompanyManage, ct);
+        var company = await VendorCompany(db, http, subscriberId, companyId, ct);
         if (company is null) return TenantAccess.Missing();
         if (ValidateCompany(input) is { } error) return error;
         ApplyCompany(company, input);
@@ -322,7 +381,7 @@ public static partial class TenantEndpoints
         EfiscalDbContext db, CancellationToken ct)
     {
         await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
-        var company = await TenantAccess.CompanyAsync(db, http, subscriberId, companyId, Permissions.CompanyManage, ct);
+        var company = await VendorCompany(db, http, subscriberId, companyId, ct);
         if (company is null) return TenantAccess.Missing();
         if (!TemplateRules.ValidLogo(input.Logo))
             return ApiSupport.Invalid("logo", TemplateRules.LogoSizeMessage);
@@ -336,7 +395,7 @@ public static partial class TenantEndpoints
     private static async Task<IResult> UpdateTaxpayer(Guid subscriberId, Guid companyId, TaxpayerInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
         await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
-        var company = await TenantAccess.CompanyAsync(db, http, subscriberId, companyId, Permissions.CompanyManage, ct);
+        var company = await VendorCompany(db, http, subscriberId, companyId, ct);
         if (company is null) return TenantAccess.Missing();
         if (ValidateTax(input) is { } error) return error;
         var reference = await ActiveRdo(db, input.RdoCode, http, ct);
@@ -378,7 +437,7 @@ public static partial class TenantEndpoints
     private static async Task<IResult> SaveBranch(Guid subscriberId, Guid companyId, Guid? branchId, BranchInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
         await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
-        var company = await TenantAccess.CompanyAsync(db, http, subscriberId, companyId, Permissions.BranchManage, ct);
+        var company = await VendorCompany(db, http, subscriberId, companyId, ct);
         if (company is null) return TenantAccess.Missing();
         if (ValidateBranch(input) is { } error) return error;
         var branch = branchId is null ? new Branch { SubscriberId = subscriberId, CompanyId = companyId }
@@ -403,7 +462,7 @@ public static partial class TenantEndpoints
         }
         if (branchId is null) db.Branches.Add(branch);
         ApplyBranch(branch, input);
-        db.Audit(branchId is null ? "BranchCreated" : "BranchUpdated", http.UserId(), subscriberId, branch.Id);
+        db.Audit(branchId is null ? "BranchCreated" : "BranchUpdated", http.UserId(), subscriberId, branch.Id, companyId);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ApiSupport.IsUniqueViolation(ex)) { return ApiSupport.Problem(409, "Branch code or head office already exists"); }
         await transaction.CommitAsync(ct);

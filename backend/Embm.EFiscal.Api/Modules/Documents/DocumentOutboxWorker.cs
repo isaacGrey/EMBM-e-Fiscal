@@ -29,6 +29,7 @@ internal sealed class DocumentOutboxWorker(IServiceScopeFactory scopes, ILogger<
         var db = scope.ServiceProvider.GetRequiredService<EfiscalDbContext>();
         var now = DateTimeOffset.UtcNow;
         DocumentOutboxMessage job;
+        bool recovered;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             var picked = await db.DocumentOutboxMessages.FromSqlInterpolated($"""
@@ -40,6 +41,7 @@ internal sealed class DocumentOutboxWorker(IServiceScopeFactory scopes, ILogger<
                 """).ToListAsync(ct);
             if (picked.Count == 0) return false;
             job = picked[0];
+            recovered = job.State == "Processing";
             job.LeaseToken = Guid.NewGuid();
             job.LeaseUntil = now.AddMinutes(3);
             job.State = "Processing";
@@ -59,6 +61,7 @@ internal sealed class DocumentOutboxWorker(IServiceScopeFactory scopes, ILogger<
         string? accepted = null;
         string? errorCategory = null;
         var permanentFailure = false;
+        var smtp = job.Kind == "Email" && Read<DeliveryStamp>(doc.Snapshot.Delivery).Sender?.Provider == "custom-smtp";
         try
         {
             if (!doc.DevelopmentFixture || SalesOrder(doc.Type)) throw new InvalidOperationException("Unsupported document delivery boundary.");
@@ -66,6 +69,13 @@ internal sealed class DocumentOutboxWorker(IServiceScopeFactory scopes, ILogger<
             {
                 if (file is null) pdf = scope.ServiceProvider.GetRequiredService<IDocumentPdfRenderer>().Render(doc, false);
             }
+            else if (smtp && recovered)
+            {
+                errorCategory = "SmtpDeliveryUnconfirmed";
+                permanentFailure = true;
+            }
+            else if (smtp && file is not null)
+                accepted = await scope.ServiceProvider.GetRequiredService<SmtpDocumentDelivery>().Deliver(doc, job, file, ct);
             else
             {
                 var mailbox = scope.ServiceProvider.GetRequiredService<IDocumentDeliveryAdapter>();
@@ -75,7 +85,8 @@ internal sealed class DocumentOutboxWorker(IServiceScopeFactory scopes, ILogger<
         }
         catch (Exception error) when (!ct.IsCancellationRequested)
         {
-            errorCategory = job.Kind == "Render" ? "RenderingFailed" : "LocalDeliveryFailed";
+            errorCategory = job.Kind == "Render" ? "RenderingFailed" : smtp ? "SmtpDeliveryUnconfirmed" : "LocalDeliveryFailed";
+            permanentFailure = smtp;
             log.LogWarning("Document job {JobId} failed during {Operation} with {ErrorType}", job.Id, job.Kind, error.GetType().Name);
         }
 
@@ -149,7 +160,12 @@ internal sealed class DocumentOutboxWorker(IServiceScopeFactory scopes, ILogger<
     {
         SubscriberId = job.SubscriberId, CompanyId = job.CompanyId, DocumentId = job.DocumentId, JobId = job.Id,
         Attempt = job.Attempts, Status = status, Recipient = job.Recipient ?? "", ProviderReference = reference, AttachmentSha256 = sha,
-        ErrorCategory = error, Error = error is null ? null : "The development adapter could not complete this attempt.", At = at, RetryAt = retryAt
+        ErrorCategory = error, Error = error switch
+        {
+            null => null,
+            "SmtpDeliveryUnconfirmed" => "SMTP delivery could not be confirmed. Review the relay activity before acting.",
+            _ => "The development adapter could not complete this attempt."
+        }, At = at, RetryAt = retryAt
     };
 }
 

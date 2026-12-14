@@ -157,19 +157,21 @@ public static class TeamEndpoints
                 (invite.RoleId == Permissions.Administrator || invite.RoleId == Permissions.ClientOperator || invite.RoleId == Permissions.Owner)
             orderby invite.ExpiresAt descending, invite.Id
             select new { invite.Id, invite.Email, invite.ExpiresAt, invite.RoleId,
+                deliveryStatus = db.Set<OnboardingMailJob>().Where(x => x.SubscriberId == subscriberId && x.TargetId == invite.Id)
+                    .OrderByDescending(x => x.CreatedAt).Select(x => x.State).FirstOrDefault(),
                 status = invite.AcceptedAt != null ? "Accepted" : invite.ExpiresAt > now ? "Pending" : "Expired" }).Take(25).ToArrayAsync(ct);
         return Results.Ok(new { invitations });
     }
 
     internal static async Task<IResult> InviteCompanyAdministrator(Guid subscriberId, Guid companyId, CompanyAdministratorInvite input,
-        HttpContext http, EfiscalDbContext db, IIdentityEmail delivery, IWebHostEnvironment env, DevelopmentMailPolicy mail, CancellationToken ct)
+        HttpContext http, EfiscalDbContext db, IIdentityEmail delivery, OnboardingMail onboardingMail, IWebHostEnvironment env, DevelopmentMailPolicy mail, CancellationToken ct)
     {
         if (!ApiSupport.Email(input.Email)) return ApiSupport.Invalid("email", "Enter a valid email address.");
         if (env.IsDevelopment() && !mail.AcceptsAddress(input.Email))
             return ApiSupport.Invalid("email", "Use a synthetic .test email address.");
         if (input.RoleId is not (Permissions.Administrator or Permissions.ClientOperator or Permissions.Owner))
             return ApiSupport.Invalid("roleId", "Choose an eligible client role.");
-        if (!delivery.Available) return ApiSupport.Problem(503, "Invitation email delivery is unavailable");
+        if (!delivery.Available && !onboardingMail.Enabled) return ApiSupport.Problem(503, "Invitation email delivery is unavailable");
         var actor = http.UserId();
         await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
         if (!await CanOnboardCompany(db, actor, ct)) return TenantAccess.Missing();
@@ -189,7 +191,7 @@ public static class TeamEndpoints
         if (!await new CreditEngine(db).AllowsOperations(subscriberId, DateTimeOffset.UtcNow, ct))
             return ApiSupport.Problem(409, "The subscription does not allow new invitations");
         return await IssueInvitation(subscriber, actor, input.Email, input.RoleId, [companyId], db, delivery, transaction, ct,
-            vendor: true, reissue: input.Reissue && input.RoleId == Permissions.Owner);
+            vendor: true, reissue: input.Reissue && input.RoleId == Permissions.Owner, onboardingMail: onboardingMail);
     }
 
     private static Task<bool> OnboardingCompany(EfiscalDbContext db, Guid subscriber, Guid company, bool development, CancellationToken ct) =>
@@ -370,7 +372,7 @@ public static class TeamEndpoints
                 .SetProperty(x => x.ActiveBranchId, (Guid?)null).SetProperty(x => x.ActiveSubscriberId, (Guid?)null), ct);
 
     internal static async Task<IResult> CancelCompanyInvitation(Guid subscriberId, Guid companyId, Guid invitationId,
-        HttpContext http, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
+        HttpContext http, EfiscalDbContext db, IWebHostEnvironment env, OnboardingMail onboardingMail, CancellationToken ct)
     {
         var actor = http.UserId();
         await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
@@ -385,6 +387,7 @@ public static class TeamEndpoints
         var now = DateTimeOffset.UtcNow;
         if (invitation.ExpiresAt <= now) return Results.NoContent();
         invitation.ExpiresAt = now;
+        await onboardingMail.CancelQueued(subscriberId, invitationId, ct);
         db.Audit("CompanyUser.InvitationCancelled", actor, subscriberId, invitationId, companyId);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -396,7 +399,8 @@ public static class TeamEndpoints
             db.Users.Any(user => user.Id == actor && user.Kind == IdentityKind.Vendor && user.Status == IdentityStatus.Verified), ct);
 
     private static async Task<IResult> IssueInvitation(Subscriber subscriber, Guid actor, string email, string role, Guid[] companyIds,
-        EfiscalDbContext db, IIdentityEmail delivery, IDbContextTransaction transaction, CancellationToken ct, bool vendor = false, bool reissue = false)
+        EfiscalDbContext db, IIdentityEmail delivery, IDbContextTransaction transaction, CancellationToken ct, bool vendor = false,
+        bool reissue = false, OnboardingMail? onboardingMail = null)
     {
         var subscriberId = subscriber.Id;
         var normalized = ApiSupport.NormalizeEmail(email);
@@ -409,6 +413,7 @@ public static class TeamEndpoints
                 return ApiSupport.Problem(409, "Wait one minute before replacing an active invitation.");
             pending.ExpiresAt = now;
             pending.ActivationDigest = null;
+            if (onboardingMail is { Enabled: true }) await onboardingMail.CancelQueued(subscriberId, pending.Id, ct);
             db.Audit("InvitationReplaced", actor, subscriberId, pending.Id);
         }
         var exists = await (from m in db.SubscriberMemberships
@@ -430,10 +435,15 @@ public static class TeamEndpoints
         db.InvitationCompanies.AddRange(companyIds.Select(company => new InvitationCompany { SubscriberId = subscriberId, InvitationId = invitation.Id, CompanyId = company }));
         db.Audit(vendor ? "CompanyUser.Invited" : "InvitationCreated", actor, subscriberId, invitation.Id,
             companyIds.Length == 1 ? companyIds[0] : null);
+        var invitationPath = activation is null ? "/invitation" : "/invitation?setup=owner";
+        var body = activation is null ? null :
+            $"Open the private link to activate your eFiscal account. Your company activation code is: {activation}. The link and code expire in 48 hours.";
+        if (onboardingMail is { Enabled: true })
+            onboardingMail.Queue(subscriberId, invitation.Id, invitation.ExpiresAt, invitation.Email, "Your eFiscal invitation", invitationPath, token, body);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        await delivery.SendAsync(invitation.Email, "Your eFiscal invitation", activation is null ? "/invitation" : "/invitation?setup=owner", token, ct,
-            activation is null ? null : $"Open the private link to activate your eFiscal account. Your company activation code is: {activation}. The link and code expire in 48 hours.");
+        if (onboardingMail is not { Enabled: true })
+            await delivery.SendAsync(invitation.Email, "Your eFiscal invitation", invitationPath, token, ct, body);
         return Results.Accepted(value: new { invitation.Id, invitation.ExpiresAt });
     }
 

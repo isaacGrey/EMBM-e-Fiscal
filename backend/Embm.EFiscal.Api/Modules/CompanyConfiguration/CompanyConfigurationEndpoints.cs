@@ -20,6 +20,7 @@ public static class CompanyConfigurationEndpoints
         group.MapPut("/sender", SaveSender).AddEndpointFilter(Transaction);
         group.MapPost("/sender/validate", (SenderProfile input) => TemplateRules.ValidateSender(input) ??
             Results.Ok(new { state = "ConfigurationValid", connectivityChecked = false, senderVerified = false }));
+        group.MapPost("/sender/smtp/{operation}", VerifySmtp).RequireRateLimiting("company-email-preview");
         if (app.Environment.IsDevelopment())
             group.MapPost("/sender/test", TestSender).RequireRateLimiting("company-email-preview");
         group.MapGet("/templates/{kind}/{documentType}", ListTemplates);
@@ -61,16 +62,21 @@ public static class CompanyConfigurationEndpoints
     }
 
     private static async Task<IResult> GetSender(Guid subscriberId, Guid companyId, EfiscalDbContext db, ICompanyMailSampleSink sink,
-        DevelopmentMailPolicy mail, CancellationToken ct)
+        DevelopmentMailPolicy mail, CompanySmtp smtp, CancellationToken ct)
     {
         var row = await db.CompanyEmailSettings.FindAsync([subscriberId, companyId], ct);
         var profile = row is null ? null : JsonSerializer.Deserialize<SenderProfile>(row.ProfileJson, TemplateRules.Json);
+        var credential = row is null ? null : await smtp.Find(subscriberId, companyId, row.Revision, ct);
+        var smtpApproved = profile is not null && smtp.Approved(companyId, profile);
         var canTestLocally = await LocalSampleAllowed(subscriberId, db, sink, ct);
         var sampleHistory = await db.SecurityAudits.AsNoTracking()
             .Where(x => x.SubscriberId == subscriberId && x.TargetId == companyId &&
-                (x.Action == "CompanyEmailSampleWritten" || x.Action == "CompanyEmailSampleFailed"))
+                (x.Action == "CompanyEmailSampleWritten" || x.Action == "CompanyEmailSampleFailed" ||
+                 x.Action == "CompanySmtp.TestAccepted" || x.Action == "CompanySmtp.TestUnconfirmed"))
             .OrderByDescending(x => x.Id).Take(15)
-            .Select(x => new { x.At, status = x.Action == "CompanyEmailSampleWritten" ? "Local preview written" : "Local preview failed" }).ToListAsync(ct);
+            .Select(x => new { x.At, status = x.Action == "CompanyEmailSampleWritten" ? "Local preview written" :
+                x.Action == "CompanySmtp.TestAccepted" ? "Accepted by SMTP relay" :
+                x.Action == "CompanySmtp.TestUnconfirmed" ? "SMTP test unconfirmed" : "Local preview failed" }).ToListAsync(ct);
         var lastSuccessfulTestAt = await db.SecurityAudits.AsNoTracking()
             .Where(x => x.SubscriberId == subscriberId && x.TargetId == companyId && x.Action == "CompanyEmailSampleWritten")
             .OrderByDescending(x => x.Id).Select(x => (DateTimeOffset?)x.At).FirstOrDefaultAsync(ct);
@@ -79,7 +85,9 @@ public static class CompanyConfigurationEndpoints
             profile,
             revision = row?.Revision ?? 0, updatedAt = row?.UpdatedAt, testMailboxAvailable = canTestLocally,
             localSenderReady = canTestLocally && profile is { Provider: "platform" } && mail.AcceptsAddress(profile.SenderEmail),
-            senderVerified = false, state = "PendingProviderAuthorization", connectionStatus = "PendingProviderAuthorization",
+            smtpApproved, smtpUsername = credential is null ? null : smtp.Read(credential).Username, smtpPasswordConfigured = credential is not null,
+            senderVerified = smtpApproved && credential?.VerifiedAt != null, state = "PendingProviderAuthorization",
+            connectionStatus = smtpApproved && credential?.VerifiedAt != null ? "SmtpVerified" : "PendingProviderAuthorization",
             sampleHistory, lastSuccessfulTestAt
         });
     }
@@ -87,11 +95,33 @@ public static class CompanyConfigurationEndpoints
     private static async Task<bool> LocalSampleAllowed(Guid subscriber, EfiscalDbContext db, ICompanyMailSampleSink sink, CancellationToken ct) =>
         sink.Available && await db.Subscribers.AnyAsync(x => x.Id == subscriber && x.DevelopmentFixture, ct);
 
-    private static async Task<IResult> SaveSender(Guid subscriberId, Guid companyId, SenderUpdate input, HttpContext http, EfiscalDbContext db, CancellationToken ct)
+    private static async Task<IResult> SaveSender(Guid subscriberId, Guid companyId, SenderUpdate input, HttpContext http,
+        EfiscalDbContext db, CompanySmtp smtp, CancellationToken ct)
     {
         if (TemplateRules.ValidateSender(input.Profile) is { } problem) return problem;
         var row = await db.CompanyEmailSettings.FindAsync([subscriberId, companyId], ct);
         if ((row?.Revision ?? 0) != input.ExpectedRevision) return Conflict();
+        var previous = row is null ? null : JsonSerializer.Deserialize<SenderProfile>(row.ProfileJson, TemplateRules.Json);
+        var credential = row is null ? null : await smtp.Find(subscriberId, companyId, row.Revision, ct);
+        SmtpCredentials? next = null;
+        DateTimeOffset? verified = null;
+        if (input.SmtpUsername is not null || input.SmtpPassword is not null)
+        {
+            if (!smtp.Approved(companyId, input.Profile))
+                return ApiSupport.Invalid("smtpHost", "Choose a password-based SMTP relay approved for this company and sender.");
+            if (!ApiSupport.Text(input.SmtpUsername, 254) || input.SmtpUsername!.Any(char.IsControl) ||
+                input.SmtpPassword is not { Length: > 0 and <= 1024 })
+                return ApiSupport.Invalid("smtpPassword", "Enter an SMTP username and password.");
+            next = new(input.SmtpUsername!.Trim(), input.SmtpPassword);
+        }
+        else if (credential is not null && previous is not null && smtp.Approved(companyId, input.Profile) &&
+            previous.SenderEmail == input.Profile.SenderEmail && previous.SmtpHost == input.Profile.SmtpHost &&
+            previous.SmtpPort == input.Profile.SmtpPort && previous.TlsMode == input.Profile.TlsMode &&
+            previous.Authentication == input.Profile.Authentication)
+        {
+            next = smtp.Read(credential);
+            verified = credential.VerifiedAt;
+        }
         if (row is null)
         {
             row = new CompanyEmailSettings { SubscriberId = subscriberId, CompanyId = companyId };
@@ -104,9 +134,41 @@ public static class CompanyConfigurationEndpoints
         }, TemplateRules.Json);
         row.UpdatedAt = DateTimeOffset.UtcNow;
         row.Revision++;
+        if (next is not null) smtp.Save(subscriberId, companyId, row.Revision, next, verified);
         db.Audit("CompanyEmailSettingsSaved", http.UserId(), subscriberId, companyId);
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { row.Revision, row.UpdatedAt, state = "PendingProviderAuthorization" });
+    }
+
+    private static async Task<IResult> VerifySmtp(Guid subscriberId, Guid companyId, string operation, HttpContext http,
+        EfiscalDbContext db, CompanySmtp smtp, CancellationToken ct)
+    {
+        if (operation is not ("connect" or "send")) return TenantAccess.Missing();
+        var row = await db.CompanyEmailSettings.AsNoTracking().SingleOrDefaultAsync(x => x.SubscriberId == subscriberId && x.CompanyId == companyId, ct);
+        var profile = row is null ? null : JsonSerializer.Deserialize<SenderProfile>(row.ProfileJson, TemplateRules.Json);
+        var credential = row is null ? null : await smtp.Find(subscriberId, companyId, row.Revision, ct);
+        if (profile is null || credential is null || !smtp.Approved(companyId, profile))
+            return ApiSupport.Problem(409, "Save credentials for this company's approved SMTP relay first.");
+        using var message = operation == "send" ? new MimeKit.MimeMessage() : null;
+        if (message is not null)
+        {
+            message.From.Add(new MimeKit.MailboxAddress(profile.SenderName, profile.SenderEmail));
+            message.To.Add(MimeKit.MailboxAddress.Parse(profile.SenderEmail));
+            message.Subject = "EMBM eFiscal company email test";
+            message.Body = new MimeKit.TextPart("plain") { Text = "This is a test from your company workspace." };
+        }
+        try { await smtp.Submit(companyId, profile, smtp.Read(credential), message, ct); }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            db.Audit("CompanySmtp.TestUnconfirmed", http.UserId(), subscriberId, companyId, companyId);
+            await db.SaveChangesAsync(ct);
+            return ApiSupport.Problem(503, "The SMTP test could not be confirmed. Check the saved settings.");
+        }
+        if (message is null) return Results.Ok(new { state = "Authenticated" });
+        credential.VerifiedAt = DateTimeOffset.UtcNow;
+        db.Audit("CompanySmtp.TestAccepted", http.UserId(), subscriberId, companyId, companyId);
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { state = "AcceptedByRelay" });
     }
 
     private static async Task<IResult> ListTemplates(Guid subscriberId, Guid companyId, string kind, string documentType, EfiscalDbContext db, CancellationToken ct)

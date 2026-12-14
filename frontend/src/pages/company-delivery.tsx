@@ -33,13 +33,19 @@ function SenderSettings({ base, input, refetch }: { base: string; input: SenderD
   const [cc, setCc] = useState(profile.cc.join(', '))
   const [bcc, setBcc] = useState(profile.bcc.join(', '))
   const [revision, setRevision] = useState(input.revision)
+  const [smtpUsername, setSmtpUsername] = useState(input.smtpUsername ?? '')
+  const [smtpPassword, setSmtpPassword] = useState('')
   const operation = useOperation()
   const custom = profile.provider === 'custom-smtp'
+  const saved = input.profile
+  const canTest = input.smtpApproved && input.smtpPasswordConfigured && !smtpPassword &&
+    profile.provider === saved?.provider && profile.smtpHost === saved?.smtpHost && profile.smtpPort === saved?.smtpPort &&
+    profile.senderEmail === saved?.senderEmail && profile.authentication === saved?.authentication && smtpUsername === input.smtpUsername
   const copies = (csv: string) => csv.split(',').map(item => item.trim()).filter(Boolean)
   function changeProvider(provider: string) {
     setProfile({ ...profile, provider, smtpHost: provider === 'custom-smtp' ? '' : null,
       smtpPort: provider === 'custom-smtp' ? 587 : null, tlsMode: provider === 'custom-smtp' ? 'starttls' : null,
-      authentication: provider === 'custom-smtp' ? 'oauth2' : null })
+      authentication: provider === 'custom-smtp' ? 'password' : null })
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -50,18 +56,20 @@ function SenderSettings({ base, input, refetch }: { base: string; input: SenderD
         await api(base + '/sender/validate', 'POST', preferences)
         operation.setStatus('Settings are valid. Sender verification and live connectivity are pending.')
       } else {
-        const result = await api<{ revision: number }>(base + '/sender', 'PUT', { expectedRevision: revision, profile: preferences })
+        const result = await api<{ revision: number }>(base + '/sender', 'PUT', { expectedRevision: revision, profile: preferences,
+          ...(custom && profile.authentication === 'password' && smtpPassword ? { smtpUsername, smtpPassword } : {}) })
         setRevision(result.revision)
+        setSmtpPassword('')
         await refetch()
-        operation.setStatus('Sender settings saved. Provider authorization is pending.')
+        operation.setStatus('Sender settings saved.')
       }
     })
   }
   return <>
-    <Card className="workspace-card"><h2>Email Sender</h2><Badge tone={input.localSenderReady ? 'success' : 'warning'}>
-      {input.localSenderReady ? 'Development mailbox ready' : input.profile ? 'Pending provider authorization' : 'Sender setup required'}
+    <Card className="workspace-card"><h2>Email Sender</h2><Badge tone={input.localSenderReady || input.senderVerified ? 'success' : 'warning'}>
+      {input.senderVerified ? 'SMTP verified' : input.localSenderReady ? 'Development mailbox ready' : input.profile ? 'Pending provider authorization' : 'Sender setup required'}
     </Badge>
-      <p>Save sender preferences for the selected company. Credentials, identity verification, and live connections become available with provider activation.</p>
+      <p>Use your company's approved SMTP relay and sender for invoice and credit memo delivery.</p>
       <dl className="workspace-definitions">
         <div><dt>Sender verification</dt><dd>{input.senderVerified ? 'Verified' : 'Pending'}</dd></div>
         <div><dt>Connection status</dt><dd>{input.connectionStatus === 'PendingProviderAuthorization' ? 'Pending provider authorization' : input.connectionStatus}</dd></div>
@@ -77,7 +85,8 @@ function SenderSettings({ base, input, refetch }: { base: string; input: SenderD
             onChange={e => setProfile({ ...profile, replyTo: e.target.value })} /></Field>
           <Field id="sender-provider" label="Provider preference"><Select id="sender-provider" value={profile.provider} onChange={e => changeProvider(e.target.value)}>
             <option value="platform">Platform managed</option><option value="custom-smtp">Custom SMTP</option>
-            <option value="google-workspace">Google Workspace · OAuth preference</option><option value="microsoft-365">Microsoft 365 · OAuth preference</option>
+            {profile.provider === 'google-workspace' && <option value="google-workspace" disabled>Google Workspace · authorization pending</option>}
+            {profile.provider === 'microsoft-365' && <option value="microsoft-365" disabled>Microsoft 365 · authorization pending</option>}
           </Select></Field>
         </div>
         {custom && <div className="form-grid">
@@ -89,8 +98,16 @@ function SenderSettings({ base, input, refetch }: { base: string; input: SenderD
           }}><option value={587}>587 · Required STARTTLS</option><option value={465}>465 · Implicit TLS</option></Select></Field>
           <Field id="smtp-auth" label="SMTP authentication preference"><Select id="smtp-auth" value={profile.authentication ?? 'oauth2'}
             onChange={e => setProfile({ ...profile, authentication: e.target.value })}>
-            <option value="oauth2">OAuth 2.0</option><option value="password">Password where supported</option>
+            {profile.authentication === 'oauth2' && <option value="oauth2" disabled>OAuth 2.0 · authorization pending</option>}
+            <option value="password">Mailbox password</option>
           </Select></Field>
+          {profile.authentication === 'password' && <>
+            <Field id="smtp-username" label="SMTP username"><Input id="smtp-username" maxLength={254} value={smtpUsername}
+              onChange={event => setSmtpUsername(event.target.value)} /></Field>
+            <Field id="smtp-password" label="SMTP password"><Input id="smtp-password" type="password" autoComplete="new-password" maxLength={1024}
+              placeholder={input.smtpPasswordConfigured ? 'Saved password' : 'Enter the mailbox password'} value={smtpPassword}
+              onChange={event => setSmtpPassword(event.target.value)} /></Field>
+          </>}
         </div>}
         <div className="form-grid">
           <Field id="sender-cc" label="Authorized CC addresses"><Input id="sender-cc" value={cc} onChange={e => setCc(e.target.value)} placeholder="Comma separated" /></Field>
@@ -101,6 +118,19 @@ function SenderSettings({ base, input, refetch }: { base: string; input: SenderD
         <div className="access-actions">
           <Button type="submit">Save sender settings</Button>
           <Button type="submit" value="validate" variant="light">Validate settings</Button>
+          {custom && <>
+            <Button type="button" variant="light" disabled={!canTest}
+              onClick={() => void operation.run(async () => {
+                await api(base + '/sender/smtp/connect', 'POST')
+                operation.setStatus('SMTP connection authenticated.')
+              })}>Test SMTP connection</Button>
+            <Button type="button" variant="light" disabled={!canTest}
+              onClick={() => void operation.run(async () => {
+                await api(base + '/sender/smtp/send', 'POST')
+                await refetch()
+                operation.setStatus('The SMTP relay accepted the test email.')
+              })}>Send SMTP test email</Button>
+          </>}
           {input.testMailboxAvailable && <Button type="button" variant="light" disabled={!input.localSenderReady}
             onClick={() => void operation.run(async () => {
               await api(base + '/sender/test', 'POST')
@@ -110,8 +140,7 @@ function SenderSettings({ base, input, refetch }: { base: string; input: SenderD
         </div>
       </fieldset></form>
     </Card>
-    <Card className="workspace-card"><h2>Local email test history</h2>
-      <p>Local tests use fictional recipients and write to the development mailbox. Committed document attempts appear in Email Delivery History.</p>
+    <Card className="workspace-card"><h2>Email test history</h2>
       <Link className="text-link" to="/portal/client/documents/delivery">Open Email Delivery History</Link>
       {input.sampleHistory.length > 0 ? <Table aria-label="Local email test history" className="workspace-table">
         <thead><tr><th scope="col">Date · Manila</th><th scope="col">Status</th></tr></thead>

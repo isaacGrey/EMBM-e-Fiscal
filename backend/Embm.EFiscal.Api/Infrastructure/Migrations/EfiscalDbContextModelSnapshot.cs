@@ -850,6 +850,29 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.ToTable("CompanyEmailSettings");
                 });
 
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.CompanyConfiguration.CompanySmtpCredential", b =>
+                {
+                    b.Property<Guid>("SubscriberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SenderRevision")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ProtectedCredentials")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("VerifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("SubscriberId", "CompanyId", "SenderRevision");
+
+                    b.ToTable("CompanySmtpCredentials", (string)null);
+                });
+
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.CompanyConfiguration.CompanyTemplate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5124,6 +5147,47 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.ToTable("OfficialEmailSettings", (string)null);
                 });
 
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.Tenants.OnboardingMailJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("DevelopmentFixture")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Payload")
+                        .HasColumnType("text");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid>("SubscriberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DevelopmentFixture", "State", "CreatedAt");
+
+                    b.HasIndex("SubscriberId", "TargetId", "CreatedAt");
+
+                    b.ToTable("OnboardingMailJobs", (string)null);
+                });
+
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.Tenants.PermissionDefinition", b =>
                 {
                     b.Property<string>("Id")
@@ -6917,6 +6981,16 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .WithOne()
                         .HasForeignKey("Embm.EFiscal.Api.Modules.CompanyConfiguration.CompanyEmailSettings", "SubscriberId", "CompanyId")
                         .HasPrincipalKey("Embm.EFiscal.Api.Modules.Tenants.Company", "SubscriberId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.CompanyConfiguration.CompanySmtpCredential", b =>
+                {
+                    b.HasOne("Embm.EFiscal.Api.Modules.Tenants.Company", null)
+                        .WithMany()
+                        .HasForeignKey("SubscriberId", "CompanyId")
+                        .HasPrincipalKey("SubscriberId", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

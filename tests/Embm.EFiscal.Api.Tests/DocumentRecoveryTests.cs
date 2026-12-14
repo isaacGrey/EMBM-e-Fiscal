@@ -136,8 +136,9 @@ public sealed partial class IdentityTenantTests
     {
         using var owner = await BillingBuyer();
         var f = await PaidCompany(owner, "RECOVER");
-        var branding = $"/api/workspace/{f.Subscriber}/companies/{f.Company}/branding";
-        await Expect(Mutate(owner, branding, new { logo = SampleCompanyLogo }, HttpMethod.Put), HttpStatusCode.NoContent);
+        using var vendor = await ConnectorVendor(Modules.Tenants.TenantEndpoints.OnboardClients);
+        var branding = $"/api/vendor/onboarding/{f.Subscriber}/companies/{f.Company}/branding";
+        await Expect(Mutate(vendor, branding, new { logo = SampleCompanyLogo }, HttpMethod.Put), HttpStatusCode.NoContent);
         var doc = Input(f, "SalesInvoice") with { Lines = Enumerable.Range(1, 39).Select(index =>
             new DocumentLineInput(f.Item, f.Unit, "1", null, null, null, null,
                 Description: $"Consulting service {index:00} with a longer narrative to verify wrapping and repeated page headers.")).ToArray() };
@@ -149,7 +150,7 @@ public sealed partial class IdentityTenantTests
         var failedRender = await WaitForDocument(owner, path, row => row.GetProperty("rendering").GetString() == "RetryScheduled");
         Assert.Equal(System.Text.Json.JsonValueKind.Null, failedRender.GetProperty("file").ValueKind);
         Assert.Equal(start - 1, await Balance(owner, f.Subscriber));
-        await Expect(Mutate(owner, branding, new { logo = (string?)null }, HttpMethod.Put), HttpStatusCode.NoContent);
+        await Expect(Mutate(vendor, branding, new { logo = (string?)null }, HttpMethod.Put), HttpStatusCode.NoContent);
         _renderFailureCompany = null;
         await Db(async db =>
         {

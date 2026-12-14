@@ -133,6 +133,8 @@ export function VendorDirectory({ type, canAssignBir, canOnboard }: { type: Dire
             </small></td><td>{item.subscriberName}</td><td><Badge>{item.status}</Badge></td>
             <td><div className="access-actions">
               {canOnboard && <Link className="text-link"
+                to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: item.subscriberId!, details: item.id })}>Company details</Link>}
+              {canOnboard && <Link className="text-link"
                 to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>Client users</Link>}
               {canOnboard && <Link className="text-link"
                 to={'/portal/vendor/security?' + new URLSearchParams({ company: item.id })}>Audit activity</Link>}

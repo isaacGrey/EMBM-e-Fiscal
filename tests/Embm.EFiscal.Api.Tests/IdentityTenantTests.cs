@@ -158,7 +158,10 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         await Expect(Mutate(other, ownerPath + "/branches", Branch("SEC")), HttpStatusCode.NotFound);
         await Expect(Mutate(other, $"/api/workspace/{tenant}/team/invitations", new { email = Email("bad"), roleId = "readonly", companyIds = new[] { company } }), HttpStatusCode.NotFound);
 
-        using var branchResponse = await Mutate(owner, ownerPath + "/branches", Branch("SUB"));
+        using var provisioningVendor = await ConnectorVendor(TenantEndpoints.OnboardClients);
+        var vendorPath = $"/api/vendor/onboarding/{tenant}/companies/{company}";
+        await Expect(Mutate(owner, ownerPath + "/branches", Branch("SUB")), HttpStatusCode.NotFound);
+        using var branchResponse = await Mutate(provisioningVendor, vendorPath + "/branches", Branch("SUB"));
         Assert.Equal(HttpStatusCode.Created, branchResponse.StatusCode);
         var branch = (await branchResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         await Expect(other.GetAsync(ownerPath + "/branches/" + branch), HttpStatusCode.NotFound);
@@ -166,7 +169,8 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         await Expect(Mutate(owner, $"/api/workspace/{tenant}/context", new { companyId = company, branchId = branch }), HttpStatusCode.NoContent);
         Assert.Equal(branch, (await Json(owner, "/api/workspace")).GetProperty("active").GetProperty("branchId").GetGuid());
         var tax = Form("MNL").Taxpayer with { RdoCode = "009", EffectiveFrom = ManilaToday() };
-        await Expect(Mutate(owner, ownerPath + "/taxpayer", tax, HttpMethod.Put), HttpStatusCode.NoContent);
+        await Expect(Mutate(owner, ownerPath + "/taxpayer", tax, HttpMethod.Put), HttpStatusCode.NotFound);
+        await Expect(Mutate(provisioningVendor, vendorPath + "/taxpayer", tax, HttpMethod.Put), HttpStatusCode.NoContent);
         var details = await Json(owner, ownerPath);
         Assert.Equal("NotVerified", details.GetProperty("taxpayer").GetProperty("verificationStatus").GetString());
         Assert.Equal("Disabled", details.GetProperty("taxpayer").GetProperty("issuanceStatus").GetString());
@@ -252,7 +256,7 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         await Expect(Mutate(staff, workspace + "/context", new { companyId = first }), HttpStatusCode.NoContent);
         await Expect(Mutate(admin, firstCompany + memberStatus, suspend, HttpMethod.Put), HttpStatusCode.NoContent);
         await Expect(Mutate(admin, firstCompany + memberStatus, suspend, HttpMethod.Put), HttpStatusCode.NoContent);
-        Assert.Equal(JsonValueKind.Null, (await Json(staff, "/api/workspace")).GetProperty("active").ValueKind);
+        Assert.Equal(second, (await Json(staff, "/api/workspace")).GetProperty("active").GetProperty("companyId").GetGuid());
         await Expect(staff.GetAsync(firstCompany), HttpStatusCode.NotFound);
         await Expect(staff.GetAsync(secondCompany), HttpStatusCode.OK);
         await Expect(Mutate(staff, workspace + "/context", new { companyId = first }), HttpStatusCode.NotFound);
@@ -303,10 +307,12 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         var companyPath = $"/api/workspace/{tenant}/companies/{company}";
         var siblingPath = $"/api/workspace/{tenant}/companies/{sibling}";
         await Expect(Mutate(invited, siblingPath + "/branding", new CompanyBrandingInput(null), HttpMethod.Put), HttpStatusCode.NotFound);
-        await Expect(Mutate(invited, companyPath + "/branding", new CompanyBrandingInput("https://example.test/logo.png"), HttpMethod.Put),
+        var vendorCompanyPath = $"/api/vendor/onboarding/{tenant}/companies/{company}";
+        await Expect(Mutate(vendor, vendorCompanyPath + "/branding", new CompanyBrandingInput("https://example.test/logo.png"), HttpMethod.Put),
             HttpStatusCode.BadRequest);
         const string pixel = SampleCompanyLogo;
-        await Expect(Mutate(invited, companyPath + "/branding", new CompanyBrandingInput(pixel), HttpMethod.Put), HttpStatusCode.NoContent);
+        await Expect(Mutate(invited, companyPath + "/branding", new CompanyBrandingInput(pixel), HttpMethod.Put), HttpStatusCode.NotFound);
+        await Expect(Mutate(vendor, vendorCompanyPath + "/branding", new CompanyBrandingInput(pixel), HttpMethod.Put), HttpStatusCode.NoContent);
         Assert.Equal(pixel, (await Json(invited, companyPath)).GetProperty("company").GetProperty("logo").GetString());
         Assert.Equal(JsonValueKind.Null, (await Json(owner, siblingPath)).GetProperty("company").GetProperty("logo").ValueKind);
     }
@@ -443,7 +449,14 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         Assert.Equal(JsonValueKind.Null, (await Json(owner, b + "/sender")).GetProperty("profile").ValueKind);
         var sender = await Json(owner, a + "/sender");
         Assert.False(sender.GetProperty("senderVerified").GetBoolean());
-        Assert.DoesNotContain("password", sender.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.False(sender.TryGetProperty("smtpPassword", out _));
+        Assert.False(sender.GetProperty("smtpPasswordConfigured").GetBoolean());
+        var unapproved = profile with { Provider = "custom-smtp", SmtpHost = "smtp.example.test", SmtpPort = 587,
+            TlsMode = "starttls", Authentication = "password" };
+        var secret = Guid.NewGuid().ToString("N");
+        using var rejected = await Mutate(owner, a + "/sender", new SenderUpdate(1, unapproved, "sender@example.test", secret), HttpMethod.Put);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.DoesNotContain(secret, await rejected.Content.ReadAsStringAsync());
 
         var emailTemplate = new EmailTemplate("Invoice {{DocumentNumber}}", "Hello {{CustomerName}}", "{{CompanyName}}", null, null, true);
         var emails = a + "/templates/email/invoice";
@@ -483,6 +496,27 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         Assert.Empty((await Json(owner, layouts)).GetProperty("templates").EnumerateArray());
         Assert.Empty((await Json(owner, a + "/templates/pdf/invoice")).GetProperty("templates").EnumerateArray());
         Assert.Empty((await Json(owner, b + "/templates/pdf/credit-memo")).GetProperty("templates").EnumerateArray());
+
+        var configuration = _app.Services.GetRequiredService<IConfiguration>();
+        const string relay = "CompanySmtp:ApprovedRelays:0:";
+        configuration[relay + "Company"] = first.ToString();
+        configuration[relay + "Host"] = unapproved.SmtpHost;
+        configuration[relay + "Port"] = "587";
+        configuration[relay + "Sender"] = unapproved.SenderEmail;
+        var approved = new SenderUpdate(1, unapproved, "sender@example.test", secret);
+        await Expect(Mutate(owner, b + "/sender", approved with { ExpectedRevision = 0 }, HttpMethod.Put), HttpStatusCode.BadRequest);
+        await Expect(Mutate(owner, a + "/sender", approved, HttpMethod.Put), HttpStatusCode.OK);
+        var configured = await Json(owner, a + "/sender");
+        Assert.True(configured.GetProperty("smtpPasswordConfigured").GetBoolean());
+        Assert.False(configured.GetProperty("senderVerified").GetBoolean());
+        Assert.DoesNotContain(secret, configured.GetRawText());
+        await Db(async db =>
+        {
+            var protectedCredentials = await db.Set<CompanySmtpCredential>().SingleAsync(x => x.SubscriberId == tenant && x.CompanyId == first);
+            Assert.Equal(2, protectedCredentials.SenderRevision);
+            Assert.DoesNotContain(secret, protectedCredentials.ProtectedCredentials);
+        });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CompanySmtp.OpenRelaySocket("127.0.0.1", 587, CancellationToken.None));
     }
 
     private WebApplicationFactory<Program> Host(string environment) => _host.WithWebHostBuilder(builder => builder.UseEnvironment(environment)

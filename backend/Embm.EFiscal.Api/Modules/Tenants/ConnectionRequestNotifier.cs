@@ -81,6 +81,22 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
         Send(recipient, "EMBM eFiscal official email test", $"Official eFiscal notification test.\nTest reference: {reference:D}",
             $"official-email-test-{reference:N}", env.IsDevelopment() && !trialSmtpTest, ct);
 
+    internal bool OnboardingSmtpEnabled => config.GetValue<bool>("ClientIntake:Smtp:EnableOnboardingDelivery") &&
+        origin?.Scheme == Uri.UriSchemeHttps && (!env.IsDevelopment() || mail.AllowsRealAddresses);
+
+    internal async Task SendOnboarding(string recipient, string subject, string path, string token, string? body, CancellationToken ct)
+    {
+        var saved = await Saved(ct);
+        var relay = Profile(saved?.SmtpProfile);
+        if (!OnboardingSmtpEnabled || OfficialEmail.Address(recipient) is null || approvedMailbox is null ||
+            !string.Equals(saved?.Email ?? approvedMailbox, approvedMailbox, StringComparison.OrdinalIgnoreCase) ||
+            relay is null || !string.Equals(relay.Sender, approvedMailbox, StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(relay.Profile.Username) || string.IsNullOrEmpty(relay.Profile.Password))
+            throw new InvalidOperationException("An authenticated official SMTP sender is required.");
+        var link = new Uri(origin!, path + "#token=" + Uri.EscapeDataString(token));
+        await SendSmtp(relay, recipient, subject, (body ?? "Open the invitation to activate your account.") + "\n\n" + link.AbsoluteUri, ct);
+    }
+
     internal Task SendRequest(string recipient, Guid request, CancellationToken ct)
     {
         var url = new Uri(origin!, "/portal/vendor/connection-requests");
@@ -105,6 +121,11 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
         }
 
         if (relay is null) throw new InvalidOperationException("An approved SMTP relay is required.");
+        await SendSmtp(relay, recipient, subject, body, ct);
+    }
+
+    private static async Task SendSmtp(ProtectedOfficialRelay relay, string recipient, string subject, string body, CancellationToken ct)
+    {
         using var client = new SmtpClient();
         await client.ConnectAsync(relay.Host, relay.Port, relay.Port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls, ct);
         if (!string.IsNullOrWhiteSpace(relay.Profile.Username))
