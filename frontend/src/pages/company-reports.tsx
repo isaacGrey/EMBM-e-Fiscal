@@ -1,15 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
-import { ActivityChart, chartDate } from '@/components/activity-chart'
 import { Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
-import { api, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
+import { api, errorMessage, manilaDate } from '@/lib/account-api'
 import { documentLabels, documentPath, documentTypes, statusName, type DocumentType } from '@/lib/document-api'
 import { Reference } from './master-fields'
 import './company-reports.css'
 
 const root = '/portal/client'
-const colors = ['#2458a5', '#166b61', '#8e5917']
 const typePermissions = { SalesInvoice: 'Invoice.View', CreditMemo: 'CreditMemo.View', SalesOrder: 'SalesOrder.View' }
 const fields = [
   ['date', 'Document date'], ['type', 'Document type'], ['number', 'Number'], ['customer', 'Customer'],
@@ -19,10 +17,6 @@ const fields = [
 const defaultFields = ['date', 'type', 'number', 'customer', 'currency', 'total', 'amountDue']
 
 type Period = { from: string; through: string }
-type Summary = { type: DocumentType; currency: string; count: number; total: number; vat: number; discount: number; withholding: number; amountDue: number }
-type Dashboard = { types: DocumentType[]; totals: Summary[]; trend: { date: string; type: DocumentType; count: number }[]
-  recent: { id: string; type: DocumentType; number: string; date: string; customerName: string; total: number; currency: string }[]
-  activity: { id: number; at: string; actor: string; action: string }[] | null }
 type ReportPage = { page: number; hasMore: boolean; columns: { key: string; label: string; numeric: boolean }[]
   items: { values: string[]; id?: string; type?: DocumentType }[]
   totals: { currency: string; count: number; credits: number; discount: number; vat: number; withholding: number; total: number; amountDue: number }[] }
@@ -56,67 +50,8 @@ const filters = (form: HTMLFormElement, branch?: string) => {
 }
 const money = (value: number, currency: string) => new Intl.NumberFormat('en-PH', { style: 'currency', currency }).format(value)
 const reportAmount = new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const actionName = (value: string) => value.replaceAll('.', ' · ').replace(/([a-z])([A-Z])/g, '$1 $2')
-
 function DocLink({ id, type, children }: { id: string; type: DocumentType; children: string }) {
   return <Link className="text-link" to={documentPath(type, id, true)}>{children}</Link>
-}
-
-export function CompanyDashboard({ base, branch }: { base: string; branch?: string }) {
-  const [period, setPeriod] = useState(dateRange)
-  const params = new URLSearchParams({ ...period, ...(branch ? { branch } : {}) })
-  const query = useQuery({ queryKey: ['company-dashboard', base, params.toString()],
-    queryFn: () => api<Dashboard>(base + '/reports/dashboard?' + params), retry: false })
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const data = filters(event.currentTarget)
-    const next = { from: data.get('from')!, through: data.get('through')! }
-    if (period.from === next.from && period.through === next.through) void query.refetch()
-    else setPeriod(next)
-  }
-  const summary = query.data
-  const trend = new Map<string, Record<string, number>>()
-  summary?.trend.forEach(row => {
-    const group = trend.get(row.date) ?? {}
-    group[row.type] = row.count
-    trend.set(row.date, group)
-  })
-  return <section className="workspace-stack" aria-label="Company dashboard">
-    <Card className="workspace-card report-panel"><h2>Company dashboard</h2>
-      <form className="connect-actions" onSubmit={apply}><Dates initial={period} /><Button type="submit">Apply dates</Button></form>
-      {summary && <dl className="report-metrics">{summary.types.map(type => <div key={type}>
-        <dt>{documentLabels[type]}s</dt><dd>{summary.totals.filter(row => row.type === type).reduce((sum, row) => sum + row.count, 0).toLocaleString('en-PH')}</dd>
-      </div>)}</dl>}
-    </Card>
-    {query.isPending ? <LoadingState /> : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState> : summary && <>
-      {summary.types.length > 0 && <ActivityChart title="Posted documents by business date"
-        data={[...trend.entries()].map(([date, values]) => ({ id: date, label: chartDate(date), ...values }))}
-        series={summary.types.map(type => ({ key: type, label: documentLabels[type], color: colors[documentTypes.indexOf(type)] }))} />}
-      {summary.totals.length > 0 && <Card className="workspace-card report-panel"><h2>Financial summary</h2>
-        <div className="table-scroll" role="region" aria-label="Financial summary totals" tabIndex={0}><Table>
-          <thead><tr>{['Document', 'Currency', 'Discounts', 'VAT', 'Withholding', 'Total', 'Amount due'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-          <tbody>{summary.totals.map(row => <tr key={row.type + row.currency}>
-            <th scope="row">{documentLabels[row.type]}</th><td>{row.currency}</td>
-            {[row.discount, row.vat, row.withholding, row.total, row.amountDue].map((value, index) => <td key={index}>{money(value, row.currency)}</td>)}
-          </tr>)}</tbody>
-        </Table></div><Link className="text-link" to={root + '/reports'}>Open transaction reports</Link>
-      </Card>}
-      <div className="report-pair">
-        {summary.types.length > 0 && <Card className="workspace-card report-panel"><h2>Recently posted</h2>
-          {summary.recent.length ? <ul className="report-feed">{summary.recent.map(row => <li key={row.id}>
-            <div><DocLink id={row.id} type={row.type}>{row.number}</DocLink><small>{row.customerName} · {row.date}</small></div>
-            <span>{money(row.total, row.currency)}</span>
-          </li>)}</ul> : <p>No transactions in this period.</p>}
-        </Card>}
-        {summary.activity && <Card className="workspace-card report-panel"><h2>Recent activity</h2>
-          {summary.activity.length ? <ul className="report-feed">{summary.activity.map(row => <li key={row.id}>
-            <div>{actionName(row.action)}<small>{row.actor} · {manilaTimestamp.format(new Date(row.at))}</small></div>
-          </li>)}</ul> : <p>No audit events in this period.</p>}
-          <Link className="text-link" to={root + '/reports/audit'}>Open company audit trail</Link>
-        </Card>}
-      </div>
-    </>}
-  </section>
 }
 
 export function ReportBuilder({ base, branch, grants, branches = [] }: { base: string; branch?: string; grants: string[]

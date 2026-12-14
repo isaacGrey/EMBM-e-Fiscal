@@ -8,26 +8,27 @@ import { CompanyDeliverySettings } from './company-delivery'
 import { CompanyAudit } from './company-audit'
 import { DocumentsWorkspace } from './documents'
 import { mayChangeDocumentContext } from './document-form'
-import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Money } from '@/components/ui'
+import { Badge, Button, Card, Dialog, DialogContent, ErrorState, LoadingState, Money } from '@/components/ui'
 import { api, errorMessage, sessionQuery, type ActiveContext, type Branch, type CompanyDetails, type CompanyList, type PendingSubscription, type RdoReference, type Session, type Subscriber, type WorkspaceData } from '@/lib/account-api'
 import { billingPeriods, catalogQuery, demoPlan, isTestOffer } from '@/lib/subscriptions'
 import { BillingWorkspace, CheckoutButton, HostedCheckout, TestSubscriptionButton } from './billing'
 import { MasterData } from './master-data'
 import { ConnectWorkspace } from './connect'
+import { confirmedConnection, type Connection } from '@/lib/connect-api'
 import { FieldMapping, ReferenceMapping } from './field-mapping'
 import { Synchronization } from './accounting-sync'
 import { ReconciliationWorkspace } from './reconciliation'
 import { ReconciliationCoverage } from './reconciliation-coverage'
 import { ReportingContinuity, TaxpayerPortability, TaxpayerPreservation } from './taxpayer-governance'
-import { CompanyDashboard, ReportBuilder } from './company-reports'
+import { CompanyDashboard } from './company-dashboard'
+import { AccountingReports } from './accounting-reports'
 import { ProviderBilling } from './provider-billing'
 import { RegulatoryAuthorizationWorkspace } from './regulatory-authorization'
-import { BranchSettings, RdoHistory, SecuritySettings, SettingsForm, TeamSettings, UserSettings } from './workspace-settings'
+import { BranchSettings, RdoHistory, SecuritySettings, TeamSettings, UserSettings } from './workspace-settings'
 import './workspace.css'
 
 const links = [
   { path: '', label: 'Dashboard', icon: Building2 },
-  { path: 'subscriber', label: 'Subscriber Information', icon: Building2, more: true },
   { path: 'subscription', label: 'Subscription', icon: Wallet, billing: true },
   { path: 'credits', label: 'Save & Send Credits', icon: Wallet, billing: true },
   { path: 'billing-history', label: 'Billing History', icon: FileText, billing: true },
@@ -41,6 +42,7 @@ const links = [
   { path: 'documents/delivery', label: 'Email Delivery History', icon: FileText, grant: 'Invoice.View', more: true },
   { path: 'master-data', label: 'Master Data', icon: Database, grant: 'MasterData.View' },
   { path: 'integrations/marketplace', label: 'Integration Marketplace', icon: Settings, integration: true },
+  { path: 'integrations/accountingsuite', label: 'AccountingSuite Settings', icon: Settings, integration: true, grant: 'Integration.Manage' },
   { path: 'integrations/connections', label: 'My Connections', icon: Database, integration: true },
   { path: 'integrations/company-files', label: 'Accounting Software', icon: Building2, integration: true, grant: 'Company.View' },
   { path: 'integrations/stores', label: 'E-commerce', icon: Store, integration: true, grant: 'Company.View' },
@@ -51,8 +53,7 @@ const links = [
   { path: 'integrations/history', label: 'Connection Activity', icon: FileText, integration: true, grant: 'Integration.Manage', more: true },
   { path: 'integrations/reconciliation-settings', label: 'Reconciliation Settings', icon: Settings, integration: true, grant: 'Reconciliation.ManageCoverage', fixture: true, more: true },
   { path: 'reconciliation', label: 'Reconciliation', icon: ShieldCheck, grant: 'Reconciliation.View', fixture: true },
-  { path: 'reports', label: 'Transaction Reports', icon: FileText, grant: 'Invoice.View' },
-  { path: 'reports/builder', label: 'Report Builder', icon: FileText, grant: 'Reports.View' },
+  { path: 'reports', label: 'Accounting Reports', icon: FileText },
   { path: 'reports/audit', label: 'Company Audit Trail', icon: FileText, grant: 'Reports.View' },
   { path: 'portability', label: 'Data Portability', icon: Database, compliance: true, grant: 'Documents.Export', more: true },
   { path: 'continuity', label: 'Reporting Continuity', icon: ShieldCheck, compliance: true, grant: 'Reports.View', more: true },
@@ -64,35 +65,58 @@ const links = [
   { path: 'branches', label: 'Branches', icon: Building2, grant: 'Branch.View' },
   { path: 'team', label: 'Users & Access', icon: Users, grant: 'Users.Invite' },
   { path: 'roles', label: 'Roles and Permissions', icon: ShieldCheck, more: true },
-  { path: 'profile', label: 'Personal Profile', icon: Settings },
-  { path: 'security', label: 'Password and Security', icon: ShieldCheck },
 ]
 const root = '/portal/client'
 const workspaceKey = (id: string) => ['workspace', id]
 
 const navigationGroups = [
-  { id: 'reports', label: 'Reports', icon: FileText, paths: ['reports', 'reports/builder', 'reports/audit'] },
+  { id: 'reports', label: 'Reports', icon: FileText, paths: ['reports', 'reconciliation', 'reports/audit'] },
   { id: 'connections', label: 'Integrations', icon: Settings, paths: [] as string[] },
   { id: 'billing', label: 'Subscription', icon: Wallet, paths: [] as string[] },
-  { id: 'settings', label: 'Settings', icon: Users, paths: ['subscriber', 'company', 'documents/numbering', 'documents/delivery', 'delivery', 'rdo', 'branches', 'team', 'profile', 'security'] },
+  { id: 'settings', label: 'Settings', icon: Users, paths: ['company', 'documents/numbering', 'documents/delivery', 'delivery', 'rdo', 'branches', 'team'] },
 ]
 type WorkspaceLink = typeof links[number]
 const matchesSection = (path: string, section: string) => path === section || (!!path && section.startsWith(path + '/'))
 
-function WorkspaceNavigation({ subscriber, grants, section, onNavigate, checkout }: {
+function integrationTools(path: string, connections: Connection[], bridge: boolean) {
+  const connected = connections.filter(confirmedConnection)
+  const accounting = connected.some(link => link.resourceType === 'CompanyFile')
+  const stores = connected.some(link => link.resourceType === 'Store')
+  switch (path) {
+    case 'marketplace': return true
+    case 'accountingsuite': return bridge || connected.some(link => link.connectorCode === 'accountingsuite')
+    case 'connections': return connected.length > 0
+    case 'company-files': return accounting
+    case 'stores': return stores
+    case 'field-mapping':
+    case 'reference-mapping': return connected.some(link => link.development)
+    case 'synchronization':
+    case 'reconciliation-settings': return accounting
+    case 'reconciliation': return accounting || bridge
+    case 'source-orders': return connected.some(link => link.resourceType === 'Store' && link.capabilities?.includes('OrderRead'))
+    case 'history': return connected.length > 0 || bridge
+    default: return false
+  }
+}
+
+function WorkspaceNavigation({ subscriber, grants, section, onNavigate, checkout, connections, bridge }: {
   subscriber?: Subscriber; grants: string[]; section: string; onNavigate: () => void; checkout: boolean
+  connections: Connection[]; bridge: boolean
 }) {
   const [expanded, setExpanded] = useState<string>()
   const visible = links.filter(link => {
-    if (link.path === '' || ['profile', 'security'].includes(link.path)) return true
+    if (link.path === '') return true
     if (link.path === 'documents') return grants.some(grant => ['Invoice.View', 'CreditMemo.View', 'SalesOrder.View'].includes(grant))
+    if (link.path === 'reports') return grants.some(grant => ['Reports.View', 'Invoice.View', 'SalesOrder.View', 'CreditMemo.View'].includes(grant))
     if (!subscriber || link.billing && subscriber.roleId !== 'owner') return false
     if (link.path === 'subscription' && !checkout) return false
     if (subscriber.billing === 'manual' && link.billing && link.path !== 'credits') return false
     if (subscriber.roleId === 'client-operator')
       return ['workstations', 'documents/SalesInvoice', 'documents/CreditMemo', 'documents/SalesOrder', 'reports', 'master-data'].includes(link.path) &&
         (!link.grant || grants.includes(link.grant))
-    return (!link.grant || grants.includes(link.grant)) && (!link.fixture || subscriber.developmentFixture)
+    return (!link.grant || grants.includes(link.grant)) && (!link.fixture || subscriber.developmentFixture) &&
+      (!link.integration || integrationTools(link.path.split('/')[1], connections, bridge)) &&
+      (link.path !== 'reconciliation' || integrationTools('reconciliation', connections, bridge))
   })
   const groups = navigationGroups.map(group => ({
     ...group,
@@ -105,7 +129,7 @@ function WorkspaceNavigation({ subscriber, grants, section, onNavigate, checkout
     to={root + (path ? '/' + path : '')} onClick={onNavigate}><Icon aria-hidden="true" size={16} />{label}</NavLink>
 
   return <nav aria-label="Client workspace" className="workspace-navigation">
-    <div className="workspace-primary-links">{visible.filter(link => ['', 'documents', 'master-data', 'reconciliation'].includes(link.path)).map(renderLink)}</div>
+    <div className="workspace-primary-links">{visible.filter(link => ['', 'documents', 'master-data'].includes(link.path)).map(renderLink)}</div>
     <div className="workspace-navigation-groups">{groups.map(({ id, label, icon: Icon, entries }) => <div key={id}>
       <button type="button" className="workspace-nav-group" aria-expanded={open === id} aria-controls={'workspace-nav-' + id}
         onClick={() => setExpanded(open === id ? '' : id)}>
@@ -173,13 +197,12 @@ function Overview({ details, subscriber, branches, active }: { details: CompanyD
   </Card>
 }
 
-function SubscriberWorkspace({ subscriber, user, active, section }: {
-  subscriber: Subscriber; user: Session; active: ActiveContext | null; section: string
+function SubscriberWorkspace({ subscriber, active, section, connections, bridge, loadingConnections }: {
+  subscriber: Subscriber; active: ActiveContext | null; section: string
+  connections: Connection[]; bridge: boolean; loadingConnections: boolean
 }) {
-  const queryClient = useQueryClient()
   const base = '/workspace/' + subscriber.id
   const companyPath = base + '/companies/' + active?.companyId
-  const catalog = useQuery({ ...catalogQuery, enabled: section === 'subscriber' })
   const query = useQuery({ queryKey: ['companies', base], queryFn: () => api<CompanyList>(base + '/companies') })
   const details = useQuery({ queryKey: ['company', companyPath], queryFn: () => api<CompanyDetails>(companyPath), enabled: !!active })
   const branches = useQuery({ queryKey: ['branches', companyPath], queryFn: () => api<Branch[]>(companyPath + '/branches'), enabled: !!active })
@@ -198,21 +221,14 @@ function SubscriberWorkspace({ subscriber, user, active, section }: {
   if (['subscription', 'credits', 'billing-history'].includes(section))
     return grants.includes('Billing.View') ? <BillingWorkspace subscriber={subscriber.id} section={section} />
       : <ErrorState>Billing access is unavailable for your role.</ErrorState>
-  if (['company-setup', 'roles', 'integrations/bir', 'reporting', 'onboarding'].some(path => matchesSection(path, section)))
+  if (['subscriber', 'profile', 'security', 'company-setup', 'roles', 'integrations/bir', 'reporting', 'onboarding'].some(path => matchesSection(path, section)))
     return <Navigate replace to={root} />
   if (section === 'workstations') return <Navigate replace to={root + '/documents'} />
   let content
-  if (section === 'subscriber') {
-    return subscriber.roleId === 'owner'
-      ? <SettingsForm title="Subscriber Information" action="Save subscriber information" submit={async form => {
-          await api(base, 'PUT', { name: form.get('name') })
-          await queryClient.invalidateQueries({ queryKey: workspaceKey(user.id) })
-        }}>
-          <Field id="subscriber-name" label="Subscriber Name"><Input id="subscriber-name" name="name" defaultValue={subscriber.name} maxLength={150} required /></Field>
-          <p>Account status · {subscriber.status}{catalog.data?.checkoutAvailable && subscriber.billing !== 'manual' &&
-            (' · ' + (catalog.data.plans.find(plan => plan.id === subscriber.planId)?.name ?? subscriber.planId))}</p>
-        </SettingsForm>
-      : <Card className="workspace-card"><h2>{subscriber.name}</h2><p>Subscriber status · {subscriber.status}</p></Card>
+  const [, integrationView, integrationId] = section.split('/')
+  if (section.startsWith('integrations/') && integrationView !== 'marketplace' && !(integrationView === 'connections' && integrationId)) {
+    if (loadingConnections) return <LoadingState label="Checking company connections…" />
+    if (!integrationTools(integrationView, connections, bridge)) return <Navigate replace to={root + '/integrations/marketplace'} />
   }
   if (section === 'team') {
     const selected = companies.companies.find(company => company.id === active?.companyId)
@@ -245,7 +261,8 @@ function SubscriberWorkspace({ subscriber, user, active, section }: {
     else if (section === 'reports/audit') content = grants.includes('Reports.View')
       ? <CompanyAudit key={companyPath} base={companyPath} grants={grants} /> : <ErrorState>Reporting access is unavailable for your role.</ErrorState>
     else if (['reports', 'reports/builder'].includes(section) && grants.includes('Reports.View'))
-      content = <ReportBuilder key={companyPath} base={companyPath} branch={active.branchId ?? undefined} grants={grants} branches={branches.data} />
+      content = <AccountingReports key={companyPath + section} base={companyPath} branch={active.branchId ?? undefined} grants={grants}
+        branches={branches.data} initialCustom={section === 'reports/builder'} reconciliation={subscriber.developmentFixture && integrationTools('reconciliation', connections, bridge)} />
     else if (section === 'reports/builder') content = <ErrorState>Report Builder is unavailable for your role.</ErrorState>
     else if (section === 'reports') content = <Card className="workspace-card workspace-stack">
       <h2>Sales registers</h2>
@@ -272,16 +289,16 @@ function SubscriberWorkspace({ subscriber, user, active, section }: {
       content = <ReferenceMapping base={companyPath + '/connect'} />
     else if (section.startsWith('integrations/synchronization'))
       content = <Synchronization base={companyPath + '/connect'} id={section.split('/')[2]} branches={branches.data ?? []} />
+    else if (section === 'integrations/accountingsuite')
+      content = <ConnectWorkspace base={companyPath + '/connect'} master={companyPath + '/master-data'}
+        section="integrations/marketplace/accountingsuite" branches={branches.data} branch={active.branchId ?? undefined} />
     else if (section === 'integrations' || section.startsWith('integrations/'))
       content = <ConnectWorkspace key={companyPath} base={companyPath + '/connect'} master={companyPath + '/master-data'}
         section={section} branches={branches.data ?? []} branch={active.branchId ?? undefined} />
     else if (section === 'company' || section === 'taxpayer') content = <Overview details={details.data} subscriber={subscriber} branches={branches.data} active={active} />
     else if (section === 'rdo') content = <RdoHistory details={details.data} />
     else if (section === 'branches') content = <BranchSettings key={companyPath} {...config} branches={branches.data} rdos={rdos.data ?? []} editable={false} />
-    else content = <div className="workspace-stack">
-      <CompanyDashboard key={companyPath} base={companyPath} branch={active.branchId ?? undefined} />
-      <Overview details={details.data} subscriber={subscriber} branches={branches.data} active={active} />
-    </div>
+    else content = <CompanyDashboard key={companyPath} base={companyPath} branch={active.branchId ?? undefined} branches={branches.data} />
   }
   return content
 }
@@ -298,6 +315,8 @@ function WorkspaceShell({ user }: { user: Session }) {
   const checkout = useQuery(catalogQuery).data?.checkoutAvailable === true
   const [showNavigation, setNavigationVisible] = useState(() => !window.matchMedia('(max-width: 760px)').matches)
   const [error, setError] = useState('')
+  const [accountDialog, setAccountDialog] = useState<'profile' | 'security'>()
+  const accountMenu = useRef<HTMLDetailsElement>(null)
   const activeSubscribers = query.data?.subscribers.filter(subscriber => subscriber.status !== 'PendingPayment') ?? []
   const subscriber = activeSubscribers.find(item => item.id === query.data?.active?.subscriberId) ?? activeSubscribers[0]
 
@@ -306,6 +325,15 @@ function WorkspaceShell({ user }: { user: Session }) {
   const companyPath = subscriberPath + '/companies/' + active?.companyId
   const companies = useQuery({ queryKey: ['companies', subscriberPath], queryFn: () => api<CompanyList>(subscriberPath + '/companies'), enabled: !!subscriber })
   const company = companies.data?.companies.find(item => item.id === active?.companyId)
+  const connectBase = companyPath + '/connect'
+  const connections = useQuery({ queryKey: ['connect', connectBase, 'connections'], enabled: !!active, retry: false,
+    queryFn: () => api<{ items: Connection[] }>(connectBase + '/connections') })
+  const bridgePath = connectBase + '/bridge/registrations'
+  const bridges = useQuery({ queryKey: [bridgePath], enabled: !!active && !!subscriber?.developmentFixture &&
+    !!companies.data?.permissions.includes('Integration.Manage'), retry: false, refetchInterval: 10_000,
+    queryFn: () => api<{ items: { status: string; installedAdapters: { code: string }[] }[] }>(bridgePath) })
+  const connectedBridge = bridges.data?.items.some(row => row.status === 'Bound Read Only' &&
+    row.installedAdapters.some(adapter => adapter.code === 'accountingsuite')) ?? false
   const credits = useQuery({ queryKey: ['commercial', subscriber?.id, 'workspace-credits'],
     queryFn: () => api<{ available: number }>(subscriberPath + '/credits'), enabled: !!subscriber, retry: false })
   const lastVisit = useRef('')
@@ -351,19 +379,30 @@ function WorkspaceShell({ user }: { user: Session }) {
       {subscriber?.developmentFixture && <Badge tone="warning">Development subscriber</Badge>}</div>
       <div className="workspace-header-actions">
         {credits.data && <Badge>{credits.data.available.toLocaleString('en-PH')} credits remaining</Badge>}
-        <details className="workspace-account-menu">
+        <details className="workspace-account-menu" ref={accountMenu}>
           <summary>{user.fullName}</summary>
           <div className="workspace-account-actions">
-            <Link to={root + '/profile'}>Personal Profile</Link>
+            <Button variant="light" type="button" onClick={() => { accountMenu.current!.open = false; setAccountDialog('profile') }}>Personal Profile</Button>
+            <Button variant="light" type="button" onClick={() => { accountMenu.current!.open = false; setAccountDialog('security') }}>Password &amp; Security</Button>
             <WorkspaceAppearance key={user.id} userId={user.id} />
             <Button variant="light" type="button" onClick={() => void logout()}><LogOut aria-hidden="true" size={16} /> Sign Out</Button>
           </div>
         </details>
       </div></header>
+    <Dialog open={!!accountDialog} onOpenChange={open => { if (!open) setAccountDialog(undefined) }}>
+      <DialogContent title={accountDialog === 'profile' ? 'Personal Profile' : 'Password & Security'}
+        description="Settings for your signed-in account" onCloseAutoFocus={event => {
+          event.preventDefault(); accountMenu.current?.querySelector('summary')?.focus()
+        }}>
+        {accountDialog === 'profile' ? <UserSettings user={user} refresh={async () => { await queryClient.invalidateQueries({ queryKey: sessionQuery.queryKey }) }} />
+          : <SecuritySettings signedOut={signedOut} />}
+      </DialogContent>
+    </Dialog>
     <aside id="client-navigation" className="portal-sidebar" hidden={!showNavigation}>
       <Brand />
       {company && <p className="workspace-company-name">{company.registeredName}</p>}
       <WorkspaceNavigation key={section} subscriber={subscriber} grants={companies.data?.permissions ?? []} section={section} checkout={checkout}
+        connections={connections.data?.items ?? []} bridge={connectedBridge}
         onNavigate={() => { if (window.matchMedia('(max-width: 760px)').matches) setNavigationVisible(false) }} />
     </aside>
     <div className="portal-main">
@@ -371,12 +410,12 @@ function WorkspaceShell({ user }: { user: Session }) {
         {(!creating || !query.data?.active) && <h1>{checkoutId && checkout ? 'Checkout' :
           [...links].reverse().find(link => matchesSection(link.path, section))?.label ?? 'Workspace'}</h1>}
         {error && <ErrorState>{error}</ErrorState>}
-        {checkoutId && checkout ? <HostedCheckout key={checkoutId} id={checkoutId} /> : section === 'profile' ? <UserSettings user={user} refresh={async () => { await queryClient.invalidateQueries({ queryKey: sessionQuery.queryKey }) }} />
-          : section === 'security' ? <SecuritySettings signedOut={signedOut} />
+        {checkoutId && checkout ? <HostedCheckout key={checkoutId} id={checkoutId} />
           : query.isPending ? <LoadingState label="Loading subscriber status…" />
           : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState>
-          : subscriber ? <SubscriberWorkspace key={subscriber.id} subscriber={subscriber} user={user} section={section}
-            active={active} />
+          : subscriber ? <SubscriberWorkspace key={subscriber.id} subscriber={subscriber} section={section}
+            active={active} connections={connections.data?.items ?? []} bridge={connectedBridge}
+            loadingConnections={connections.isLoading || bridges.isLoading} />
           : query.data.pending ? <PendingPayment pending={query.data.pending} />
           : <Card className="workspace-card"><h2>Subscriber access unavailable</h2>
             <p>{query.data.subscribers.length ? 'Your subscriber access is not active.' : 'You can join a subscriber using an invitation from its Account Owner.'}</p></Card>}

@@ -15,7 +15,7 @@ internal static class CompanyActivity
     {
         "overview", "subscriber", "subscription", "credits", "billing-history", "provider-billing", "company", "company-setup",
         "workstations", "documents", "documents/numbering", "documents/delivery", "master-data", "master-data/calculator", "master-data/withholding-reference",
-        "integrations", "integrations/marketplace", "integrations/connections", "integrations/company-files", "integrations/stores",
+        "integrations", "integrations/marketplace", "integrations/accountingsuite", "integrations/connections", "integrations/company-files", "integrations/stores",
         "integrations/field-mapping", "integrations/reference-mapping", "integrations/synchronization", "integrations/source-orders", "integrations/history",
         "integrations/reconciliation-settings", "integrations/bir", "reconciliation", "reports", "reports/builder", "reports/audit",
         "taxpayer", "rdo", "delivery", "branches", "team", "roles", "profile", "security", "portability", "continuity", "preservation",
@@ -63,7 +63,8 @@ internal static class CompanyActivity
         var endpoint = http.GetEndpoint() as RouteEndpoint;
         var route = endpoint?.RoutePattern.RawText;
         var status = (result as IStatusCodeHttpResult)?.StatusCode ?? StatusCodes.Status200OK;
-        if (status is < 200 or >= 300 || http.User.FindFirst("identity_kind")?.Value != nameof(IdentityKind.Customer) ||
+        if (status is < 200 or >= 300 and not (400 or 409 or 422) ||
+            http.User.FindFirst("identity_kind")?.Value != nameof(IdentityKind.Customer) ||
             route?.StartsWith("/api/workspace/", StringComparison.Ordinal) != true || endpoint!.Metadata.GetMetadata<TransientOperation>() is not null ||
             !RouteId(http, "subscriber", "subscriberId", out var subscriber) ||
             !RouteId(http, "company", "companyId", out var company))
@@ -92,9 +93,37 @@ internal static class CompanyActivity
                 target = document?.Id;
                 branch ??= document?.BranchId;
             }
+            var read = HttpMethods.IsGet(http.Request.Method);
+            var segments = route.Split('/');
+            var area = segments.Length > 6 ? segments[6] : "company";
+            if (area == "master-data" && http.Request.RouteValues["kind"] is string entity &&
+                MasterSchema.Definitions.Any(x => x.Key == entity))
+            {
+                if (!read && status < 300) return; // MasterRegistry records successful mutations alongside their revisions.
+                if (RouteId(http, "recordId", "id", out var recordId) && await db.MasterRecords.AnyAsync(x =>
+                    x.Id == recordId && x.SubscriberId == subscriber && x.CompanyId == company && x.Kind == entity, ct))
+                    target = recordId;
+                var masterActivity = !read ? "SaveRejected" : target.HasValue ? "Viewed" : http.Request.Query["template"] == "true" ? "DownloadedTemplate" :
+                    route.EndsWith("/file", StringComparison.Ordinal) ? "Exported" : "Opened";
+                area = "MasterData." + entity + "." + masterActivity;
+            }
+            else if (area == "documents")
+            {
+                if (status < 300 && route.EndsWith("/commit", StringComparison.Ordinal)) return;
+                var type = http.Request.RouteValues["type"]?.ToString();
+                var documentArea = type is not null && DocumentRules.Types.Contains(type) ? "Documents." + type : "Documents";
+                var documentAction = route.EndsWith("/pdf", StringComparison.Ordinal) ? "DownloadedPdf" :
+                    http.Request.Query["export"] == "true" || route.EndsWith("/xlsx", StringComparison.Ordinal) ? "Exported" :
+                    read && target.HasValue ? "Viewed" : read ? "Opened" : status >= 400 ? "ActionRejected" : "Processed";
+                area = documentArea + "." + documentAction;
+            }
+            else if (area == "reports" && route.EndsWith("/accounting", StringComparison.Ordinal) && http.Request.Query.ContainsKey("export"))
+                return; // The report records its validated name, dates, and export format.
+            else area = (area switch { "connect" => "Integrations", "configuration" => "Settings", "reports" => "Reports",
+                "branches" => "Branches", "team" => "Users", _ => "CompanyProfile" }) + (read ? ".Opened" : ".Processed");
             db.SecurityAudits.Add(new SecurityAudit
             {
-                Action = HttpMethods.IsGet(http.Request.Method) ? "CompanyRecordAccessed" : "CompanyActionCompleted",
+                Action = area,
                 ActorId = actor, SubscriberId = subscriber, CompanyId = company, BranchId = branch, TargetId = target, At = DateTimeOffset.UtcNow,
                 Endpoint = route, Method = http.Request.Method, StatusCode = status,
             });

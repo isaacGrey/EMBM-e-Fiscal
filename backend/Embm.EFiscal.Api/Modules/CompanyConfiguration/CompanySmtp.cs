@@ -22,8 +22,10 @@ internal sealed class CompanySmtpCredential
 }
 
 internal sealed record SmtpCredentials(string Username, string Password);
+internal sealed record CompanySmtpRelay(string Host, int Port, string Sender);
+internal delegate Task CompanySmtpSubmission(SenderProfile profile, SmtpCredentials credentials, MimeMessage? message, CancellationToken ct);
 
-internal sealed class CompanySmtp(EfiscalDbContext db, IConfiguration configuration, IDataProtectionProvider protection)
+internal sealed class CompanySmtp(EfiscalDbContext db, IConfiguration configuration, IDataProtectionProvider protection, CompanySmtpSubmission submit)
 {
     internal static void Configure(ModelBuilder model)
     {
@@ -36,13 +38,17 @@ internal sealed class CompanySmtp(EfiscalDbContext db, IConfiguration configurat
     private IDataProtector Protector(Guid subscriber, Guid company, int revision) =>
         protection.CreateProtector("CompanySmtp.v1", subscriber.ToString("N"), company.ToString("N"), revision.ToString());
 
+    internal CompanySmtpRelay[] Relays(Guid company) => configuration.GetSection("CompanySmtp:ApprovedRelays").GetChildren()
+        .Where(relay => Guid.TryParse(relay["Company"], out var allowed) && allowed == company)
+        .Select(relay => new CompanySmtpRelay(relay["Host"]?.Trim().ToLowerInvariant() ?? "", relay.GetValue<int>("Port"),
+            relay["Sender"]?.Trim() ?? ""))
+        .Where(relay => relay.Port is 465 or 587 && !string.IsNullOrWhiteSpace(relay.Host) && TemplateRules.Mailbox(relay.Sender))
+        .Distinct().ToArray();
+
     internal bool Approved(Guid company, SenderProfile profile) => profile is { Provider: "custom-smtp", Authentication: "password" } &&
-        TemplateRules.ValidateSender(profile) is null &&
-        configuration.GetSection("CompanySmtp:ApprovedRelays").GetChildren().Any(relay =>
-            Guid.TryParse(relay["Company"], out var allowed) && allowed == company &&
-            string.Equals(relay["Host"], profile.SmtpHost, StringComparison.OrdinalIgnoreCase) &&
-            relay.GetValue<int>("Port") == profile.SmtpPort &&
-            string.Equals(relay["Sender"], profile.SenderEmail, StringComparison.OrdinalIgnoreCase));
+        TemplateRules.ValidateSender(profile) is null && Relays(company).Any(relay =>
+            string.Equals(relay.Host, profile.SmtpHost, StringComparison.OrdinalIgnoreCase) && relay.Port == profile.SmtpPort &&
+            string.Equals(relay.Sender, profile.SenderEmail, StringComparison.OrdinalIgnoreCase));
 
     internal Task<CompanySmtpCredential?> Find(Guid subscriber, Guid company, int revision, CancellationToken ct) =>
         db.Set<CompanySmtpCredential>().SingleOrDefaultAsync(x => x.SubscriberId == subscriber &&
@@ -64,9 +70,14 @@ internal sealed class CompanySmtp(EfiscalDbContext db, IConfiguration configurat
         revision is int version && profile is not null && Approved(company, profile) &&
         await Find(subscriber, company, version, ct) is { VerifiedAt: not null };
 
-    internal async Task Submit(Guid company, SenderProfile profile, SmtpCredentials credentials, MimeMessage? message, CancellationToken ct)
+    internal Task Submit(Guid company, SenderProfile profile, SmtpCredentials credentials, MimeMessage? message, CancellationToken ct)
     {
         if (!Approved(company, profile)) throw new InvalidOperationException("This company SMTP relay is unavailable.");
+        return submit(profile, credentials, message, ct);
+    }
+
+    internal static async Task SubmitToRelay(SenderProfile profile, SmtpCredentials credentials, MimeMessage? message, CancellationToken ct)
+    {
         using var client = new SmtpClient();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));

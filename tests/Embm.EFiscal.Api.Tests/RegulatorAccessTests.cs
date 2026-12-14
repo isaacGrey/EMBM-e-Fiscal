@@ -147,7 +147,7 @@ public sealed partial class IdentityTenantTests
             .GetProperty("items").EnumerateArray());
         Assert.Equal("UserSignedIn", signIn.GetProperty("action").GetString());
         var audit = (await Json(reader, auditPath)).GetProperty("items").EnumerateArray().ToArray();
-        Assert.Contains(audit, x => x.GetProperty("action").GetString() == "CompanyRecordAccessed");
+        Assert.Contains(audit, x => x.GetProperty("kind").GetString() == "access");
         Assert.Contains(audit, x => x.GetProperty("action").GetString() == "Documents.SalesInvoice.Committed");
         Assert.DoesNotContain(audit, x => x.GetProperty("branch").GetString() == "Synthetic branch");
         Assert.Empty((await Json(reader, auditPath + "&branchId=" + siblingBranch)).GetProperty("items").EnumerateArray());

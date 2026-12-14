@@ -77,6 +77,7 @@ builder.Services.Configure<PasswordHasherOptions>(options => options.IterationCo
 builder.Services.AddSingleton<DevelopmentMailPolicy>();
 builder.Services.AddScoped<IIdentityEmail, IdentityEmail>();
 builder.Services.AddScoped<OnboardingMail>();
+builder.Services.AddSingleton<CompanySmtpSubmission>(CompanySmtp.SubmitToRelay);
 builder.Services.AddScoped<CompanySmtp>();
 builder.Services.AddScoped<SmtpDocumentDelivery>();
 builder.Services.AddScoped<ConnectionRequestNotifier>();

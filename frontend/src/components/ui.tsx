@@ -45,10 +45,12 @@ export function Table(props: ComponentProps<'table'>) {
 export const Dialog = DialogPrimitive.Root
 export const DialogTrigger = DialogPrimitive.Trigger
 
-export function DialogContent({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+export function DialogContent({ title, description, children, className, onCloseAutoFocus }: {
+  title: string; description: string; children: ReactNode; className?: string; onCloseAutoFocus?: (event: Event) => void
+}) {
   return <DialogPrimitive.Portal>
     <DialogPrimitive.Overlay className="dialog-overlay" />
-    <DialogPrimitive.Content className="dialog-content">
+    <DialogPrimitive.Content className={cn('dialog-content', className)} onCloseAutoFocus={onCloseAutoFocus}>
       <DialogPrimitive.Title>{title}</DialogPrimitive.Title>
       <DialogPrimitive.Description>{description}</DialogPrimitive.Description>
       {children}

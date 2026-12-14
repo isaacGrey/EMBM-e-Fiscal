@@ -4,7 +4,7 @@ import { Building2, ChevronLeft, Cloud, Plug, Search, Store } from 'lucide-react
 import { Link } from 'react-router-dom'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp, type Branch } from '@/lib/account-api'
-import { connectRoot, invoiceFromSource, type Authorization, type Connection, type ConnectionLog, type ConnectorCard, type MappingInfo, type ProviderOrder, type SourceOrder } from '@/lib/connect-api'
+import { confirmedConnection, connectRoot, invoiceFromSource, type Authorization, type Connection, type ConnectionLog, type ConnectorCard, type MappingInfo, type ProviderOrder, type SourceOrder } from '@/lib/connect-api'
 import { Reference } from './master-fields'
 import './connect.css'
 import { coverageRoot } from '@/lib/reconciliation-api'
@@ -78,6 +78,10 @@ function Marketplace({ base }: { base: string }) {
 function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean }) {
   const query = useQuery({ queryKey: ['connect', settings.base, 'catalog', settings.code],
     queryFn: () => api<ConnectorCard>(settings.base + '/catalog/' + settings.code), retry: false })
+  const connections = useQuery({ queryKey: ['connect', settings.base, 'connections'],
+    queryFn: () => api<Rows<Connection> & { canManage: boolean }>(settings.base + '/connections'), retry: false })
+  const configured = connections.data?.canManage ? connections.data.items.filter(row =>
+    row.connectorCode === settings.code && row.status !== 'Disconnected') : []
   if (query.isPending) return <LoadingState label="Loading integration…" />
   if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
   const item = query.data
@@ -93,6 +97,8 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
       <h3>Connection requirements</h3><ul>{item.requirements.map(value => <li key={value}>{value}</li>)}</ul>
       {!!item.documentation.length && <ul>{item.documentation.map((link, index) => <li key={link}><a className="text-link" href={link} target="_blank" rel="noreferrer">Provider documentation {index + 1}</a></li>)}</ul>}
       {item.canConnect && !settings.wizard && <Button asChild><Link to={catalogPath + '/' + item.code + '/connect'}>Connect</Link></Button>}
+      {!!configured.length && <div className="connect-actions">{configured.map(row => <Link className="text-link" key={row.id}
+        to={connectRoot + '/connections/' + row.id}>{confirmedConnection(row) ? 'Manage ' : 'Continue setup for '}{row.name}</Link>)}</div>}
       {!item.canConnect && !item.accountingSuiteOffer?.developmentSetupAvailable && <p>Connection setup is unavailable for the current company.</p>}
     </Card>
     {item.accountingSuiteOffer && <Card className="workspace-card connect-stack">
@@ -283,7 +289,7 @@ function Connections({ base, mode }: { base: string; mode: string }) {
   if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
   const showFilter = mode === 'connections' && new Set(query.data.items.map(row => row.resourceType)).size > 1
   const filter = mode === 'stores' ? 'Store' : mode === 'company-files' ? 'CompanyFile' : showFilter ? resourceType : ''
-  const rows = query.data.items.filter(row => !filter || row.resourceType === filter)
+  const rows = query.data.items.filter(row => confirmedConnection(row) && (!filter || row.resourceType === filter))
   return <div className="connect-stack"><Card className="workspace-card"><h2>{mode === 'stores' ? 'Connected stores' : mode === 'company-files' ? 'External company files' : 'Company connections'}</h2>
     <p>Connections are scoped to the selected eFiscal company and pinned to their approved connector version.</p>
     <Link className="text-link" to={catalogPath}>Browse Integration Marketplace</Link>
@@ -299,7 +305,7 @@ function Connections({ base, mode }: { base: string; mode: string }) {
   </ScrollTable></Card> : <Card className="workspace-card"><p>No connections in this view.</p></Card>}</div>
 }
 
-function ConnectionDetail({ base, master, id }: Settings & { id: string }) {
+function ConnectionDetail({ base, master, branches, branch, id }: Settings & { id: string }) {
   const [scenario, setScenario] = useState('success')
   const [search, setSearch] = useState('')
   const [orders, setOrders] = useState<{ order: ProviderOrder; key: string | null }[]>()
@@ -311,6 +317,10 @@ function ConnectionDetail({ base, master, id }: Settings & { id: string }) {
   if (list.isError) return <ErrorState>{errorMessage(list.error)}</ErrorState>
   const link = list.data.items.find(x => x.id === id)
   if (!link || !list.data.canManage) return <ErrorState>This company connection is unavailable.</ErrorState>
+  if (link.connectorCode === 'accountingsuite') return <div className="connect-stack">
+    <Link className="back-link" to={catalogPath + '/accountingsuite'}><ChevronLeft size={16} /> AccountingSuite in Marketplace</Link>
+    <AccountingSuiteSetup base={base} master={master} branches={branches} branch={branch} />
+  </div>
   const path = base + '/connections/' + link.id
   async function refresh() { await client.invalidateQueries({ queryKey: ['connect', base] }) }
   function post(method: string, body?: object, message?: string) {
@@ -321,7 +331,9 @@ function ConnectionDetail({ base, master, id }: Settings & { id: string }) {
     })
   }
   return <div className="connect-stack">
-    <Link className="back-link" to={connectRoot + '/connections'}><ChevronLeft size={16} /> Back to connections</Link>
+    <Link className="back-link" to={confirmedConnection(link) ? connectRoot + '/connections' : catalogPath + '/' + link.connectorCode}>
+      <ChevronLeft size={16} /> {confirmedConnection(link) ? 'Back to connections' : 'Back to marketplace'}
+    </Link>
     <Card className="workspace-card"><h2>{link.name}</h2><div className="connect-actions">
       <Badge tone={link.status === 'Connected' ? 'success' : 'warning'}>{link.status}</Badge>
       {link.development && <Badge tone="warning">Development connection</Badge>}</div>
@@ -331,7 +343,7 @@ function ConnectionDetail({ base, master, id }: Settings & { id: string }) {
         <div><dt>Last successful test</dt><dd>{link.lastSuccessfulTest ? time(link.lastSuccessfulTest) : '—'}</dd></div>
         {link.lastError && <div><dt>Last test result</dt><dd>{label(link.lastError)}</dd></div>}
       </dl>
-      {link.development && link.resourceType === 'CompanyFile' && <Link className="text-link" to={coverageRoot + '/' + link.id}>Configure reconciliation coverage</Link>}
+      {confirmedConnection(link) && link.development && link.resourceType === 'CompanyFile' && <Link className="text-link" to={coverageRoot + '/' + link.id}>Configure reconciliation coverage</Link>}
       {action.error && <ErrorState>{action.error}</ErrorState>}{action.notice && <p role="status">{action.notice}</p>}
       {link.status !== 'Suspended' && link.authorization === 'Authorized' && <div className="connect-actions">
         <Field id="mock-test" label="Development test scenario"><Select id="mock-test" value={scenario} onChange={e => setScenario(e.target.value)}>
@@ -349,7 +361,7 @@ function ConnectionDetail({ base, master, id }: Settings & { id: string }) {
       </div>
     </Card>
     {link.authorization === 'Authorized' && link.status !== 'Suspended' && <Mapping key={link.mappingVersion ?? 0} path={path} master={master} link={link} refresh={refresh} />}
-    {link.status === 'Connected' && (link.resourceType === 'Store' ?
+    {confirmedConnection(link) && link.capabilities?.includes(link.resourceType === 'Store' ? 'OrderRead' : 'SalesOrderRead') && (link.resourceType === 'Store' ?
       <Card className="workspace-card"><h3>Orders from this store</h3><p>Import eligible synthetic records to the source order register.</p>
         <div className="connect-actions"><Button disabled={action.busy} onClick={() => void action.run(async () => {
           const result = await api<{ imported: number; alreadyPresent: number; updated: number }>(path + '/import-orders', 'POST')

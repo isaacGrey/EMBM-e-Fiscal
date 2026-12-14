@@ -20,8 +20,10 @@ export type Connection = {
   id: string; name: string; branchId: string | null; externalAccountId: string; externalResourceId: string; externalResourceName: string;
   resourceType: 'CompanyFile' | 'Store'; connector: string; connectorCode: string; connectorVersionId: string; version: number; development: boolean;
   status: string; authorization: string; mappingStatus: string; mappingVersion: number | null; lastSuccessfulTest: string | null;
+  capabilities: string[];
   lastError: string | null; createdAt: string;
 }
+export const confirmedConnection = (link: Connection) => link.status === 'Connected' && link.authorization === 'Authorized' && !!link.lastSuccessfulTest
 export type Authorization = {
   proof: string; versionId: string;
   account: { id: string; name: string; resources: { id: string; name: string; type: 'CompanyFile' | 'Store' }[] };

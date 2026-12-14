@@ -1,5 +1,6 @@
 using System.Globalization;
 using Embm.EFiscal.Api.Infrastructure;
+using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.Documents;
 using Embm.EFiscal.Api.Modules.MasterData;
 using Embm.EFiscal.Api.Modules.Tenants;
@@ -7,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Embm.EFiscal.Api.Modules.Reporting;
 
-internal static class CompanyReports
+internal static partial class CompanyReports
 {
     private static readonly (string Key, string Label, bool Numeric)[] Columns =
     [
@@ -23,6 +24,7 @@ internal static class CompanyReports
             .RequireAuthorization("customer").AddEndpointFilter(ApiSupport.Protect).WithTags("Company reports");
         group.MapGet("/dashboard", Dashboard);
         group.MapGet("/builder", Build);
+        group.MapGet("/accounting", Accounting);
     }
 
     internal static bool ValidPeriod(DateOnly from, DateOnly through) =>
@@ -45,7 +47,7 @@ internal static class CompanyReports
         db.FiscalDocuments.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company &&
             (!branch.HasValue || x.BranchId == branch) && types.Contains(x.Type) && x.Date >= from && x.Date <= through);
 
-    private static async Task<IResult> Dashboard(Guid subscriber, Guid company, Guid? branch, DateOnly from, DateOnly through,
+    private static async Task<IResult> Dashboard(Guid subscriber, Guid company, Guid? branch, DateOnly from, DateOnly through, string? currency,
         HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
         if (await Scope(subscriber, company, branch, http, db, ct) is not { } scope) return TenantAccess.Missing();
@@ -60,10 +62,18 @@ internal static class CompanyReports
             .Select(g => new { g.Key.Date, g.Key.Type, count = g.LongCount() }).ToArrayAsync(ct);
         var recent = await docs.OrderByDescending(x => x.CommittedAt).ThenBy(x => x.Id).Take(8)
             .Select(x => new { x.Id, x.Type, x.Number, x.CustomerName, x.Currency, x.Total, x.Date }).ToArrayAsync(ct);
-        var activity = scope.Grant.Grants.Contains("Reports.View")
-            ? (await RegulatorAccess.AuditPage(db, subscriber, company, branch, null, from, through, null, null, 1, ct)).Items.Cast<object>().Take(8).ToArray()
-            : null;
-        return Results.Ok(new { types, totals, trend, recent, activity });
+        var sales = SaleValues(docs.Where(x => x.Type != "SalesOrder"));
+        var revenue = await Summarize(sales.GroupBy(x => x.Currency)).OrderBy(x => x.Key).ToArrayAsync(ct);
+        var monthly = await Summarize(sales.GroupBy(x => new { x.Currency, x.Month })).OrderBy(x => x.Key.Month).ToArrayAsync(ct);
+        var rankingCurrency = revenue.Any(x => x.Key == currency) ? currency : revenue.FirstOrDefault()?.Key;
+        var customers = await Summarize(sales.Where(x => x.Currency == rankingCurrency).GroupBy(x => new { x.Currency, x.ReferenceId }))
+            .OrderByDescending(x => x.NetSales).ThenBy(x => x.Key.ReferenceId).Take(5).ToArrayAsync(ct);
+        var items = await Summarize(ItemValues(docs.Where(x => x.Type != "SalesOrder" && x.Currency == rankingCurrency), db, null)
+            .GroupBy(x => new { x.Currency, x.ReferenceId })).OrderByDescending(x => x.NetSales).ThenBy(x => x.Key.ReferenceId)
+            .Take(5).ToArrayAsync(ct);
+        var wallet = await db.CreditWallets.Where(x => x.SubscriberId == subscriber).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
+        var credits = wallet is Guid id ? await http.RequestServices.GetRequiredService<CreditEngine>().Available(id, DateTimeOffset.UtcNow, ct) : 0;
+        return Results.Ok(new { types, totals, trend, recent, revenue, monthly, customers, items, credits });
     }
 
     private static async Task<IResult> Build(Guid subscriber, Guid company, Guid? branch, DateOnly from, DateOnly through,
@@ -120,7 +130,8 @@ internal static class CompanyReports
             "xlsx", "Custom report", numeric, decimalColumns: monetary), MasterSpreadsheet.ExcelMediaType, "efiscal-custom-report.xlsx");
     }
 
-    private sealed record Row(string[] Values, Guid? Id = null, string? Type = null);
+    private sealed record DrillFilter(string Kind, Guid? Id, string Currency, string? Month);
+    private sealed record Row(string[] Values, Guid? Id = null, string? Type = null, DrillFilter? Filter = null);
     private sealed record Report((string Key, string Label, bool Numeric)[] Columns, Row[] Rows);
 
     private static async Task<Report> Details(IQueryable<FiscalDocument> docs, EfiscalDbContext db,

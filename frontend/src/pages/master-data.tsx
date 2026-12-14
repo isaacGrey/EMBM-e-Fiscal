@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowDown, ArrowUp, Plus } from 'lucide-react'
-import { Badge, Button, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
+import { Badge, Button, Dialog, DialogContent, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
 import { masterQueryKey, masterRoot, optionLabel, type MasterDefinition, type MasterDetail, type MasterMenu, type MasterPage } from '@/lib/master-data'
 import { MasterRecordPanel, singular } from './master-record'
@@ -69,11 +69,16 @@ function Records({ base, menu, definition }: { base: string; menu: MasterMenu; d
   if (filter) params.set('filter', filter)
   const list = useQuery({ queryKey: [...masterQueryKey(base), 'list', definition.key, params.toString()],
     queryFn: () => api<MasterPage>(path + '?' + params), retry: false })
-  const detail = useQuery({ queryKey: [...masterQueryKey(base), 'record', selected],
+  const detail = useQuery({ queryKey: [...masterQueryKey(base), 'record', definition.key, selected],
     queryFn: () => api<MasterDetail>(path + '/' + selected), enabled: !!selected && (mode === 'view' || mode === 'edit'), retry: false })
   const bulk = ['customers', 'items', 'accounts'].includes(definition.key)
   const filterField = definition.fields.find(field => field.type === 'choice')
-  function open(next: typeof mode, id = '') { setNotice(''); select(id); setMode(next) }
+  const opener = useRef<HTMLElement | null>(null)
+  const modalOpen = mode === 'create' || mode === 'edit' || mode === 'view'
+  function open(next: typeof mode, id = '') {
+    if (!modalOpen && next && next !== 'import' && document.activeElement instanceof HTMLElement) opener.current = document.activeElement
+    setNotice(''); select(id); setMode(next)
+  }
   function order(key: SortKey) { setSort(prior => ({ key, descending: prior.key === key && !prior.descending })); setPage(1) }
   async function refreshed(message: string) {
     await client.invalidateQueries({ queryKey: masterQueryKey(base) })
@@ -132,11 +137,17 @@ function Records({ base, menu, definition }: { base: string; menu: MasterMenu; d
         </> : <p>{search || status || filter ? 'No records match these filters.' : 'There are no records in this company.'}</p>}
     </section>
     {mode === 'import' && <MasterImportPanel path={path} close={() => open('')} saved={async message => { open(''); await refreshed(message) }} />}
-    {(mode === 'view' || mode === 'edit') && (detail.isPending ? <LoadingState label="Loading record…" /> : detail.isError ? <ErrorState>{errorMessage(detail.error)}</ErrorState> : null)}
-    {(mode === 'create' || ((mode === 'view' || mode === 'edit') && detail.data)) &&
-      <MasterRecordPanel key={mode + selected + (detail.data?.record.revision ?? '')} initial={mode === 'create' ? undefined : detail.data?.record}
-        history={mode === 'create' ? undefined : detail.data?.history} definition={definition} menu={menu} base={base} editing={mode !== 'view'}
-        startEdit={() => setMode('edit')} close={() => open('')} saved={async (record, message) => { open('view', record.id); await refreshed(message) }} />}
+    <Dialog open={modalOpen} onOpenChange={active => { if (!active) open('') }}>
+      <DialogContent className="master-record-dialog" title={mode === 'create' ? 'New ' + singular(definition.label)
+        : detail.data?.record.name ?? singular(definition.label)} description={detail.data?.record.code ?? definition.label}
+        onCloseAutoFocus={event => { event.preventDefault(); opener.current?.focus() }}>
+        {mode === 'create' || detail.data
+          ? <MasterRecordPanel key={mode + selected + (detail.data?.record.revision ?? '')} initial={mode === 'create' ? undefined : detail.data?.record}
+            history={mode === 'create' ? undefined : detail.data?.history} definition={definition} menu={menu} base={base} editing={mode !== 'view'}
+            startEdit={() => setMode('edit')} close={() => open('')} saved={async (record, message) => { open('view', record.id); await refreshed(message) }} />
+          : detail.isError ? <ErrorState>{errorMessage(detail.error)}</ErrorState> : <LoadingState label="Loading record…" />}
+      </DialogContent>
+    </Dialog>
   </div>
 }
 

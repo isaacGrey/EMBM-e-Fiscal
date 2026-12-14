@@ -85,7 +85,8 @@ public static class CompanyConfigurationEndpoints
             profile,
             revision = row?.Revision ?? 0, updatedAt = row?.UpdatedAt, testMailboxAvailable = canTestLocally,
             localSenderReady = canTestLocally && profile is { Provider: "platform" } && mail.AcceptsAddress(profile.SenderEmail),
-            smtpApproved, smtpUsername = credential is null ? null : smtp.Read(credential).Username, smtpPasswordConfigured = credential is not null,
+            smtpApproved, smtpRelays = smtp.Relays(companyId), smtpUsername = credential is null ? null : smtp.Read(credential).Username,
+            smtpPasswordConfigured = credential is not null,
             senderVerified = smtpApproved && credential?.VerifiedAt != null, state = "PendingProviderAuthorization",
             connectionStatus = smtpApproved && credential?.VerifiedAt != null ? "SmtpVerified" : "PendingProviderAuthorization",
             sampleHistory, lastSuccessfulTestAt

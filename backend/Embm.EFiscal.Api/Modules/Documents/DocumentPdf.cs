@@ -23,6 +23,8 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
         else GlobalFontSettings.FontResolver = new ContainerFonts();
     }
 
+    internal static void EnsureFonts() { }
+
     public byte[] Render(FiscalDocument doc, bool preview)
     {
         var layout = Read<DocumentTemplates>(doc.Snapshot.Templates).Pdf?.Content ?? throw new InvalidOperationException("No PDF template is pinned.");

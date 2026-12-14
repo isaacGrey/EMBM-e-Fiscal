@@ -250,6 +250,7 @@ internal static partial class RegulatorAccess
     internal static IResult Excel(Batch result, string category, int? page)
     {
         var items = System.Text.Json.JsonSerializer.SerializeToElement(result.Items, DocumentRules.Json);
+        if (category == "company-audit") return CompanyAuditDescription.Excel(items, page);
         var columns = items.GetArrayLength() == 0 ? [] : items[0].EnumerateObject().Select(x => x.Name).ToArray();
         List<string[]> table = [columns.Length == 0 ? ["No records"] : columns];
         foreach (var item in items.EnumerateArray())
@@ -272,10 +273,19 @@ internal static partial class RegulatorAccess
                     return ApiSupport.Invalid("scope", "Select up to one year and supported audit filters.");
                 var fullExport = export == true && all == true;
                 var result = await AuditPage(db, subscriber, company, null, null, from, through, activity, (q ?? "").Trim(),
-                    fullExport ? 1 : page ?? 1, ct, fullExport ? 1000 : PageSize);
+                    fullExport ? 1 : page ?? 1, ct, fullExport ? 1000 : PageSize, access.Grants.ToArray());
                 if (fullExport && result.HasMore)
                     return ApiSupport.Invalid("export", "Narrow your audit filters to 1,000 events or fewer.");
-                return export == true ? Excel(result, "company-audit", fullExport ? null : page ?? 1) : Results.Ok(result);
+                if (export != true) return Results.Ok(result);
+                var file = Excel(result, "company-audit", fullExport ? null : page ?? 1);
+                db.SecurityAudits.Add(new SecurityAudit
+                {
+                    Action = "Reports.Exported.company-audit", ActorId = http.UserId(), SubscriberId = subscriber, CompanyId = company,
+                    At = DateTimeOffset.UtcNow, Endpoint = $"/reports/company-audit/{from:yyyy-MM-dd}/{through:yyyy-MM-dd}",
+                    Method = "XLSX", StatusCode = 200
+                });
+                await db.SaveChangesAsync(ct);
+                return file;
             }).RequireAuthorization("customer").AddEndpointFilter(ApiSupport.Protect)
             .WithMetadata(new CompanyActivity.TransientOperation());
     }
@@ -307,15 +317,20 @@ internal static partial class RegulatorAccess
         };
     }
 
-    internal static Task<Batch> AuditPage(EfiscalDbContext db, Guid subscriber, Guid company, Guid? branch, string? district,
-        DateOnly fromDate, DateOnly through, string? activity, string? search, int page, CancellationToken ct, int pageSize = PageSize)
+    internal static async Task<Batch> AuditPage(EfiscalDbContext db, Guid subscriber, Guid company, Guid? branch, string? district,
+        DateOnly fromDate, DateOnly through, string? activity, string? search, int page, CancellationToken ct, int pageSize = PageSize,
+        string[]? grants = null)
     {
+        var allowedTypes = grants is null ? DocumentRules.Types : DocumentRules.Types.Where(x => grants.Contains(DocumentRules.Permission(x, false))).ToArray();
+        var allowedMaster = grants is null ? [] : MasterSchema.Definitions.Where(x => grants.Contains(x.Read)).Select(x => x.Key).ToArray();
         var documents = db.FiscalDocuments.Where(x => x.SubscriberId == subscriber && x.CompanyId == company &&
-            (district == null || x.DevelopmentFixture));
+            allowedTypes.Contains(x.Type) && (district == null || x.DevelopmentFixture));
+        var master = db.MasterRecords.Where(x => x.SubscriberId == subscriber && x.CompanyId == company && allowedMaster.Contains(x.Kind));
         var rows = from entry in db.SecurityAudits.AsNoTracking()
                    where entry.SubscriberId == subscriber && entry.BusinessDate >= fromDate && entry.BusinessDate <= through
                    let document = documents.FirstOrDefault(d => d.Id == entry.TargetId)
-                   where entry.CompanyId == company || entry.CompanyId == null && (document != null || entry.TargetId == company)
+                   let record = master.FirstOrDefault(r => r.Id == entry.TargetId)
+                   where entry.CompanyId == company || entry.CompanyId == null && (document != null || record != null || entry.TargetId == company)
                    let scopedBranch = entry.BranchId ?? (document == null ? null : (Guid?)document.BranchId)
                    where !branch.HasValue || scopedBranch == branch
                    let rdo = db.RdoAssignments.Where(a => a.SubscriberId == subscriber && a.CompanyId == company &&
@@ -329,13 +344,27 @@ internal static partial class RegulatorAccess
                    let actor = user == null ? "System" : user.Kind == IdentityKind.Customer ? user.FullName : "Platform administrator"
                    let kind = entry.Action == "UserSignedIn" || entry.Action == "UserSignedOut" ? "session" :
                         entry.Action == "CompanyTabVisited" ? "navigation" :
-                        entry.Action == "CompanyRecordAccessed" || entry.Action == "CompanyContextSelected" ? "access" : "action"
+                        entry.Action == "CompanyRecordAccessed" || entry.Action == "CompanyContextSelected" ||
+                        entry.Action.EndsWith(".Viewed") || entry.Action.EndsWith(".Opened") ? "access" : "action"
                    let branchName = db.Branches.Where(b => b.SubscriberId == subscriber && b.CompanyId == company && b.Id == scopedBranch)
                         .Select(b => b.Name).FirstOrDefault()
                    let documentNumber = document == null || district != null && document.Type == "SalesOrder" ? null : document.Number
+                   let revision = record == null ? null : db.MasterRevisions.Where(r => r.SubscriberId == subscriber &&
+                       r.CompanyId == company && r.RecordId == record.Id && r.ActorId == entry.ActorId && r.At <= entry.At &&
+                       entry.Action == "MasterData." + record.Kind + "." + r.Action)
+                       .OrderByDescending(r => r.Revision).FirstOrDefault()
+                   let prior = revision == null ? null : db.MasterRevisions.FirstOrDefault(r => r.SubscriberId == subscriber &&
+                       r.CompanyId == company && r.RecordId == revision.RecordId && r.Revision == revision.Revision - 1)
                    where (activity == null || kind == activity)
                    select new { entry.Id, entry.At, actor, actorId = user != null && user.Kind == IdentityKind.Customer ? entry.ActorId : null, kind, entry.Action, branch = branchName,
                         entry.Method, entry.Endpoint, entry.StatusCode, documentNumber,
+                        recordCode = record == null ? null : record.Code,
+                        recordName = record == null ? null : revision == null ? record.Name : revision.Name,
+                        recordKind = record == null ? null : record.Kind,
+                        previousName = prior == null ? null : prior.Name, previousActive = prior == null ? (bool?)null : prior.Active,
+                        updatedActive = revision == null ? (bool?)null : revision.Active,
+                        previousData = prior == null ? (System.Text.Json.JsonElement?)null : prior.Data,
+                        updatedData = revision == null ? (System.Text.Json.JsonElement?)null : revision.Data,
                         documentDate = document == null || district != null && document.Type == "SalesOrder" ? null : (DateOnly?)document.Date,
                         documentType = document == null || district != null && document.Type == "SalesOrder" ? null : document.Type,
                         documentId = document == null || district != null && document.Type == "SalesOrder" ? null : (Guid?)document.Id };
@@ -344,9 +373,25 @@ internal static partial class RegulatorAccess
             var term = search.ToUpperInvariant();
             rows = rows.Where(x => x.actor.ToUpper().Contains(term) || x.Action.ToUpper().Contains(term) ||
                 x.Endpoint != null && x.Endpoint.ToUpper().Contains(term) || x.actorId != null && x.actorId.ToString()!.ToUpper().Contains(term) ||
-                x.documentNumber != null && x.documentNumber.ToUpper().Contains(term));
+                x.documentNumber != null && x.documentNumber.ToUpper().Contains(term) ||
+                x.recordCode != null && x.recordCode.ToUpper().Contains(term) || x.recordName != null && x.recordName.ToUpper().Contains(term));
         }
-        return Page(rows.OrderByDescending(x => x.At).ThenByDescending(x => x.Id), page, ct, pageSize);
+        var ordered = rows.OrderByDescending(x => x.At).ThenByDescending(x => x.Id);
+        if (grants is null)
+            return await Page(ordered.Select(x => new { x.Id, x.At, x.actor, x.actorId, x.kind, x.Action, x.branch, x.Method, x.Endpoint, x.StatusCode,
+                x.documentNumber, x.documentDate, x.documentType, x.documentId }), page, ct, pageSize);
+        var companyName = await db.Companies.Where(x => x.SubscriberId == subscriber && x.Id == company)
+            .Select(x => x.RegisteredName).SingleAsync(ct);
+        var entries = await ordered.Skip((page - 1) * pageSize).Take(pageSize + 1).ToArrayAsync(ct);
+        return new(entries.Take(pageSize).Select(x =>
+        {
+            var view = CompanyAuditDescription.Describe(x.Action, x.Endpoint, x.recordKind, x.recordCode, x.recordName, x.documentType, x.documentNumber);
+            var changes = CompanyAuditDescription.Changes(x.recordKind, x.previousName, x.recordName, x.previousActive, x.updatedActive,
+                x.previousData, x.updatedData);
+            return new { x.Id, x.At, x.actor, x.actorId, x.kind, x.Action, x.branch, x.Method, x.Endpoint, x.StatusCode,
+                x.documentNumber, x.documentDate, x.documentType, x.documentId, company = companyName, view.Module, view.Description,
+                view.RecordType, view.Record, changes, result = x.StatusCode is >= 400 ? "Failed" : "Succeeded" };
+        }).ToArray(), entries.Length > pageSize);
     }
 
     private static async Task<Batch> CompanyPage(EfiscalDbContext db, Guid subscriber, Guid company, Guid? branch,

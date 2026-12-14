@@ -13,6 +13,12 @@
 .report-columns label { display: inline-flex; align-items: center; gap: .3rem; font-size: .875rem; }
 .report-number { text-align: right !important; font-variant-numeric: tabular-nums; }
 .report-result-table th { white-space: nowrap; background: var(--action-surface); }
+.report-result-table tfoot { font-weight: 650; background: var(--action-surface); }
+.report-filter-button { align-self: end; }
+.report-breakdown, .report-ranking { margin: 0; padding: 0; list-style: none; }
+.report-breakdown div, .report-ranking li { display: flex; gap: 1rem; justify-content: space-between; padding: .55rem 0; border-bottom: 1px solid var(--color-line); }
+.report-breakdown dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.report-ranking strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media print {
   .client-workspace:has(.report-print) .portal-header,
   .client-workspace:has(.report-print) .portal-sidebar,

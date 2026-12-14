@@ -8,6 +8,7 @@ using Embm.EFiscal.Api.Modules.Documents;
 using Embm.EFiscal.Api.Modules.MasterData;
 using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using PdfSharp.Pdf.IO;
 using Xunit;
@@ -61,6 +62,62 @@ public sealed partial class IdentityTenantTests
         var memoPreview = await DocPreview(owner, fixture, "CreditMemo", memo);
         Assert.Equal("USD", memoPreview.GetProperty("currency").GetString());
         Assert.Equal("entry-buyer@example.test", memoPreview.GetProperty("recipient").GetString());
+    }
+
+    [PostgresFact]
+    public async Task VerifiedCompanySmtpSubmitsTheCommittedPdfToTheCustomer()
+    {
+        using var owner = await BillingBuyer();
+        var fixture = await PaidCompany(owner, "SMTP-PDF");
+        var configuration = _app.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
+        const string settings = "CompanySmtp:ApprovedRelays:0:";
+        const string host = "smtp.example.test";
+        const string sender = "sender@example.test";
+        configuration[settings + "Company"] = fixture.Company.ToString();
+        configuration[settings + "Host"] = host;
+        configuration[settings + "Port"] = "465";
+        configuration[settings + "Sender"] = sender;
+        var secret = Guid.NewGuid().ToString("N");
+        var messages = new System.Collections.Concurrent.ConcurrentQueue<(string Recipient, byte[]? Attachment)>();
+        var connections = 0;
+        _smtpSubmission = (profile, credentials, message, _) =>
+        {
+            Assert.Equal(host, profile.SmtpHost);
+            Assert.Equal("implicit-tls", profile.TlsMode);
+            Assert.Equal(sender, credentials.Username);
+            Assert.Equal(secret, credentials.Password);
+            if (message is null) Interlocked.Increment(ref connections);
+            else
+            {
+                using var bytes = new MemoryStream();
+                var attachment = message.Attachments.OfType<MimeKit.MimePart>().SingleOrDefault();
+                attachment?.Content?.DecodeTo(bytes);
+                messages.Enqueue((message.To.Mailboxes.Single().Address, attachment is null ? null : bytes.ToArray()));
+            }
+            return Task.CompletedTask;
+        };
+        var senderPath = fixture.Path.Replace("/documents", "/configuration/sender");
+        var profile = new SenderProfile("Fictional SMTP sender", sender, null, "custom-smtp", host, 465, "implicit-tls", "password", [], []);
+        await Expect(Mutate(owner, senderPath, new SenderUpdate(1, profile, sender, secret), HttpMethod.Put), HttpStatusCode.OK);
+        var invoice = Input(fixture, "SalesInvoice");
+        Assert.False((await DocPreview(owner, fixture, "SalesInvoice", invoice)).GetProperty("senderConfigured").GetBoolean());
+        await Expect(Mutate(owner, senderPath + "/smtp/connect"), HttpStatusCode.OK);
+        Assert.Equal(1, connections);
+        Assert.False((await Json(owner, senderPath)).GetProperty("senderVerified").GetBoolean());
+        await Expect(Mutate(owner, senderPath + "/smtp/send"), HttpStatusCode.OK);
+        var testMessage = Assert.Single(messages);
+        Assert.Equal(sender, testMessage.Recipient);
+        Assert.Null(testMessage.Attachment);
+        var before = await Balance(owner, fixture.Subscriber);
+        var reviewed = await DocPreview(owner, fixture, "SalesInvoice", invoice);
+        Assert.True(reviewed.GetProperty("senderConfigured").GetBoolean());
+        var posted = await CommitDocument(owner, fixture, "SalesInvoice", invoice, reviewed);
+        var path = fixture.Path + "/SalesInvoice/" + posted.GetProperty("id").GetGuid();
+        await WaitForDocument(owner, path, detail => detail.GetProperty("electronicDelivery").GetString() == "AcceptedByProvider");
+        var submission = messages.ToArray()[1];
+        Assert.Equal("buyer@example.test", submission.Recipient);
+        Assert.Equal(await owner.GetByteArrayAsync(path + "/pdf"), submission.Attachment);
+        Assert.Equal(before - 1, await Balance(owner, fixture.Subscriber));
     }
 
     [PostgresFact]

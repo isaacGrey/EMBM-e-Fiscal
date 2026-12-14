@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Button, ErrorState, Field, Input, Select, Table } from '@/components/ui'
 import { api, ApiError, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
 import { asList, asObject, asText, optionLabel, type AuditRow, type MasterDefinition, type MasterField, type MasterFields, type MasterMenu, type MasterRow, type MasterValue } from '@/lib/master-data'
@@ -18,8 +18,6 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
   const [discountPreset, setDiscountPreset] = useState('')
   const [taxPreset, setTaxPreset] = useState('')
   const disabled = !editing || busy
-  const heading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => { heading.current?.focus() }, [])
   const custom = menu.customFields.filter(field => asList(field.data.recordTypes).includes(definition.key))
   const path = base + '/' + definition.key
   const change = (key: string, value: MasterValue) => setValues(prior => ({ ...prior, [key]: value }))
@@ -28,6 +26,18 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
   const discountReferences = menu.regulatoryReferences.filter(rule => discountChoices.some(choice => choice.id === rule.id))
   const presets = discountReferences.filter(rule => rule.verificationStatus === 'VerifiedScope' && rule.discountCategory)
   const commercial = discountChoices.find(choice => choice.id === 'commercial-5')
+  const fields = definition.fields.filter(field =>
+    (field.key !== 'tradeName' || values.classification !== 'Individual' || !!values.tradeName) &&
+    (field.key !== 'evidence' || values.category !== 'Commercial' || !!values.evidence) &&
+    (field.key !== 'maximum' || values.method !== 'Fixed' || !!values.maximum))
+  const basics = fields.filter(field => field.required || ['email', 'registeredName', 'description', 'taxGroup', 'components', 'effectiveFrom'].includes(field.key))
+  const optional = fields.filter(field => !basics.includes(field) && field.type !== 'custom-values' &&
+    (editing || values[field.key] != null))
+  function editor(field: MasterField) {
+    return <EditorField key={field.key} field={field} id={'master-record-' + field.key}
+      value={values[field.key]} change={value => change(field.key, value)} base={base} menu={menu} kind={definition.key}
+      disabled={disabled} error={errors[field.key]?.[0]} />
+  }
 
   function loadTaxPreset() {
     const publishedChoice = vatChoices.find(choice => choice.id === taxPreset)
@@ -108,10 +118,9 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     } finally { setBusy(false) }
   }
 
-  return <section className="master-panel master-record" aria-labelledby="master-record-heading">
+  return <section className="master-record">
     <div className="master-toolbar">
-      <div><h2 id="master-record-heading" tabIndex={-1} ref={heading}>{initial ? initial.name : 'New ' + singular(definition.label)}</h2>
-        {initial && <p>{initial.code} · Revision {initial.revision}{initial.verificationStatus ? ' · ' + optionLabel(initial.verificationStatus) : ''}</p>}</div>
+      <div>{initial && <p>Revision {initial.revision}{initial.verificationStatus ? ' · ' + optionLabel(initial.verificationStatus) : ''}</p>}</div>
       <div className="master-actions">
         {!editing && definition.canWrite && <Button type="button" onClick={startEdit}>Edit record</Button>}
         <Button type="button" variant="light" disabled={busy} onClick={close}>{editing ? 'Cancel' : 'Close record'}</Button>
@@ -119,6 +128,15 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     </div>
     <form onSubmit={event => void submit(event)}>
       <fieldset className={editing ? 'master-form-grid' : 'master-form-grid master-readonly'} disabled={disabled}>
+        <div className="master-wide master-record-section"><h3>Record identity</h3>
+          <label className="master-check"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} /> Active record</label>
+        </div>
+        <Field id="master-record-code" label="Code" error={errors.code?.[0]}>
+          <Input id="master-record-code" value={code} onChange={e => setCode(e.target.value)} required readOnly={!!initial} maxLength={40} />
+        </Field>
+        <Field id="master-record-name" label="Name" error={errors.name?.[0]}>
+          <Input id="master-record-name" value={name} onChange={e => setName(e.target.value)} required maxLength={160} />
+        </Field>
         {definition.key === 'tax-groups' && !initial && vatChoices.length > 0 && <div className="master-wide master-record-section">
           <h3>Philippine VAT presets</h3>
           <p>Choose the pricing treatment for your company. Review and authorize the rule before activating it.</p>
@@ -152,19 +170,12 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
                 href={rule.source} target="_blank" rel="noreferrer">Official source</a></li>)}</ul>
           </details>}
         </div>}
-        <div className="master-wide master-record-section"><h3>Record identity</h3>
-          <label className="master-check"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} /> Active record</label>
-        </div>
-        <Field id="master-record-code" label="Code" error={errors.code?.[0]}>
-          <Input id="master-record-code" value={code} onChange={e => setCode(e.target.value)} required readOnly={!!initial} maxLength={40} />
-        </Field>
-        <Field id="master-record-name" label="Name" error={errors.name?.[0]}>
-          <Input id="master-record-name" value={name} onChange={e => setName(e.target.value)} required maxLength={160} />
-        </Field>
         {definition.fields.length > 0 && <div className="master-wide master-record-section"><h3>{configurationHeading(definition.key)}</h3></div>}
-        {definition.fields.map(field => <EditorField key={field.key} field={field} id={'master-record-' + field.key}
-          value={values[field.key]} change={value => change(field.key, value)} base={base} menu={menu} kind={definition.key} disabled={disabled}
-          error={errors[field.key]?.[0]} />)}
+        {basics.map(editor)}
+        {optional.length > 0 && <details className="master-nested master-wide" open={optional.some(field => !!errors[field.key]) || undefined}>
+          <summary>Additional details</summary>
+          <div className="master-form-grid">{optional.map(editor)}</div>
+        </details>}
         {!!custom.length && <fieldset className="master-nested master-wide">
           <legend>Custom fields</legend>
           <div className="master-form-grid">{custom.map(row => {

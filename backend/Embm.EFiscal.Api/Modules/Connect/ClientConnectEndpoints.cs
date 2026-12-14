@@ -426,6 +426,7 @@ internal static partial class ClientConnectEndpoints
     {
         link.Id, link.BranchId, link.Name, link.ExternalAccountId, link.ExternalResourceId, link.ExternalResourceName, link.ResourceType,
         link.ConnectorId, link.ConnectorVersionId, connector = Read(version).Name, connectorCode = version.Connector?.Code, version = version.Number,
+        capabilities = Read(version).Capabilities.Where(x => x.Verification == "Development Verified").Select(x => x.Code),
         development = IsMock(version.Adapter), status = version.Connector?.Disabled == true && link.Status != "Disconnected" ? "Suspended" : link.Status,
         link.Authorization, link.MappingStatus, link.MappingVersion, link.LastSuccessfulTest, link.LastError, link.CreatedBy, link.CreatedAt
     };

@@ -46,7 +46,7 @@ export function EditorField({ field, id, value, change, base, menu, kind, disabl
     <option value="">Select an option</option>{options.map(x => <option key={x.value} value={x.value}>{x.label}</option>)}
   </Select>
   if (field.reference) return <Reference id={id} label={field.label} kind={field.reference} base={base} value={text} onChange={change}
-    required={field.required} disabled={disabled} error={error} />
+    required={field.required} disabled={disabled} error={error} searchable />
   if (field.type === 'boolean') return <label className="master-check"><input id={id} type="checkbox" checked={value === true}
     onChange={event => change(event.target.checked)} /> {field.label}</label>
   if (field.type === 'record-types') return <fieldset className="master-nested">

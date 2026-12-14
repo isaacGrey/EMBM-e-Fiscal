@@ -105,7 +105,11 @@ internal sealed partial class MasterRegistry(EfiscalDbContext db)
         db.MasterRevisions.Add(new MasterRevision { SubscriberId = subscriber, CompanyId = company, RecordId = target.Id,
             Revision = target.Revision, Name = target.Name, Data = target.Data, Active = target.Active, EffectiveFrom = effective,
             EffectiveThrough = through, ActorId = actor, At = target.UpdatedAt, Action = action });
-        db.Audit($"MasterData.{definition.Key}.{action}", actor, subscriber, target.Id);
+        db.SecurityAudits.Add(new Modules.Identity.SecurityAudit
+        {
+            Action = $"MasterData.{definition.Key}.{action}", ActorId = actor, SubscriberId = subscriber,
+            CompanyId = company, TargetId = target.Id, At = target.UpdatedAt, StatusCode = row is null ? 201 : 200
+        });
         return target;
     }
 

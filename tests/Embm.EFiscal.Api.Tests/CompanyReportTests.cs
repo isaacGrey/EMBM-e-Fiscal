@@ -16,16 +16,30 @@ public sealed partial class IdentityTenantTests
         var committed = await CommitDocument(owner, fixture, "SalesInvoice", invoice, await DocPreview(owner, fixture, "SalesInvoice", invoice));
         var order = Input(fixture, "SalesOrder") with { Date = today };
         await CommitDocument(owner, fixture, "SalesOrder", order, await DocPreview(owner, fixture, "SalesOrder", order));
+        var invoiceId = committed.GetProperty("id").GetGuid();
+        var invoicePath = fixture.Path + "/SalesInvoice/" + invoiceId;
+        var source = (await Json(owner, invoicePath + "/source-lines")).GetProperty("lines")[0].GetProperty("id").GetGuid();
+        var memo = Input(fixture, "CreditMemo") with
+        {
+            Date = today, SourceDocumentId = invoiceId, AdjustmentKind = "Return", AdjustmentReason = "Fictional return",
+            Lines = [new(fixture.Item, fixture.Unit, "0.25", null, null, null, null, SourceLineId: source)]
+        };
+        await CommitDocument(owner, fixture, "CreditMemo", memo, await DocPreview(owner, fixture, "CreditMemo", memo));
+        await Expect(owner.GetAsync(invoicePath), HttpStatusCode.OK);
 
         var reports = fixture.Path.Replace("/documents", "/reports");
         var period = $"?from={today:yyyy-MM-dd}&through={today:yyyy-MM-dd}";
         var dashboard = await Json(owner, reports + "/dashboard" + period + "&branch=" + fixture.Branch);
         var totals = dashboard.GetProperty("totals").EnumerateArray().ToArray();
-        Assert.Equal(2, totals.Length);
+        Assert.Equal(3, totals.Length);
         Assert.Equal(112m, Assert.Single(totals, row => row.GetProperty("type").GetString() == "SalesInvoice")
             .GetProperty("total").GetDecimal());
-        Assert.NotEmpty(dashboard.GetProperty("activity").EnumerateArray());
-        Assert.Equal(2, dashboard.GetProperty("trend").GetArrayLength());
+        var revenue = Assert.Single(dashboard.GetProperty("revenue").EnumerateArray());
+        Assert.Equal(100m, revenue.GetProperty("grossSales").GetDecimal());
+        Assert.Equal(75m, revenue.GetProperty("netSales").GetDecimal());
+        Assert.Equal(9m, revenue.GetProperty("vat").GetDecimal());
+        Assert.Equal(3, dashboard.GetProperty("trend").GetArrayLength());
+        Assert.Single(dashboard.GetProperty("items").EnumerateArray());
         await Expect(owner.GetAsync(reports + "/dashboard" + period + "&branch=" + Guid.NewGuid()), HttpStatusCode.NotFound);
         await Expect(vendor.GetAsync(reports + "/dashboard" + period), HttpStatusCode.Forbidden);
 
@@ -44,6 +58,25 @@ public sealed partial class IdentityTenantTests
         Assert.Equal(HttpStatusCode.OK, excel.StatusCode);
         Assert.Equal(Modules.MasterData.MasterSpreadsheet.ExcelMediaType, excel.Content.Headers.ContentType?.MediaType);
         await Expect(owner.GetAsync(builder + "&columns=number,secret"), HttpStatusCode.BadRequest);
+        foreach (var report in new[] { "sales-register", "sales-summary", "sales-customer", "sales-item",
+                     "order-register", "memo-register", "vat-summary", "discount-summary", "activity-register" })
+        {
+            var path = reports + "/accounting" + period + "&report=" + report;
+            var payload = await Json(owner, path);
+            Assert.NotEmpty(payload.GetProperty("items").EnumerateArray());
+            Assert.Single(payload.GetProperty("grandTotals").EnumerateArray());
+            await Expect(vendor.GetAsync(path + "&export=pdf"), HttpStatusCode.Forbidden);
+        }
+        var reportPath = reports + "/accounting" + period + "&report=sales-register";
+        using var pdf = await owner.GetAsync(reportPath + "&export=pdf");
+        Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
+        Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+        Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(await pdf.Content.ReadAsByteArrayAsync()));
+        await Expect(owner.GetAsync(reportPath + "&export=xlsx"), HttpStatusCode.OK);
+        var audit = (await Json(owner, reports + "/audit" + period + "&q=SalesInvoice")).GetProperty("items").EnumerateArray();
+        Assert.Contains(audit, entry => entry.GetProperty("description").GetString() == "Viewed Sales Invoice SI-000001");
+        var exports = (await Json(owner, reports + "/audit" + period + "&q=sales-register")).GetProperty("items").EnumerateArray();
+        Assert.Contains(exports, entry => entry.GetProperty("description").GetString()!.StartsWith("Exported Sales Register for "));
 
         var vendorPath = "/api/vendor/monitoring/activity?days=7";
         var activity = await Json(vendor, vendorPath);

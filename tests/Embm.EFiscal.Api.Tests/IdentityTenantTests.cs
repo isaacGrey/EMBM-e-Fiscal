@@ -33,6 +33,7 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
     private readonly string _mail = Path.Combine(Path.GetTempPath(), "efiscal-test-mail", Guid.NewGuid().ToString("N"));
     private readonly string _password = Guid.NewGuid().ToString("N");
     private string _database = "";
+    private CompanySmtpSubmission? _smtpSubmission;
 
     public async Task InitializeAsync()
     {
@@ -527,6 +528,8 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
             ["Billing:EnableSelfServiceCheckout"] = "true"
         })).ConfigureServices(services =>
         {
+            services.AddSingleton<CompanySmtpSubmission>((profile, credentials, message, ct) =>
+                (_smtpSubmission ?? CompanySmtp.SubmitToRelay)(profile, credentials, message, ct));
             services.AddSingleton<IDocumentDeliveryAdapter>(provider => new FaultInjectingDelivery(
                 provider.GetRequiredService<DevelopmentMailPolicy>(), provider.GetRequiredService<IConfiguration>(), this));
             services.AddSingleton<IDocumentPdfRenderer>(provider => new FaultInjectingRenderer(

@@ -38,9 +38,14 @@ function SenderSettings({ base, input, refetch }: { base: string; input: SenderD
   const operation = useOperation()
   const custom = profile.provider === 'custom-smtp'
   const saved = input.profile
-  const canTest = input.smtpApproved && input.smtpPasswordConfigured && !smtpPassword &&
+  const relays = input.smtpRelays ?? []
+  const relayIndex = relays.findIndex(relay => relay.host.toLowerCase() === profile.smtpHost?.toLowerCase() &&
+    relay.port === profile.smtpPort && relay.sender.toLowerCase() === profile.senderEmail.toLowerCase())
+  const sameRelay =
     profile.provider === saved?.provider && profile.smtpHost === saved?.smtpHost && profile.smtpPort === saved?.smtpPort &&
-    profile.senderEmail === saved?.senderEmail && profile.authentication === saved?.authentication && smtpUsername === input.smtpUsername
+    profile.senderEmail === saved?.senderEmail && profile.authentication === saved?.authentication
+  const needsCredentials = custom && (!sameRelay || !input.smtpPasswordConfigured || smtpUsername !== input.smtpUsername)
+  const canTest = input.smtpApproved && input.smtpPasswordConfigured && !smtpPassword && sameRelay && smtpUsername === input.smtpUsername
   const copies = (csv: string) => csv.split(',').map(item => item.trim()).filter(Boolean)
   function changeProvider(provider: string) {
     setProfile({ ...profile, provider, smtpHost: provider === 'custom-smtp' ? '' : null,
@@ -56,6 +61,10 @@ function SenderSettings({ base, input, refetch }: { base: string; input: SenderD
         await api(base + '/sender/validate', 'POST', preferences)
         operation.setStatus('Settings are valid. Sender verification and live connectivity are pending.')
       } else {
+        if (custom && relayIndex < 0) { operation.setError('Choose an SMTP relay approved for this company.'); return }
+        if (needsCredentials && (!smtpUsername.trim() || !smtpPassword)) {
+          operation.setError('Enter the SMTP username and password for this relay.'); return
+        }
         const result = await api<{ revision: number }>(base + '/sender', 'PUT', { expectedRevision: revision, profile: preferences,
           ...(custom && profile.authentication === 'password' && smtpPassword ? { smtpUsername, smtpPassword } : {}) })
         setRevision(result.revision)
@@ -69,7 +78,7 @@ function SenderSettings({ base, input, refetch }: { base: string; input: SenderD
     <Card className="workspace-card"><h2>Email Sender</h2><Badge tone={input.localSenderReady || input.senderVerified ? 'success' : 'warning'}>
       {input.senderVerified ? 'SMTP verified' : input.localSenderReady ? 'Development mailbox ready' : input.profile ? 'Pending provider authorization' : 'Sender setup required'}
     </Badge>
-      <p>Use your company's approved SMTP relay and sender for invoice and credit memo delivery.</p>
+      <p>Save your company’s settings, then send a test email to verify the sender for Sales Invoices and Credit Memos.</p>
       <dl className="workspace-definitions">
         <div><dt>Sender verification</dt><dd>{input.senderVerified ? 'Verified' : 'Pending'}</dd></div>
         <div><dt>Connection status</dt><dd>{input.connectionStatus === 'PendingProviderAuthorization' ? 'Pending provider authorization' : input.connectionStatus}</dd></div>
@@ -89,6 +98,22 @@ function SenderSettings({ base, input, refetch }: { base: string; input: SenderD
             {profile.provider === 'microsoft-365' && <option value="microsoft-365" disabled>Microsoft 365 · authorization pending</option>}
           </Select></Field>
         </div>
+        {custom && relays.length === 0 && <p role="status">An EMBM administrator must approve your company’s SMTP hostname, port and sender email before you can save credentials.</p>}
+        {custom && relays.length > 0 && <Field id="smtp-relay" label="Approved company relay">
+          <Select id="smtp-relay" value={relayIndex < 0 ? '' : String(relayIndex)} onChange={event => {
+            const relay = relays[Number(event.target.value)]
+            if (!event.target.value || !relay) return
+            setProfile({ ...profile, smtpHost: relay.host, smtpPort: relay.port, senderEmail: relay.sender,
+              tlsMode: relay.port === 465 ? 'implicit-tls' : 'starttls', authentication: 'password' })
+            setSmtpUsername(relay.sender)
+            setSmtpPassword('')
+          }}>
+            <option value="">Select a relay</option>
+            {relays.map((relay, index) => <option key={relay.host + relay.port + relay.sender} value={index}>
+              {relay.host} · {relay.port} · {relay.sender}
+            </option>)}
+          </Select>
+        </Field>}
         {custom && <div className="form-grid">
           <Field id="smtp-host" label="SMTP hostname"><Input id="smtp-host" value={profile.smtpHost ?? ''} maxLength={253} required
             onChange={e => setProfile({ ...profile, smtpHost: e.target.value })} /></Field>

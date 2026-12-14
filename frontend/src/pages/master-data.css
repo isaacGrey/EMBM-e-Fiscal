@@ -43,3 +43,8 @@
   border-bottom: 1px solid var(--desk-line, var(--color-line)); padding: .45rem 0; }
 .master-record-section h3 { margin: 0; font-size: .95rem; }
 .master-record input[inputmode="decimal"] { text-align: right; font-variant-numeric: tabular-nums; }
+.master-record-dialog { width: min(54rem, calc(100vw - 2rem)); max-width: none; max-height: 90dvh; overflow-y: auto; }
+.master-record-dialog .master-record { padding-top: .65rem; }
+.master-record-dialog .master-form-grid { row-gap: .9rem; }
+.master-record-dialog .master-nested > summary { cursor: pointer; font-weight: 600; }
+.master-record-dialog .master-nested[open] > .master-form-grid { margin-top: .8rem; }
