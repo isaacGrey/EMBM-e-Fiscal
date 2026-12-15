@@ -798,3 +798,9 @@ The Sales Order and Sales Invoice discount pickers show codes for company discou
 ## Statutory discount comparison
 
 The Sales Invoice PDF separates the statutory discount from the gross VAT breakdown. NAAC retains VAT on the pre-discount amount under RR 13-2020 section 5. On the workbook's PHP 100,000 VAT-exclusive input, invoice previews returned PHP 80,000 for SC and PWD, PHP 90,000 for Solo Parent, and PHP 92,000 for NAAC. The NAAC PDF showed PHP 12,000 VAT and PHP 20,000 discount. The existing verified non-VAT scope for MOV remains in force pending verification of the VAT computation in the workbook. Twelve financial arithmetic tests passed, and Edge verified the five statutory discount choices. No migration is required.
+
+## Linked Credit Memos with withholding
+
+Native Sales Invoice lines with income or VAT withholding are eligible for linked returns and price adjustments. The calculator allocates withholding from the remaining source balances and reverses the exact balance on the final credit. PostgreSQL tests verified partial and final commitment, both withholding amounts, and rejection of an excess credit. Edge verified the source picker and net-credit preview against an existing withheld invoice. No migration is required.
+
+Withholding reversals still require a verified AccountingSuite provider mapping and posted readback. Historical source evidence and CWT-only adjustments are outside this change.

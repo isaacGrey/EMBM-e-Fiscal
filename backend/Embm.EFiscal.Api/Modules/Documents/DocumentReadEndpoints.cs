@@ -106,7 +106,7 @@ internal static partial class DocumentEndpoints
             source = source.Where(x => x.Lines.Any(line => line.Quantity * line.BaseFactor >
                 allocations.Where(a => a.SourceLineId == line.Id).Sum(a => a.Quantity)));
         else
-            source = source.Where(x => x.Lines.Any(line => line.StatutoryDiscount == 0 && line.IncomeWithholding == 0 && line.VatWithholding == 0 &&
+            source = source.Where(x => x.Lines.Any(line => line.StatutoryDiscount == 0 &&
                 line.Total > allocations.Where(a => a.SourceLineId == line.Id).Sum(a => a.Amount) &&
                 (adjustment == "PriceAdjustment" || line.Quantity > allocations.Where(a => a.SourceLineId == line.Id).Sum(a => a.Quantity))));
         var records = await source.OrderByDescending(x => x.Date).ThenByDescending(x => x.CommittedAt).ThenBy(x => x.Id)
@@ -118,7 +118,7 @@ internal static partial class DocumentEndpoints
             var changed = doc.Lines.Any(line => applied.ContainsKey(line.Id));
             var remaining = invoice ? doc.Lines.Sum(line => FinancialMath.Round(
                     line.Total * Math.Max(0, 1m - applied.GetValueOrDefault(line.Id).Quantity / (line.Quantity * line.BaseFactor)), doc.Precision))
-                : doc.Lines.Where(line => line.StatutoryDiscount == 0 && line.IncomeWithholding == 0 && line.VatWithholding == 0 &&
+                : doc.Lines.Where(line => line.StatutoryDiscount == 0 &&
                     (adjustment == "PriceAdjustment" || line.Quantity > applied.GetValueOrDefault(line.Id).Quantity))
                     .Sum(line => Math.Max(0, line.Total - applied.GetValueOrDefault(line.Id).Amount));
             return new SourceChoice(doc.Id.ToString(), doc.Number, doc.Date, SourceReference(doc), doc.Currency,

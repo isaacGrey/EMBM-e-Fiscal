@@ -11,6 +11,47 @@ namespace Embm.EFiscal.Api.Tests;
 
 public sealed partial class IdentityTenantTests
 {
+    [PostgresFact]
+    public async Task LinkedCreditsReverseWithholdingAndCloseTheOriginalLine()
+    {
+        using var owner = await BillingBuyer();
+        var fixture = await PaidCompany(owner, "WITHHELD-RETURN");
+        var invoice = Input(fixture, "SalesInvoice");
+        invoice = invoice with
+        {
+            Lines = [invoice.Lines![0] with { Quantity = "3", UnitPrice = "112", VatPricing = "Inclusive", WhtRate = 1m }],
+            CreditableVatWithholding = true
+        };
+        var posted = await CommitDocument(owner, fixture, "SalesInvoice", invoice,
+            await DocPreview(owner, fixture, "SalesInvoice", invoice));
+        var id = posted.GetProperty("id").GetGuid();
+        var sourcePath = fixture.Path + $"/CreditMemo/customer-sources?customer={invoice.CustomerId}&branch={invoice.BranchId}&on={invoice.Date:yyyy-MM-dd}";
+        Assert.Contains((await Json(owner, sourcePath)).EnumerateArray(),
+            choice => choice.GetProperty("id").GetString() == id.ToString());
+        var original = await Json(owner, fixture.Path + $"/SalesInvoice/{id}/source-lines");
+        var line = original.GetProperty("lines")[0];
+        Assert.True(line.GetProperty("eligibleForCredit").GetBoolean());
+        var credit = Input(fixture, "CreditMemo") with
+        {
+            SourceDocumentId = id, AdjustmentKind = "Return", AdjustmentReason = "Synthetic return",
+            Lines = [new(fixture.Item, fixture.Unit, "1", null, null, null, null, SourceLineId: line.GetProperty("id").GetGuid())]
+        };
+        var partial = await DocPreview(owner, fixture, "CreditMemo", credit);
+        Assert.Equal("1", partial.GetProperty("totals").GetProperty("incomeWithholding").GetString());
+        Assert.Equal("5", partial.GetProperty("totals").GetProperty("vatWithholding").GetString());
+        Assert.Equal("106", partial.GetProperty("totals").GetProperty("amountDue").GetString());
+        await CommitDocument(owner, fixture, "CreditMemo", credit, partial);
+
+        credit = credit with { Lines = [credit.Lines![0] with { Quantity = "2" }] };
+        var final = await DocPreview(owner, fixture, "CreditMemo", credit);
+        Assert.Equal("2", final.GetProperty("totals").GetProperty("incomeWithholding").GetString());
+        Assert.Equal("10", final.GetProperty("totals").GetProperty("vatWithholding").GetString());
+        Assert.Equal("212", final.GetProperty("totals").GetProperty("amountDue").GetString());
+        await CommitDocument(owner, fixture, "CreditMemo", credit, final);
+        Assert.Empty((await Json(owner, sourcePath)).EnumerateArray());
+        await Expect(Mutate(owner, fixture.Path + "/CreditMemo/preview", credit), HttpStatusCode.BadRequest);
+    }
+
     [Theory]
     [InlineData("VAT", "VAT", "VATable", 12)]
     [InlineData("ZRT", "VAT", "ZeroRated", 0)]

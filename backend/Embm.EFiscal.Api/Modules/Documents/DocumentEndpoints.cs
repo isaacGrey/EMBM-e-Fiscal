@@ -260,7 +260,7 @@ internal static partial class DocumentEndpoints
                     usedQuantity = Money(quantity), remainingQuantity = Money(x.Quantity - quantity), total = Money(x.Total),
                     usedAmount = Money(allocations.Amount), remainingAmount = Money(type == "SalesInvoice" ? x.Total - allocations.Amount :
                         FinancialMath.Round(x.Total * Math.Max(0, x.Quantity - quantity) / x.Quantity, doc.Precision)),
-                    eligibleForCredit = x.StatutoryDiscount == 0 && x.IncomeWithholding == 0 && x.VatWithholding == 0,
+                    eligibleForCredit = x.StatutoryDiscount == 0,
                     vatPricing = x.Terms.ValueKind == JsonValueKind.Object && x.Terms.TryGetProperty("inclusive", out var inclusive)
                         ? inclusive.GetBoolean() ? "Inclusive" : "Exclusive" : null,
                     vatCode = x.Terms.ValueKind == JsonValueKind.Object && x.Terms.TryGetProperty("rule", out var rule)

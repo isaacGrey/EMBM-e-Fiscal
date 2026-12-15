@@ -111,7 +111,8 @@ internal sealed class DocumentRelationships(EfiscalDbContext db, IExternalSalesO
     }
 
     public readonly record struct PriorCredit(decimal Quantity, decimal Total, decimal Gross, decimal Discount,
-        decimal Taxable, decimal Exempt, decimal ZeroRated, decimal NonVat, decimal Vat);
+        decimal Taxable, decimal Exempt, decimal ZeroRated, decimal NonVat, decimal Vat,
+        decimal IncomeWithholding = 0m, decimal VatWithholding = 0m);
 
     public async Task<PriorCredit[]> HistoricalCredits(Guid subscriber, Guid company, HistoricalCreditOriginal original, CancellationToken ct)
     {
@@ -128,7 +129,7 @@ internal sealed class DocumentRelationships(EfiscalDbContext db, IExternalSalesO
     }
 
     private static PriorCredit CreditTotals(FiscalDocumentLine x) => new(x.Quantity, x.Total, x.Gross, x.CommercialDiscount,
-        x.VatableSales, x.ExemptSales, x.ZeroRatedSales, x.NonVatSales, x.Vat);
+        x.VatableSales, x.ExemptSales, x.ZeroRatedSales, x.NonVatSales, x.Vat, x.IncomeWithholding, x.VatWithholding);
 
     public async Task<DocumentAllocation[]> CreditInvoice(FiscalDocument document, DocumentInput input, FiscalDocument? original,
         HistoricalCreditOriginal? historical, CancellationToken ct)
@@ -172,7 +173,7 @@ internal sealed class DocumentRelationships(EfiscalDbContext db, IExternalSalesO
             var resolved = historical?.Line ?? billed.GetValueOrDefault(requested.SourceLineId!.Value);
             Need(resolved is not null, "lines", "Choose a line from this invoice.");
             var source = resolved!;
-            Need(source.StatutoryDiscount == 0 && source.IncomeWithholding == 0 && source.VatWithholding == 0,
+            Need(source.StatutoryDiscount == 0 && (historical is null || source.IncomeWithholding == 0 && source.VatWithholding == 0),
                 "lines", "This adjustment requires review of the original statutory or withholding scenario.");
             Need((requested.ItemId == Guid.Empty || requested.ItemId == source.ItemId) && (requested.UnitId is null || requested.UnitId == source.UnitId)
                 && requested.UnitPrice is null && requested.TaxGroupId is null && requested.VatPricing is null && requested.DiscountGroupIds is null && requested.Eligibility is null,
@@ -201,12 +202,18 @@ internal sealed class DocumentRelationships(EfiscalDbContext db, IExternalSalesO
                 source.ExemptSales - prior.Sum(x => x.Exempt), source.ZeroRatedSales - prior.Sum(x => x.ZeroRated),
                 source.NonVatSales - prior.Sum(x => x.NonVat), source.Vat - prior.Sum(x => x.Vat)], document.Precision);
             var ratio = money / remainingAmount;
+            var remainingIncomeWithholding = source.IncomeWithholding - prior.Sum(x => x.IncomeWithholding);
+            var remainingVatWithholding = source.VatWithholding - prior.Sum(x => x.VatWithholding);
+            var settlement = FinancialMath.Allocate(money,
+                [remainingIncomeWithholding, remainingVatWithholding, remainingAmount - remainingIncomeWithholding - remainingVatWithholding],
+                document.Precision);
             var credited = new FiscalDocumentLine { SubscriberId = subscriber, CompanyId = company, DocumentId = document.Id, Position = index + 1,
                 ItemId = source.ItemId, UnitId = source.UnitId, ItemCode = source.ItemCode, Description = source.Description, UnitCode = source.UnitCode,
                 UnitPrice = source.UnitPrice, BaseFactor = source.BaseFactor, Quantity = quantity, Total = money,
                 Gross = FinancialMath.Round((source.Gross - prior.Sum(x => x.Gross)) * ratio, document.Precision),
                 CommercialDiscount = FinancialMath.Round((source.CommercialDiscount - prior.Sum(x => x.Discount)) * ratio, document.Precision),
-                VatableSales = quote[0], ExemptSales = quote[1], ZeroRatedSales = quote[2], NonVatSales = quote[3], Vat = quote[4], Terms = source.Terms };
+                VatableSales = quote[0], ExemptSales = quote[1], ZeroRatedSales = quote[2], NonVatSales = quote[3], Vat = quote[4],
+                IncomeWithholding = settlement[0], VatWithholding = settlement[1], Terms = source.Terms };
             document.Lines.Add(credited);
             allocations.Add(new DocumentAllocation { SubscriberId = subscriber, CompanyId = company, LineId = credited.Id,
                 SourceLineId = historical is null ? source.Id : null, ExternalOrderKey = historical?.AllocationKey,

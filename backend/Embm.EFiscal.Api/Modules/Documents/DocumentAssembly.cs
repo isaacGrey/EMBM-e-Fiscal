@@ -234,7 +234,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             document.DueDate, document.SourceDocumentId, document.ExternalOrderKey, document.PartialFulfillment,
             document.Snapshot.Parties, Header = reviewedHeader, document.Snapshot.Templates, document.Snapshot.Delivery, document.Snapshot.Numbering,
             lines = document.Lines.Select(x => new { x.ItemId, x.UnitId, x.Description, x.Quantity, x.UnitPrice, x.BaseFactor,
-                x.Gross, x.Total, x.Vat, x.Terms }),
+                x.Gross, x.Total, x.Vat, x.IncomeWithholding, x.VatWithholding, x.Terms }),
             links = links.Select(x => new { x.SourceLineId, x.ExternalLineKey, x.Kind, x.Quantity, x.Amount }) });
         return new(document, series, links, confirmation, allowed, permitBlock);
     }
