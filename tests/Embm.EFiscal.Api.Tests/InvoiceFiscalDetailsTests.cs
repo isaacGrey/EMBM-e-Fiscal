@@ -11,6 +11,66 @@ namespace Embm.EFiscal.Api.Tests;
 
 public sealed partial class IdentityTenantTests
 {
+    [Theory]
+    [InlineData("VAT", "VAT", "VATable", 12)]
+    [InlineData("ZRT", "VAT", "ZeroRated", 0)]
+    [InlineData("EXT", "VAT", "VATExempt", 0)]
+    [InlineData("NVT", "NonVAT", "NonVAT", 0)]
+    public void BuiltInVatCodesCalculateWithoutCompanyTaxRecords(string code, string seller, string classification, int expectedVat)
+    {
+        var tax = FinancialRules.BuiltInVat(code, seller, new(2026, 12, 15), "Goods", null,
+            code is "ZRT" or "EXT" ? "Synthetic legal basis for regression testing" : null);
+        var line = new CalculationLine(new MasterRecord(), new PriceSelection(100m, Guid.NewGuid(), 1m, null, null), tax, 1m, 100m);
+        var amounts = FinancialMath.Tax(line, 2);
+        Assert.Equal(classification, tax.Classification);
+        Assert.Equal(code, tax.Rule.Code);
+        Assert.Equal((decimal)expectedVat, amounts.Vat);
+        Assert.Equal(100m + expectedVat, amounts.InvoiceTotal);
+        Assert.Equal(code == "VAT" ? 100m : 0m, amounts.Taxable);
+        Assert.Equal(code == "ZRT" ? 100m : 0m, amounts.ZeroRated);
+        Assert.Equal(code == "EXT" ? 100m : 0m, amounts.Exempt);
+        Assert.Equal(code == "NVT" ? 100m : 0m, amounts.NonVat);
+    }
+
+    [Fact]
+    public void BuiltInVatCodesPreserveSellerAndTransactionChecks()
+    {
+        var date = new DateOnly(2026, 12, 15);
+        Assert.Throws<MasterValidation>(() => FinancialRules.BuiltInVat("NVT", "VAT", date, "Goods", null, null));
+        Assert.Throws<MasterValidation>(() => FinancialRules.BuiltInVat("VAT", "NonVAT", date, "Goods", null, null));
+        Assert.Throws<MasterValidation>(() => FinancialRules.BuiltInVat("ZRT", "NonVAT", date, "Goods", null, "Basis"));
+        Assert.Throws<MasterValidation>(() => FinancialRules.BuiltInVat("ZRT", "VAT", date, "Goods", null, null));
+        Assert.Throws<MasterValidation>(() => FinancialRules.BuiltInVat("EXT", "VAT", date, "Goods", null, null));
+        Assert.Throws<MasterValidation>(() => FinancialRules.BuiltInVat("INVALID", "VAT", date, "Goods", null, null));
+        var export = new EligibilityProof("DirectExport", null, false, false, true, true, false);
+        Assert.Equal("ZRT", FinancialRules.BuiltInVat("ZRT", "VAT", date, "Goods", export, null).Rule.Code);
+        Assert.Throws<MasterValidation>(() => FinancialRules.BuiltInVat("ZRT", "VAT", date, "Services", export, null));
+    }
+
+    [PostgresFact]
+    public async Task BuiltInVatCodesWorkOnInvoiceWithoutTaxGroup()
+    {
+        using var owner = await BillingBuyer();
+        var company = await PaidCompany(owner, "BUILTIN-VAT");
+        var master = MasterPath(company.Subscriber, company.Company);
+        var item = await Add(owner, master, "items", "NO-TAX-GROUP", new { itemType = "Goods", unit = company.Unit, price = "100" });
+        var invoice = Input(company, "SalesInvoice");
+        var line = invoice.Lines![0] with { ItemId = item, UnitPrice = "100", TaxGroupId = null, VatPricing = "Exclusive" };
+        var preview = await DocPreview(owner, company, "SalesInvoice", invoice with
+        {
+            Lines = [line with { VatCode = "VAT" }, line with { VatCode = "ZRT", VatBasis = "Synthetic zero-rating basis" },
+                line with { VatCode = "EXT", VatBasis = "Synthetic exemption basis" }]
+        });
+        var totals = preview.GetProperty("totals");
+        Assert.Equal("100", totals.GetProperty("vatableSales").GetString());
+        Assert.Equal("100", totals.GetProperty("zeroRatedSales").GetString());
+        Assert.Equal("100", totals.GetProperty("vatExemptSales").GetString());
+        Assert.Equal("12", totals.GetProperty("vat").GetString());
+        Assert.Equal("312", totals.GetProperty("total").GetString());
+        var defaultPreview = await DocPreview(owner, company, "SalesInvoice", invoice with { Lines = [line] });
+        Assert.Equal("112", defaultPreview.GetProperty("totals").GetProperty("total").GetString());
+    }
+
     [PostgresFact]
     public async Task FixedLineWhtAndCreditableVatWithholdingCalculateIndependently()
     {

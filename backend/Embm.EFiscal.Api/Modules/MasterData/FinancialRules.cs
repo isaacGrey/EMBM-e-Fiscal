@@ -17,7 +17,6 @@ internal sealed class EffectiveRules(EfiscalDbContext db, IQueryable<MasterRecor
     private readonly Dictionary<Guid, ResolvedRule> cache = [];
     private Dictionary<Guid, FiscalChoice>? publishedLineDiscounts;
     private FiscalDefaultsVersion? publishedDefaults;
-    private List<ResolvedRule>? predefinedTaxRules;
 
     public async Task<ResolvedRule> Find(Guid id, string kind, string field, CancellationToken ct)
     {
@@ -34,40 +33,6 @@ internal sealed class EffectiveRules(EfiscalDbContext db, IQueryable<MasterRecor
         }
         Need(match.Record.Kind == kind, field, "Choose a rule of the applicable type.");
         return match;
-    }
-
-    public async Task<TaxTreatment> TaxForCode(string code, Guid? preferredId, MasterRecord item, MasterRecord? group,
-        EligibilityProof? eligibility, string seller, string? pricing, CancellationToken ct)
-    {
-        var classification = code switch
-        {
-            "VAT" => "VATable", "ZRT" => "ZeroRated", "EXT" => "VATExempt", "NVT" => "NonVAT",
-            _ => throw new MasterValidation("vatCode", "Choose VAT, ZRT, EXT or NVT.")
-        };
-        if (predefinedTaxRules is null)
-        {
-            predefinedTaxRules = [];
-            foreach (var record in await scope.Where(x => x.Kind == "tax-groups").OrderBy(x => x.Code).ToArrayAsync(ct))
-            {
-                var revision = await MasterRegistry.EffectiveRevision(db, record, date, ct);
-                if (revision is not null) predefinedTaxRules.Add(new(record, revision));
-            }
-        }
-        var matching = predefinedTaxRules.Where(rule => rule.Data.Str("classification") == classification &&
-            (rule.Data.Ref("category") is null || rule.Data.Ref("category") == item.Data.Ref("category")) &&
-            (rule.Data.Ref("customerGroup") is null || rule.Data.Ref("customerGroup") == group?.Id))
-            .OrderByDescending(rule => rule.Record.Id == preferredId)
-            .ThenByDescending(rule => rule.Data.Ref("category").HasValue)
-            .ThenByDescending(rule => rule.Data.Ref("customerGroup").HasValue)
-            .ThenByDescending(rule => rule.Data.Str("treatment") == (pricing ?? "Exclusive"))
-            .ThenBy(rule => rule.Record.Code, StringComparer.Ordinal).ToArray();
-        MasterValidation? failure = null;
-        foreach (var rule in matching)
-        {
-            try { return FinancialRules.Tax(rule, item, group, eligibility, date, seller); }
-            catch (MasterValidation error) { failure ??= error; }
-        }
-        throw failure ?? new MasterValidation("vatCode", $"No applicable authorized {code} tax rule is configured for this item and customer on the selected date.");
     }
 
     public async Task<ResolvedRule[]> Discounts(Guid[] ids, CancellationToken ct, bool allowPublished = false, Guid? authorizedItem = null)
@@ -91,6 +56,55 @@ internal sealed class EffectiveRules(EfiscalDbContext db, IQueryable<MasterRecor
 
 internal static class FinancialRules
 {
+    // Stable system identifiers are part of the immutable financial snapshot, not tenant master records.
+    public static TaxTreatment BuiltInVat(string code, string seller, DateOnly date, string itemType,
+        EligibilityProof? eligibility, string? vatBasis)
+    {
+        var (id, classification, name, rate) = code switch
+        {
+            "VAT" => (new Guid("20d5e28a-cc18-4ea8-820d-7a2300000001"), "VATable", "VAT", 12m),
+            "ZRT" => (new Guid("20d5e28a-cc18-4ea8-820d-7a2300000002"), "ZeroRated", "Zero-rated", 0m),
+            "EXT" => (new Guid("20d5e28a-cc18-4ea8-820d-7a2300000003"), "VATExempt", "VAT-exempt", 0m),
+            "NVT" => (new Guid("20d5e28a-cc18-4ea8-820d-7a2300000004"), "NonVAT", "Non-VAT", 0m),
+            _ => throw new MasterValidation("vatCode", "Choose VAT, ZRT, EXT or NVT.")
+        };
+        Need(seller is "VAT" or "NonVAT", "vatCode", "Configure the seller's VAT registration status.");
+        Need(code is not ("VAT" or "ZRT") || seller == "VAT", "vatCode",
+            $"{code} requires a VAT-registered seller.");
+        Need(code != "NVT" || seller == "NonVAT", "vatCode", "NVT requires a non-VAT-registered seller.");
+        var basis = vatBasis?.Trim();
+        Need(basis is null || basis.Length <= 600 && !basis.Any(char.IsControl), "vatBasis",
+            "Enter a VAT basis of up to 600 characters.");
+        string? authority = code == "VAT" ? RegulatoryCatalog.Vat : code == "NVT" ? RegulatoryCatalog.NonVat : null;
+        if (code == "ZRT" && eligibility?.Category == "DirectExport")
+        {
+            Need(itemType == "Goods" && eligibility is { ItemCovered: true, SupportingEvidenceChecked: true } &&
+                date >= RegulatoryCatalog.Find(RegulatoryCatalog.Export)!.SupportedFrom, "vatCode",
+                "ZRT direct export requires qualifying exported goods and supporting evidence.");
+            authority = RegulatoryCatalog.Export;
+        }
+        else if (code == "EXT" && eligibility?.Category == "CoveredPublication")
+        {
+            Need(eligibility is { ItemCovered: true, SupportingEvidenceChecked: true } &&
+                date >= RegulatoryCatalog.Find(RegulatoryCatalog.Books)!.SupportedFrom, "vatCode",
+                "EXT publication requires qualifying publications and supporting evidence.");
+            authority = RegulatoryCatalog.Books;
+        }
+        else if (code is "ZRT" or "EXT")
+            Need(!string.IsNullOrWhiteSpace(basis), "vatBasis",
+                $"Enter the applicable legal or documentary basis for {code} under Line options.");
+        // General ZRT/EXT selections are recorded as accountant-supplied classifications,
+        // not as a platform verification or a government authorization.
+        var components = code == "VAT" ? new[] { new TaxComponent("VAT", "NetSales", rate) } : Array.Empty<TaxComponent>();
+        var snapshot = new RuleSnapshot(id, code, name, 1, null, authority, new
+        {
+            builtIn = true, classification, rate, components, vatBasis = basis,
+            eligibility = code is "ZRT" or "EXT" ? eligibility : null,
+            classificationSource = code is "ZRT" or "EXT" ? "UserDeclared" : "SellerRegistration"
+        });
+        return new(classification, false, MidpointRounding.AwayFromZero, components, snapshot);
+    }
+
     public static TaxTreatment Tax(ResolvedRule selected, MasterRecord item, MasterRecord? group, EligibilityProof? eligibility, DateOnly date, string seller)
     {
         var rule = selected.Data;

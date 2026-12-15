@@ -110,7 +110,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     ? customerCurrency ? customerCurrency + ' · Customer default' : 'Customer default' : 'PHP · Default'
   const firstLine = lines[0]
   const replaceEmptyLine = lines.length === 1 && !firstLine.itemId && firstLine.quantity === '1.00' && !firstLine.unitPrice &&
-    !firstLine.unitId && !firstLine.taxGroupId && !firstLine.vatCodeSelection && !firstLine.whtRate && !firstLine.description && firstLine.discountGroupIds === null &&
+    !firstLine.unitId && !firstLine.taxGroupId && !firstLine.vatCodeSelection && !firstLine.vatBasis && !firstLine.whtRate && !firstLine.description && firstLine.discountGroupIds === null &&
     !firstLine.accountId && !firstLine.projectId && !firstLine.departmentId && !firstLine.locationId && !firstLine.eligibility.category &&
     !Object.keys(firstLine.custom).length
   const amountOnly = credit && header.adjustmentKind === 'PriceAdjustment'
@@ -300,7 +300,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         itemId: line.itemId || '00000000-0000-0000-0000-000000000000', unitId: optional(line.unitId),
         quantity: amountOnly ? null : optional(decimalEntry(line.quantity.trim())),
         unitPrice: credit ? null : optional(decimalEntry(line.unitPrice.trim())),
-        taxGroupId: credit ? null : optional(line.taxGroupId), vatCode: type === 'SalesInvoice' ? optional(line.vatCodeSelection ?? '') : null, vatPricing: !credit && sourcing === "direct" ? optional(line.vatPricing ?? "") : null, discountGroupIds: credit ? null : line.discountGroupIds,
+        taxGroupId: credit ? null : optional(line.taxGroupId), vatCode: type === 'SalesInvoice' ? optional(line.vatCodeSelection ?? '') : null,
+        vatBasis: type === 'SalesInvoice' && ['ZRT', 'EXT'].includes(line.vatCodeSelection ?? '') ? optional(line.vatBasis ?? '') : null, vatPricing: !credit && sourcing === "direct" ? optional(line.vatPricing ?? "") : null, discountGroupIds: credit ? null : line.discountGroupIds,
         eligibility: !credit && line.eligibility.category ? { ...line.eligibility, quantity: optional(line.eligibility.quantity) } : null,
         sourceLineId: optional(line.sourceLineId), externalLineKey: optional(line.externalLineKey),
         whtRate: type === 'SalesInvoice' && line.whtRate ? Number(line.whtRate) : null,

@@ -14,7 +14,8 @@ internal record DocumentLineInput(Guid ItemId, Guid? UnitId, string? Quantity, s
     Guid? AccountId = null, JsonElement? Custom = null, string? ExternalLineKey = null, string? VatPricing = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ExcludeFromCwt = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? WhtRate = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VatCode = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VatCode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VatBasis = null);
 internal record DocumentInput(string? Action, DateOnly Date, Guid BranchId, Guid? CustomerId, string? Currency, Guid? PriceListId,
     DocumentLineInput[]? Lines, Guid[]? DocumentDiscountIds = null, Guid? SourceDocumentId = null, string? ExternalOrderKey = null,
     string? Recipient = null, Guid? PdfTemplateId = null, Guid? EmailTemplateId = null, string? Remarks = null,

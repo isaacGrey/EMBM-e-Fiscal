@@ -9,7 +9,7 @@ internal record CurrencySelection(string Code, int Precision, decimal ExchangeRa
 internal record EligibilityProof(string? Category, string? Quantity, bool IdentityChecked, bool ExclusiveUse, bool ItemCovered,
     bool SupportingEvidenceChecked, bool CompetingPromotion, bool ProgramRequirementsChecked = false, Guid? AuthorizedItemId = null);
 internal record PreviewLine(Guid ItemId, Guid? UnitId, string? Quantity, string? UnitPrice, Guid? TaxGroupId,
-    Guid[]? DiscountGroupIds, EligibilityProof? Eligibility, string? VatPricing = null, string? VatCode = null);
+    Guid[]? DiscountGroupIds, EligibilityProof? Eligibility, string? VatPricing = null, string? VatCode = null, string? VatBasis = null);
 internal record PreviewInput(string? Purpose, DateOnly Date, string? Currency, Guid? CustomerId, Guid? PriceListId,
     PreviewLine[]? Lines, Guid[]? DocumentDiscountIds);
 internal record PriceInput(DateOnly Date, Guid ItemId, Guid? UnitId, string? Quantity, string? Currency, Guid? CustomerId, Guid? PriceListId);

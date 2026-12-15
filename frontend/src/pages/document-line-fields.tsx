@@ -6,7 +6,7 @@ import { EditorField, Reference } from './master-fields'
 
 export type Eligibility = { category: string; quantity: string; identityChecked: boolean; exclusiveUse: boolean; itemCovered: boolean; supportingEvidenceChecked: boolean; competingPromotion: boolean; programRequirementsChecked?: boolean; authorizedItemId?: string }
 export type LineDraft = {
-  key: number; itemId: string; unitId: string; quantity: string; unitPrice: string; taxGroupId: string; vatCodeSelection?: string; vatPricing?: string; discountGroupIds: string[] | null; whtRate?: string
+  key: number; itemId: string; unitId: string; quantity: string; unitPrice: string; taxGroupId: string; vatCodeSelection?: string; vatBasis?: string; vatPricing?: string; discountGroupIds: string[] | null; whtRate?: string
   sourceLineId: string; externalLineKey: string; adjustmentAmount: string; description: string
   projectId: string; departmentId: string; locationId: string; accountId: string; custom: MasterFields; eligibility: Eligibility
 }
@@ -91,7 +91,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
         {source ? <span className="doc-line-value" title={source.description}>{source.itemCode} · {source.description}</span>
           : credit ? <span className="doc-line-value">Original invoice line</span> :
           <Reference base={master} kind="items" id={id + '-item'} label={'Item for line ' + (index + 1)}
-            value={line.itemId} onChange={itemId => change({ itemId, unitId: '', vatPricing: '', ...(fixedVat ? { taxGroupId: '', vatCodeSelection: '' } : {}),
+            value={line.itemId} onChange={itemId => change({ itemId, unitId: '', vatPricing: '', ...(fixedVat ? { taxGroupId: '', vatCodeSelection: '', vatBasis: '' } : {}),
               ...(statutoryPreset ? { eligibility: { ...blankLine(line.key).eligibility, category: statutoryPreset.eligibilityCategory! } } : {}) })} required disabled={linked} />}
       </div>
       {amountOnly ? <span className="doc-line-value" aria-label="Quantity does not change">—</span> : <Field id={id + '-qty'} label="Quantity">
@@ -128,7 +128,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
         </Field>
         {fixedVat ? <Field id={id + '-tax'} label={'VAT code for line ' + (index + 1)}>
           <Select id={id + '-tax'} value={vatCode} disabled={fixedVatLocked}
-            onChange={event => change({ vatCodeSelection: event.target.value, taxGroupId: '',
+            onChange={event => change({ vatCodeSelection: event.target.value, taxGroupId: '', vatBasis: '',
               ...(event.target.value !== 'VAT' && !linked ? { vatPricing: 'Exclusive' } : {}) })}>
             <option value="" disabled>Select VAT code</option>
             {['VAT', 'ZRT', 'EXT', 'NVT'].map(code => <option key={code} value={code}>{code}</option>)}
@@ -165,6 +165,10 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{transactionNumber(value)}</dd></div>)}
         </dl>}
         {!credit && <>
+          {fixedVat && ['ZRT', 'EXT'].includes(line.vatCodeSelection ?? '') && <Field id={id + '-vat-basis'} label={line.vatCodeSelection === 'ZRT' ? 'Zero-rating basis' : 'VAT exemption basis'}>
+            <Input id={id + '-vat-basis'} value={line.vatBasis ?? ''} maxLength={600}
+              onChange={event => change({ vatBasis: event.target.value })} />
+          </Field>}
           <div className="doc-grid">
             <Field id={id + '-description'} label={'Description for line ' + (index + 1)}>
               <Input id={id + '-description'} value={line.description} onChange={event => change({ description: event.target.value })} maxLength={600} />

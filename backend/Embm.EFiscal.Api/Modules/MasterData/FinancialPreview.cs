@@ -52,10 +52,11 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
                 var quantity = FinancialRules.Quantity(line.Quantity);
                 var selectedTax = line.TaxGroupId ?? item.Data.Ref("taxGroup") ?? customer?.Data.Ref("taxGroup") ?? group?.Data.Ref("taxGroup");
                 TaxTreatment tax;
-                if (line.VatCode is not null)
+                if (line.VatCode is not null || input.Purpose == "SalesInvoice" && !selectedTax.HasValue)
                 {
                     Need(input.Purpose == "SalesInvoice" && line.TaxGroupId is null, "vatCode", "Select one predefined VAT code or a tax group.");
-                    tax = await rules.TaxForCode(line.VatCode, selectedTax, item, group, line.Eligibility, taxpayer, line.VatPricing, ct);
+                    tax = FinancialRules.BuiltInVat(line.VatCode ?? (taxpayer == "NonVAT" ? "NVT" : "VAT"),
+                        taxpayer, input.Date, item.Data.Str("itemType") ?? "", line.Eligibility, line.VatBasis);
                 }
                 else
                 {
