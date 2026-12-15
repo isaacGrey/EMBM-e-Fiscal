@@ -92,12 +92,21 @@ internal static class FiscalDefaults
     internal static Guid? LineDiscountId(FiscalChoice choice) =>
         choice.Group == "Discount" && (StatutoryPreset(choice) is not null ||
         choice.Rate is > 0 and <= 100 && (choice.Id == "commercial-5" || choice is { Classification: "Commercial", Treatment: "Line" }))
-            ? new Guid(SHA256.HashData(Encoding.UTF8.GetBytes("efiscal:published-line-discount:" + choice.Id)).AsSpan(0, 16))
+            ? DiscountId(choice.Id)
             : null;
 
     internal static RegulatoryRule? StatutoryPreset(FiscalChoice choice) =>
         choice.Id is RegulatoryCatalog.Senior or RegulatoryCatalog.Pwd or RegulatoryCatalog.SoloParent
             ? RegulatoryCatalog.Find(choice.Id) : null;
+
+    private static Guid DiscountId(string id) =>
+        new(SHA256.HashData(Encoding.UTF8.GetBytes("efiscal:published-line-discount:" + id)).AsSpan(0, 16));
+
+    private static readonly Dictionary<Guid, string> StatutoryDiscountCategories = Choices
+        .Where(choice => StatutoryPreset(choice) is not null)
+        .ToDictionary(choice => DiscountId(choice.Id), choice => StatutoryPreset(choice)!.DiscountCategory!);
+
+    internal static string? StatutoryCategory(Guid id) => StatutoryDiscountCategories.GetValueOrDefault(id);
 
     internal static ResolvedRule LineDiscount(FiscalDefaultsVersion row, FiscalChoice choice, Guid id, Guid? authorizedItem)
     {

@@ -236,6 +236,20 @@ public sealed partial class IdentityTenantTests
         var eligibleSolo = soloLine with { Eligibility = soloLine.Eligibility! with { ProgramRequirementsChecked = true } };
         var soloQuote = await DocPreview(owner, f, type, soloInvoice with { Lines = [eligibleSolo] });
         Assert.Equal("10", soloQuote.GetProperty("totals").GetProperty("statutoryDiscount").GetString());
+        var compactLine = authorized with { Quantity = "1", Eligibility = null };
+        var compact = direct with { AttestedStatutoryIdNumber = "   ", StatutoryIdentity = null, Cwt = null, Lines = [compactLine] };
+        await Expect(Mutate(owner, basePath + "/preview", compact), HttpStatusCode.BadRequest);
+        compact = compact with { AttestedStatutoryIdNumber = "QA-BUYER-ID" };
+        var compactPreview = await DocPreview(owner, f, type, compact);
+        Assert.Equal("20", compactPreview.GetProperty("totals").GetProperty("statutoryDiscount").GetString());
+        await Expect(Mutate(owner, basePath + "/commit", Operation(compact, compactPreview)), HttpStatusCode.BadRequest);
+        var signedCompact = await DocPreview(owner, f, type, compact with { StatutoryIdentity = input.StatutoryIdentity });
+        Assert.Equal(compactPreview.GetProperty("confirmation").GetString(), signedCompact.GetProperty("confirmation").GetString());
+        var compactOrder = Input(f, "SalesOrder") with { Date = today, CustomerId = customer, Lines = [compactLine],
+            AttestedStatutoryIdNumber = "QA-BUYER-ID" };
+        var orderPreview = await DocPreview(owner, f, "SalesOrder", compactOrder);
+        Assert.Equal("20", orderPreview.GetProperty("totals").GetProperty("statutoryDiscount").GetString());
+        await Expect(Mutate(owner, basePath + "/preview", compact with { CustomerId = f.Customer }), HttpStatusCode.BadRequest);
         var before = await Balance(owner, f.Subscriber);
         var preview = await DocPreview(owner, f, type, input);
         Assert.Equal(JsonValueKind.Null, preview.GetProperty("permitBlock").ValueKind);

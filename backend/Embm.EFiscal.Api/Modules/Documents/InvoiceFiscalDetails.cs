@@ -93,7 +93,32 @@ internal static class InvoiceFiscalDetails
             input.Reference!.Trim(), doc.Total, doc.AmountDue - amount, companyRule?.Revision, account);
     }
 
-    public static StatutoryIdentity? Statutory(FiscalDocument doc, DocumentInput input)
+    public static DocumentInput AttestStatutoryId(DocumentInput input, string type, bool canAuthorizeDiscount)
+    {
+        if (input.AttestedStatutoryIdNumber is not { } id) return input;
+        Need(type is "SalesOrder" or "SalesInvoice", "statutoryIdentity", "Use the buyer ID on a Sales Order or Sales Invoice.");
+        Need(canAuthorizeDiscount, "statutoryIdentity", "A user with Manage Discount Groups permission must authorize this discount.");
+        Need(ValidText(id, 80), "statutoryIdentity", "Enter the buyer’s statutory or government-issued ID number.");
+        id = id.Trim();
+        var categories = input.Lines!.Select(line => (line.DiscountGroupIds ?? [])
+            .Select(FiscalDefaults.StatutoryCategory).OfType<string>().Distinct().ToArray()).ToArray();
+        var selected = categories.SelectMany(x => x).Distinct().ToArray();
+        Need(selected.Length == 1, "statutoryIdentity", "Use one supported statutory discount category per transaction.");
+        var identity = input.StatutoryIdentity;
+        Need(identity is null || identity.Category == selected[0] && identity.IdNumber?.Trim() == id,
+            "statutoryIdentity", "Use the same buyer ID and category for the discount and signature.");
+        return input with
+        {
+            StatutoryIdentity = new(selected[0], id, identity?.Signature),
+            Lines = input.Lines!.Select((line, index) => categories[index].Length == 0 ? line : line with
+            {
+                // Submitting the ID with this flow attests eligibility and supporting documents for the full line.
+                Eligibility = new(categories[index][0], null, true, true, true, true, false, true, line.ItemId)
+            }).ToArray()
+        };
+    }
+
+    public static StatutoryIdentity? Statutory(FiscalDocument doc, DocumentInput input, bool committing)
     {
         var categories = doc.Lines
             .Where(line => line.StatutoryDiscount > 0)
@@ -109,7 +134,9 @@ internal static class InvoiceFiscalDetails
             "statutoryIdentity", "Select the same statutory category for the buyer ID and the discounted lines.");
         Need(ValidText(identity!.IdNumber, 80), "statutoryIdentity", "Enter the buyer's statutory or government-issued ID number.");
         var signature = identity.Signature;
-        Need(signature is { Length: > 0 and <= 24 } && signature.All(stroke => stroke is { Length: >= 2 and <= 1_200 } &&
+        var signatureRequired = doc.Type == "SalesInvoice" && (committing || input.AttestedStatutoryIdNumber is null);
+        Need(!signatureRequired && signature is null or { Length: 0 } ||
+            signature is { Length: > 0 and <= 24 } && signature.All(stroke => stroke is { Length: >= 2 and <= 1_200 } &&
             stroke.All(point => point is { X: >= 0 and <= 1000, Y: >= 0 and <= 300 })) &&
             signature.Sum(stroke => stroke.Length) <= 1_200 &&
             signature.Any(stroke => stroke.Any(point => point != stroke[0])),

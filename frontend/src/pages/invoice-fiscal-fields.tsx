@@ -8,9 +8,9 @@ type Point = { x: number; y: number }
 export type StatutoryIdentity = { category: string; idNumber: string; signature: Point[][] }
 export const emptyStatutoryIdentity: StatutoryIdentity = { category: '', idNumber: '', signature: [] }
 
-export function InvoiceFiscalFields({ choices, cwt, changeCwt, identity, changeIdentity }: {
+export function InvoiceFiscalFields({ choices, cwt, changeCwt, identity, changeIdentity, hideIdentity }: {
   choices: CwtChoice[]; cwt: typeof emptyCwt; changeCwt: (value: typeof emptyCwt) => void
-  identity: StatutoryIdentity; changeIdentity: (value: StatutoryIdentity) => void
+  identity: StatutoryIdentity; changeIdentity: (value: StatutoryIdentity) => void; hideIdentity?: boolean
 }) {
   const selected = choices.find(choice => choice.id === cwt.choice)
   const cwtInputs = [
@@ -46,7 +46,7 @@ export function InvoiceFiscalFields({ choices, cwt, changeCwt, identity, changeI
         </>}
       </div>
     </details>
-    <details open={identity.category ? true : undefined}><summary>Statutory discount ID and signature</summary>
+    {!hideIdentity && <details open={identity.category ? true : undefined}><summary>Statutory discount ID and signature</summary>
       <div className="doc-stack">
         <Field id="invoice-discount-id-type" label="Statutory discount category"><Select id="invoice-discount-id-type" value={identity.category}
           onChange={event => changeIdentity({ ...emptyStatutoryIdentity, category: event.target.value })}>
@@ -65,11 +65,11 @@ export function InvoiceFiscalFields({ choices, cwt, changeCwt, identity, changeI
           <SignaturePad value={identity.signature} change={signature => changeIdentity({ ...identity, signature })} />
         </>}
       </div>
-    </details>
+    </details>}
   </>
 }
 
-function SignaturePad({ value, change }: { value: Point[][]; change: (value: Point[][]) => void }) {
+export function SignaturePad({ value, change }: { value: Point[][]; change: (value: Point[][]) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const stroke = useRef<Point[]>([])
   const pointer = useRef<number | null>(null)

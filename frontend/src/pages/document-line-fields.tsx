@@ -72,7 +72,6 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
   }))
   const discountOptions = [{ value: 'none', label: 'No discount' }, ...(multiple ? [{ value: 'multiple', label: 'Multiple discounts' }] : []), ...presets]
   const statutoryPreset = menu?.lineDiscountPresets?.find(x => x.transactionId && discounts?.includes(x.transactionId) && x.eligibilityCategory)
-  const canAuthorize = menu?.definitions.some(x => x.key === 'discount-groups' && x.canWrite)
   function changeDiscounts(ids: string[] | null) {
     const category = menu?.lineDiscountPresets?.find(x => x.transactionId && ids?.includes(x.transactionId) && x.eligibilityCategory)?.eligibilityCategory
     change({ discountGroupIds: ids, ...(category && category !== statutoryPreset?.eligibilityCategory
@@ -142,7 +141,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           title={'Remove line ' + (index + 1)} onClick={remove}><Trash2 aria-hidden="true" size={15} /></Button>}
       </div>
     </div>
-    <details className="doc-line-options" open={!!statutoryPreset || undefined}><summary>Line options</summary>
+    <details className="doc-line-options"><summary>Line options</summary>
       <div className="doc-stack">
         {source && <span>{transactionNumber(source.remainingQuantity)} {source.unitCode} remaining
           {credit && ' · ' + transactionNumber(source.remainingAmount) + ' creditable'}</span>}
@@ -160,20 +159,13 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
               <Input id={id + '-description'} value={line.description} onChange={event => change({ description: event.target.value })} maxLength={600} />
             </Field>
           </div>
-          <label className="doc-check"><input type="checkbox" checked={line.discountGroupIds === null}
+          {!statutoryPreset && <><label className="doc-check"><input type="checkbox" checked={line.discountGroupIds === null}
             onChange={e => changeDiscounts(e.target.checked ? null : [])} /> Use the default line discount</label>
           {line.discountGroupIds && <DiscountSelections base={master} id={id + '-discount'} label="Line discount" values={line.discountGroupIds}
             change={changeDiscounts} presets={presets} />}
-          <details open={!!statutoryPreset || undefined}><summary>Statutory eligibility</summary>
-            {statutoryPreset && (canAuthorize ?
-              <label className="doc-check"><input type="checkbox" disabled={!line.itemId}
-                checked={!!line.itemId && line.eligibility.authorizedItemId === line.itemId}
-                onChange={event => change({ eligibility: { ...line.eligibility,
-                  authorizedItemId: event.target.checked ? line.itemId : undefined } })} />
-                Authorize this statutory discount for the selected item on this transaction</label>
-              : <p>A user with permission to manage Discount Groups must authorize this preset for the transaction.</p>)}
+          <details><summary>Statutory eligibility</summary>
             <Proof id={id} proof={line.eligibility} change={eligibility => change({ eligibility })} />
-          </details>
+          </details></>}
         </>}
         <details><summary>Accounting dimensions</summary>
           <div className="doc-grid">{(['projectId', 'departmentId', 'locationId', 'accountId'] as const).map((key, index) =>
