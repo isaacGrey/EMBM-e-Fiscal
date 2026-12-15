@@ -24,7 +24,7 @@ import { CompanyDashboard } from './company-dashboard'
 import { AccountingReports } from './accounting-reports'
 import { ProviderBilling } from './provider-billing'
 import { RegulatoryAuthorizationWorkspace } from './regulatory-authorization'
-import { BranchSettings, RdoHistory, SecuritySettings, TeamSettings, UserSettings } from './workspace-settings'
+import { BranchSettings, RdoHistory, SecuritySettings, UserSettings } from './workspace-settings'
 import './workspace.css'
 
 const links = [
@@ -63,7 +63,6 @@ const links = [
   { path: 'taxpayer', label: 'Taxpayer Registration', icon: FileText, grant: 'Company.Manage', more: true },
   { path: 'rdo', label: 'Registered RDO', icon: FileText, grant: 'Company.View', more: true },
   { path: 'branches', label: 'Branches', icon: Building2, grant: 'Branch.View' },
-  { path: 'team', label: 'Users & Access', icon: Users, grant: 'Users.Invite' },
   { path: 'roles', label: 'Roles and Permissions', icon: ShieldCheck, more: true },
 ]
 const root = '/portal/client'
@@ -73,7 +72,7 @@ const navigationGroups = [
   { id: 'reports', label: 'Reports', icon: FileText, paths: ['reports', 'reconciliation', 'reports/audit'] },
   { id: 'connections', label: 'Integrations', icon: Settings, paths: [] as string[] },
   { id: 'billing', label: 'Subscription', icon: Wallet, paths: [] as string[] },
-  { id: 'settings', label: 'Settings', icon: Users, paths: ['company', 'documents/numbering', 'documents/delivery', 'delivery', 'rdo', 'branches', 'team'] },
+  { id: 'settings', label: 'Settings', icon: Users, paths: ['company', 'documents/numbering', 'documents/delivery', 'delivery', 'rdo', 'branches'] },
 ]
 type WorkspaceLink = typeof links[number]
 const matchesSection = (path: string, section: string) => path === section || (!!path && section.startsWith(path + '/'))
@@ -221,7 +220,7 @@ function SubscriberWorkspace({ subscriber, active, section, connections, bridge,
   if (['subscription', 'credits', 'billing-history'].includes(section))
     return grants.includes('Billing.View') ? <BillingWorkspace subscriber={subscriber.id} section={section} />
       : <ErrorState>Billing access is unavailable for your role.</ErrorState>
-  if (['subscriber', 'profile', 'security', 'company-setup', 'roles', 'integrations/bir', 'reporting', 'onboarding'].some(path => matchesSection(path, section)))
+  if (['subscriber', 'profile', 'security', 'company-setup', 'roles', 'team', 'integrations/bir', 'reporting', 'onboarding'].some(path => matchesSection(path, section)))
     return <Navigate replace to={root} />
   if (section === 'workstations') return <Navigate replace to={root + '/documents'} />
   let content
@@ -230,12 +229,7 @@ function SubscriberWorkspace({ subscriber, active, section, connections, bridge,
     if (loadingConnections) return <LoadingState label="Checking company connections…" />
     if (!integrationTools(integrationView, connections, bridge)) return <Navigate replace to={root + '/integrations/marketplace'} />
   }
-  if (section === 'team') {
-    const selected = companies.companies.find(company => company.id === active?.companyId)
-    content = grants.includes('Users.Invite') ? <TeamSettings path={base + '/team'} companies={companies.companies}
-      companyTeam={selected ? { path: companyPath + '/team', name: selected.registeredName } : undefined} />
-      : <ErrorState>Team management is unavailable for your role.</ErrorState>
-  } else if (!active) {
+  if (!active) {
     content = <Card className="workspace-card"><h2>Waiting for company setup</h2>
       <p>Your EMBM eFiscal administrator sets up your company file.</p></Card>
   } else if (details.isPending || branches.isPending || (rdos.isEnabled && rdos.isPending)) {
