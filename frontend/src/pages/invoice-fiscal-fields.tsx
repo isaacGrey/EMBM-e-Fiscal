@@ -1,52 +1,15 @@
 import { useEffect, useRef, type PointerEvent } from 'react'
 import { Button, Field, Input, Select } from '@/components/ui'
-import { SearchDropdown } from '@/components/search-dropdown'
-import type { CwtChoice } from '@/lib/document-api'
 
-export const emptyCwt = { choice: '', buyerConfirmed: false, atc: '', classification: '', rate: '', taxBase: '', reference: '' }
+export const emptyCwt = { choice: '', buyerConfirmed: false, atc: '', classification: '', rate: '', taxBase: '', reference: '', useSelectedLines: false }
 type Point = { x: number; y: number }
 export type StatutoryIdentity = { category: string; idNumber: string; signature: Point[][] }
 export const emptyStatutoryIdentity: StatutoryIdentity = { category: '', idNumber: '', signature: [] }
 
-export function InvoiceFiscalFields({ choices, cwt, changeCwt, identity, changeIdentity, hideIdentity, automaticTaxBase }: {
-  choices: CwtChoice[]; cwt: typeof emptyCwt; changeCwt: (value: typeof emptyCwt) => void
-  identity: StatutoryIdentity; changeIdentity: (value: StatutoryIdentity) => void; hideIdentity?: boolean; automaticTaxBase: boolean
+export function InvoiceFiscalFields({ identity, changeIdentity, hideIdentity }: {
+  identity: StatutoryIdentity; changeIdentity: (value: StatutoryIdentity) => void; hideIdentity?: boolean
 }) {
-  const selected = choices.find(choice => choice.id === cwt.choice)
-  const cwtInputs = [
-    ['atc', 'Alphanumeric Tax Code (ATC)', 12],
-    ['classification', 'Income-payment classification', 120],
-    ['rate', 'CWT rate (%)', 12],
-    ['taxBase', 'CWT tax base (PHP)', 28],
-    ['reference', 'Buyer withholding reference', 120],
-  ] as const
   return <>
-    <details><summary>Expanded withholding tax (EWT)</summary>
-      <div className="doc-stack">
-        <Field id="invoice-cwt" label="Expanded withholding tax">
-          <SearchDropdown id="invoice-cwt" label="Expanded withholding tax" value={cwt.choice}
-            options={choices.map(choice => ({ value: choice.id, label: choice.label + (choice.company ? ' · ' + choice.rate + '%' : '') }))}
-            emptyLabel="None" onSearch={() => {}} choose={value => {
-              const choice = choices.find(item => item.id === value)
-              changeCwt({ ...emptyCwt, choice: choice?.id ?? '', rate: choice?.rate?.toString() ?? '',
-                atc: choice?.atc ?? '', classification: choice?.classification ?? '' })
-            }} />
-        </Field>
-        {selected && <>
-          <div className="doc-grid">{cwtInputs.map(([key, title, max]) => <Field key={key} id={'invoice-cwt-' + key} label={title}>
-            <Input id={'invoice-cwt-' + key} value={cwt[key]} maxLength={max}
-              inputMode={key === 'rate' || key === 'taxBase' ? 'decimal' : undefined}
-              readOnly={(key === 'taxBase' && automaticTaxBase) || (key === 'rate' && selected.rate !== null) ||
-                (key === 'atc' && !!selected.atc) || (key === 'classification' && !!selected.classification)}
-              onChange={event => changeCwt({ ...cwt, [key]: event.target.value })} />
-          </Field>)}</div>
-          <label className="doc-check"><input type="checkbox" checked={cwt.buyerConfirmed}
-            onChange={event => changeCwt({ ...cwt, buyerConfirmed: event.target.checked })} />
-            The buyer confirmed their withholding-agent status and the CWT details.
-          </label>
-        </>}
-      </div>
-    </details>
     {!hideIdentity && <details open={identity.category ? true : undefined}><summary>Statutory discount ID and signature</summary>
       <div className="doc-stack">
         <Field id="invoice-discount-id-type" label="Statutory discount category"><Select id="invoice-discount-id-type" value={identity.category}

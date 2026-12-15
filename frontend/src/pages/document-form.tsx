@@ -71,7 +71,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const [emailBody, setEmailBody] = useState<string | null>(null)
   const [recipient, setRecipient] = useState('')
   const [calculation, setCalculation] = useState<{ body: string; result: DocumentPreview } | { body: string; error: string }>()
-  const [withholdingBase, setWithholdingBase] = useState<{ body: string; path: string; amount: string } | { body: string; path: string; error: string }>()
   const [recipientOptions, setRecipientOptions] = useState<{ customer: string; source: string; addresses: string[] }>()
   const [email, setEmail] = useState<EmailPreview>()
   const [pdf, setPdf] = useState('')
@@ -97,7 +96,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const datedCwt = date !== manilaDate()
   const cwtOptions = useQuery({ queryKey: ['invoice-cwt-options', path, date], enabled: type === 'SalesInvoice' && datedCwt && !!date,
     queryFn: () => api<DocumentOptions>(path + '/options?' + new URLSearchParams({ date })), retry: false })
-  const cwtChoices = datedCwt ? cwtOptions.data?.cwtChoices ?? options.cwtChoices.filter(choice => !choice.company) : options.cwtChoices
+  const cwtChoices = (datedCwt ? cwtOptions.data?.cwtChoices ?? [] : options.cwtChoices)
+    .filter(choice => choice.rate !== null && choice.rate > 0 && !!choice.atc && !!choice.classification)
   const message = useQuery({ queryKey: ['document-email-message', path, emailTemplate], enabled: !order && personalizing,
     queryFn: () => api<{ body: string; variables: string[] }>(path + '/email-message' + (emailTemplate ? '?template=' + emailTemplate : '')),
     retry: false })
@@ -274,7 +274,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       return
     }
     if (choice.id !== cwt.choice) {
-      setCwt({ ...emptyCwt, choice: choice.id, rate: choice.rate?.toString() ?? '', atc: choice.atc ?? '', classification: choice.classification ?? '' })
+      setCwt({ ...emptyCwt, choice: choice.id, buyerConfirmed: true, useSelectedLines: true, rate: choice.rate?.toString() ?? '', atc: choice.atc ?? '', classification: choice.classification ?? '' })
       setLines(rows => rows.map(row => ({ ...row, excludeFromCwt: row.key !== line.key })))
     } else setLines(rows => rows.map(row => row.key === line.key ? { ...row, excludeFromCwt: false } : row))
   }
@@ -303,7 +303,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       documentDiscountIds: !credit ? discounts : null, recipient: order ? null : optional(recipient),
       emailTemplateId: order ? null : optional(emailTemplate),
       emailBody: order ? null : emailBody,
-      cwt: type === 'SalesInvoice' && cwt.choice ? cwt : null,
+      cwt: type === 'SalesInvoice' && cwt.choice && lines.some(line => !line.excludeFromCwt) ? cwt : null,
       attestedStatutoryIdNumber: compactCategory ? compactId.trim() : null,
       statutoryIdentity: type !== 'SalesInvoice' ? null : compactCategory
         ? compactSignature.length ? { category: compactCategory, idNumber: compactId.trim(), signature: compactSignature } : null
@@ -330,18 +330,12 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const canPrice = lines.length > 0 && lines.every(line => !!line.itemId && !!(amountOnly ? line.adjustmentAmount.trim() : line.quantity.trim())) &&
     !!branchId && !!date && (!compactCategory || !!compactId.trim()) && (!requireClass || !!chosenClass) && (!credit || !!header.adjustmentReason.trim()) &&
     (sourcing === 'direct' ? !!customerId : sourcing === 'internal' ? !!linked.data : !!external.data && !external.data.financialReview)
-  const automaticWithholdingBase = type === 'SalesInvoice' && cwtChoices.some(choice => choice.id === cwt.choice && choice.atc === 'WC158')
-  const draft = input()
-  const baseBody = automaticWithholdingBase && canPrice ? JSON.stringify({ ...draft, cwt: null }) : ''
-  const baseQuote = withholdingBase?.body === baseBody && withholdingBase.path === path ? withholdingBase : undefined
-  const invoiceCwt = automaticWithholdingBase ? { ...cwt, taxBase: baseQuote && 'amount' in baseQuote ? baseQuote.amount : '' } : cwt
-  const payload = { ...draft, cwt: draft.cwt ? invoiceCwt : null }
-  const canReview = canPrice && (!automaticWithholdingBase || !!baseQuote && 'amount' in baseQuote)
+  const payload = input()
+  const canReview = canPrice
   const body = canReview ? JSON.stringify(payload) : ''
   const review = calculation?.body === body && 'result' in calculation ? calculation.result : undefined
-  const calculationError = baseQuote && 'error' in baseQuote ? baseQuote.error
-    : calculation?.body === body && 'error' in calculation ? calculation.error : ''
-  const calculating = !!baseBody && !baseQuote || !!body && !review && !calculationError
+  const calculationError = calculation?.body === body && 'error' in calculation ? calculation.error : ''
+  const calculating = !!body && !review && !calculationError
   const recipientSource = sourceId || (sourcing === 'external' ? sourceKey : '')
   const authorizedRecipients = recipientOptions?.customer === selectedCustomer && recipientOptions.source === recipientSource
     ? recipientOptions.addresses : []
@@ -353,19 +347,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     calculationRequest.current = { body, promise }
     return promise
   }, [path])
-  useEffect(() => {
-    if (!baseBody) return
-    let cancelled = false
-    const timer = window.setTimeout(async () => {
-      try {
-        const result = await calculate(baseBody)
-        if (!cancelled) setWithholdingBase({ body: baseBody, path, amount: result.coveredCwtSales ?? '' })
-      } catch (failure) {
-        if (!cancelled) setWithholdingBase({ body: baseBody, path, error: errorMessage(failure) })
-      }
-    }, 240)
-    return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [baseBody, calculate, path])
   useEffect(() => {
     if (!body) return
     let cancelled = false
@@ -552,6 +533,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   <span className="doc-note">{lines.length} {lines.length === 1 ? 'line' : 'lines'}</span>
                 </div>
               </div>
+              {type === 'SalesInvoice' && <p className="doc-note">Select EWT only when the buyer has communicated their withholding-agent status and the applicable code and amounts. Your selection records that confirmation and uses the selected lines’ net sales. One EWT code per invoice is supported; use None for uncovered lines.</p>}
               <div className="doc-grid-scroll" role="region" aria-label="Transaction line grid" tabIndex={0}>
               <div className="doc-line-grid doc-column-headings" aria-hidden="true">
                 <span>Item or Service</span><span>Qty</span>
@@ -559,7 +541,9 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 <span>Amount{review ? ' (' + review.currency + ')' : ''}</span>
               </div>
               {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} calculated={review?.lines.find(result => result.position === index + 1)} type={type} master={master} menu={menu.data}
-                cwt={cwt.choice} cwtChoices={cwtChoices} selectCwt={value => changeCwtChoice(cwtChoices.find(choice => choice.id === value), line)}
+                cwt={cwt.choice} cwtChoices={cwt.choice && lines.some(row => row.key !== line.key && !row.excludeFromCwt)
+                  ? cwtChoices.filter(choice => choice.id === cwt.choice) : cwtChoices}
+                selectCwt={value => changeCwtChoice(cwtChoices.find(choice => choice.id === value), line)}
                 linked={sourcing !== 'direct'} insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined}
                 source={line.sourceLineId ? linked.data?.lines.find(x => x.id === line.sourceLineId) :
                   credit && line.externalLineKey ? externalCreditLine(line.externalLineKey) : undefined} amountOnly={amountOnly}
@@ -578,7 +562,11 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   }
                   setLines(current => current.map(item => item.key === line.key ? { ...item, ...value } : item))
                 }}
-                remove={lines.length > 1 || sourcing !== 'direct' ? () => { modify(); setLines(previous => previous.filter(x => x.key !== line.key)) } : undefined} />)}
+                remove={lines.length > 1 || sourcing !== 'direct' ? () => {
+                  modify()
+                  if (lines.every(row => row.key === line.key || row.excludeFromCwt)) setCwt(emptyCwt)
+                  setLines(previous => previous.filter(x => x.key !== line.key))
+                } : undefined} />)}
               </div>
               {compactCategory && <div className="doc-entry-footer">
                 <Field id="doc-discount-buyer-id" label="Discount ID number">
@@ -662,8 +650,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             </div>
             </Tabs.Content>
             {!credit && <Tabs.Content value="tax" className="doc-entry-tabpanel doc-options-panel" data-document-tab="tax" forceMount>
-              {type === 'SalesInvoice' && <InvoiceFiscalFields choices={cwtChoices} cwt={invoiceCwt} automaticTaxBase={automaticWithholdingBase}
-                changeCwt={value => { modify(); if (value.choice !== cwt.choice) setLines(rows => rows.map(row => ({ ...row, excludeFromCwt: false }))); setCwt(value) }} identity={statutoryIdentity}
+              {type === 'SalesInvoice' && <InvoiceFiscalFields identity={statutoryIdentity}
                 changeIdentity={value => { modify(); setStatutoryIdentity(value) }} hideIdentity={!!compactCategory} />}
               <DiscountSelections id="doc-document-discounts" label="Document discount" base={master} values={discounts}
                 change={values => { modify(); setDiscounts(values) }} />

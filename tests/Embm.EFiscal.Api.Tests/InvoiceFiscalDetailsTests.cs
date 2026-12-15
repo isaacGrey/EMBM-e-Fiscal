@@ -62,6 +62,19 @@ public sealed partial class IdentityTenantTests
             };
             var review = await DocPreview(owner, company, "SalesInvoice", form);
             var totals = review.GetProperty("totals");
+            var selectedLines = form with
+            {
+                Lines = [form.Lines![0], form.Lines[0] with { ExcludeFromCwt = true }],
+                Cwt = form.Cwt! with { UseSelectedLines = true, TaxBase = null, Reference = null }
+            };
+            var automatic = await DocPreview(owner, company, "SalesInvoice", selectedLines);
+            Assert.Equal(withheld, automatic.GetProperty("totals").GetProperty("incomeWithholding").GetString());
+            Assert.Equal(withheld, automatic.GetProperty("lines")[0].GetProperty("incomeWithholding").GetString());
+            Assert.Equal("0", automatic.GetProperty("lines")[1].GetProperty("incomeWithholding").GetString());
+            await Expect(Mutate(owner, company.Path + "/SalesInvoice/preview",
+                selectedLines with { Cwt = selectedLines.Cwt! with { BuyerConfirmed = false } }), HttpStatusCode.BadRequest);
+            await Expect(Mutate(owner, company.Path + "/SalesInvoice/preview",
+                selectedLines with { Cwt = selectedLines.Cwt! with { TaxBase = basis } }), HttpStatusCode.BadRequest);
             foreach (var (field, expected) in new[] { ("netSales", basis), ("vat", outputVat),
                 ("incomeWithholding", withheld), ("total", invoiceTotal), ("amountDue", due) })
                 Assert.Equal(expected, totals.GetProperty(field).GetString());

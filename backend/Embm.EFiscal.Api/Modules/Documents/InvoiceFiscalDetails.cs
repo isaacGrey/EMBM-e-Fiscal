@@ -7,7 +7,8 @@ using static Embm.EFiscal.Api.Modules.MasterData.MasterRegistry;
 namespace Embm.EFiscal.Api.Modules.Documents;
 
 internal record CwtInput(string? Choice, bool BuyerConfirmed, string? Atc, string? Classification,
-    string? Rate, string? TaxBase, string? Reference);
+    string? Rate, string? TaxBase, string? Reference,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool UseSelectedLines = false);
 internal record CwtChoice(string Id, string Label, decimal? Rate,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Company = false, string? Atc = null, string? Classification = null);
 internal record CwtSnapshot(string Choice, int DefaultsRevision, bool BuyerConfirmed, string Atc, string Classification,
@@ -68,8 +69,15 @@ internal static class InvoiceFiscalDetails
             ? await CompanyRules(db, doc.SubscriberId, doc.CompanyId, date, id).SingleOrDefaultAsync(ct) : null;
         var choice = CompanyChoice(companyRule) ?? PublishedChoices(defaults).SingleOrDefault(x => x.Id == input.Choice);
         Need(choice is not null, "cwt", "Choose a published or company CWT option, or enter buyer-confirmed CWT.");
-        Need(input.BuyerConfirmed && ValidText(input.Reference, 120),
-            "cwt", "Confirm the buyer's withholding-agent status and enter the supporting reference.");
+        Need(input.BuyerConfirmed, "cwt", "Use withholding information communicated by the buyer.");
+        if (input.UseSelectedLines)
+        {
+            Need(choice!.Company && choice.Atc is not null && ValidText(choice.Classification, 120) && choice.Rate is > 0,
+                "cwt", "Select a configured EWT code with an ATC, classification and rate.");
+            Need(string.IsNullOrWhiteSpace(input.Reference) || ValidText(input.Reference, 120), "cwt", "Enter a valid supporting reference if supplied.");
+        }
+        else
+            Need(ValidText(input.Reference, 120), "cwt", "Enter the supporting reference.");
         var atc = input.Atc?.Trim().ToUpperInvariant();
         Need(atc is { Length: >= 3 and <= 12 } && atc.All(char.IsAsciiLetterOrDigit) && ValidText(input.Classification, 120),
             "cwt", "Enter the ATC and income-payment classification supplied by the buyer.");
@@ -85,15 +93,22 @@ internal static class InvoiceFiscalDetails
         Need(MasterSchema.DecimalText(input.Rate, out var rate) && rate > 0 && rate <= 100 &&
             decimal.Round(rate, 4) == rate && (choice!.Rate is null || rate == choice.Rate), "cwt", "Enter the applicable CWT rate for this choice.");
         var bases = CoveredSales(doc, lines);
-        Need(MasterSchema.DecimalText(input.TaxBase, out var basis) && basis > 0 &&
-            FinancialMath.Round(basis, doc.Precision) == basis && basis <= bases.Sum(),
-            "cwt", "Enter a positive buyer-confirmed tax base up to the covered lines’ sales net of VAT.");
+        decimal basis;
+        if (input.UseSelectedLines)
+        {
+            Need(string.IsNullOrWhiteSpace(input.TaxBase), "cwt", "The selected lines determine the tax base.");
+            basis = bases.Sum();
+        }
+        else
+            Need(MasterSchema.DecimalText(input.TaxBase, out basis), "cwt", "Enter the buyer-confirmed tax base.");
+        Need(basis > 0 && FinancialMath.Round(basis, doc.Precision) == basis && basis <= bases.Sum(),
+            "cwt", "Withholding requires a positive tax base up to the covered lines’ sales net of VAT.");
         var amount = FinancialMath.Round(basis * rate / 100m, doc.Precision);
         Need(amount > 0, "cwt", "The entered base and rate round to zero withholding.");
         var allocation = FinancialMath.Allocate(amount, bases, doc.Precision);
         for (var i = 0; i < allocation.Length; i++) doc.Lines[i].IncomeWithholding += allocation[i];
         return new(choice!.Id, defaults.Revision, true, atc!, input.Classification!.Trim(), rate, basis, amount,
-            input.Reference!.Trim(), doc.Total, doc.AmountDue - amount, companyRule?.Revision, account);
+            input.Reference?.Trim() ?? "", doc.Total, doc.AmountDue - amount, companyRule?.Revision, account);
     }
 
     public static DocumentInput AttestStatutoryId(DocumentInput input, string type, bool canAuthorizeDiscount)
