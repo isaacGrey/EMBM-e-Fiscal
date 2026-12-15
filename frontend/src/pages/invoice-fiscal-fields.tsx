@@ -8,9 +8,9 @@ type Point = { x: number; y: number }
 export type StatutoryIdentity = { category: string; idNumber: string; signature: Point[][] }
 export const emptyStatutoryIdentity: StatutoryIdentity = { category: '', idNumber: '', signature: [] }
 
-export function InvoiceFiscalFields({ choices, cwt, changeCwt, identity, changeIdentity, hideIdentity }: {
+export function InvoiceFiscalFields({ choices, cwt, changeCwt, identity, changeIdentity, hideIdentity, automaticTaxBase }: {
   choices: CwtChoice[]; cwt: typeof emptyCwt; changeCwt: (value: typeof emptyCwt) => void
-  identity: StatutoryIdentity; changeIdentity: (value: StatutoryIdentity) => void; hideIdentity?: boolean
+  identity: StatutoryIdentity; changeIdentity: (value: StatutoryIdentity) => void; hideIdentity?: boolean; automaticTaxBase: boolean
 }) {
   const selected = choices.find(choice => choice.id === cwt.choice)
   const cwtInputs = [
@@ -36,7 +36,8 @@ export function InvoiceFiscalFields({ choices, cwt, changeCwt, identity, changeI
           <div className="doc-grid">{cwtInputs.map(([key, title, max]) => <Field key={key} id={'invoice-cwt-' + key} label={title}>
             <Input id={'invoice-cwt-' + key} value={cwt[key]} maxLength={max}
               inputMode={key === 'rate' || key === 'taxBase' ? 'decimal' : undefined}
-              readOnly={(key === 'rate' && selected.rate !== null) || (key === 'atc' && !!selected.atc) || (key === 'classification' && !!selected.classification)}
+              readOnly={(key === 'taxBase' && automaticTaxBase) || (key === 'rate' && selected.rate !== null) ||
+                (key === 'atc' && !!selected.atc) || (key === 'classification' && !!selected.classification)}
               onChange={event => changeCwt({ ...cwt, [key]: event.target.value })} />
           </Field>)}</div>
           <label className="doc-check"><input type="checkbox" checked={cwt.buyerConfirmed}

@@ -124,6 +124,14 @@ public sealed partial class IdentityTenantTests
         var selection = new CwtInput(cwt.ToString(), true, "QA123", "Synthetic classification", "2", "95", "QA-REFERENCE");
         var original = Input(first, type);
         var invoice = original with { Cwt = selection, Lines = [original.Lines![0] with { TaxGroupId = vat, DiscountGroupIds = [discount] }] };
+        var basePreview = await DocPreview(owner, first, type, invoice with
+        {
+            Cwt = null,
+            Lines = [invoice.Lines![0], invoice.Lines[0] with { ExcludeFromCwt = true }]
+        });
+        Assert.Equal("95", basePreview.GetProperty("coveredCwtSales").GetString());
+        Assert.Equal("190", basePreview.GetProperty("totals").GetProperty("netSales").GetString());
+        Assert.Equal("0", basePreview.GetProperty("totals").GetProperty("incomeWithholding").GetString());
         var quote = await DocPreview(owner, first, type, invoice);
         var amounts = quote.GetProperty("totals");
         Assert.Equal("5", amounts.GetProperty("commercialDiscount").GetString());

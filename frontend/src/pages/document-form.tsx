@@ -71,6 +71,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const [emailBody, setEmailBody] = useState<string | null>(null)
   const [recipient, setRecipient] = useState('')
   const [calculation, setCalculation] = useState<{ body: string; result: DocumentPreview } | { body: string; error: string }>()
+  const [withholdingBase, setWithholdingBase] = useState<{ body: string; path: string; amount: string } | { body: string; path: string; error: string }>()
   const [recipientOptions, setRecipientOptions] = useState<{ customer: string; source: string; addresses: string[] }>()
   const [email, setEmail] = useState<EmailPreview>()
   const [pdf, setPdf] = useState('')
@@ -326,13 +327,21 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       })),
     }
   }
-  const canReview = lines.length > 0 && lines.every(line => !!line.itemId && !!(amountOnly ? line.adjustmentAmount.trim() : line.quantity.trim())) &&
+  const canPrice = lines.length > 0 && lines.every(line => !!line.itemId && !!(amountOnly ? line.adjustmentAmount.trim() : line.quantity.trim())) &&
     !!branchId && !!date && (!compactCategory || !!compactId.trim()) && (!requireClass || !!chosenClass) && (!credit || !!header.adjustmentReason.trim()) &&
     (sourcing === 'direct' ? !!customerId : sourcing === 'internal' ? !!linked.data : !!external.data && !external.data.financialReview)
-  const body = canReview ? JSON.stringify(input()) : ''
+  const automaticWithholdingBase = type === 'SalesInvoice' && cwtChoices.some(choice => choice.id === cwt.choice && choice.atc === 'WC158')
+  const draft = input()
+  const baseBody = automaticWithholdingBase && canPrice ? JSON.stringify({ ...draft, cwt: null }) : ''
+  const baseQuote = withholdingBase?.body === baseBody && withholdingBase.path === path ? withholdingBase : undefined
+  const invoiceCwt = automaticWithholdingBase ? { ...cwt, taxBase: baseQuote && 'amount' in baseQuote ? baseQuote.amount : '' } : cwt
+  const payload = { ...draft, cwt: draft.cwt ? invoiceCwt : null }
+  const canReview = canPrice && (!automaticWithholdingBase || !!baseQuote && 'amount' in baseQuote)
+  const body = canReview ? JSON.stringify(payload) : ''
   const review = calculation?.body === body && 'result' in calculation ? calculation.result : undefined
-  const calculationError = calculation?.body === body && 'error' in calculation ? calculation.error : ''
-  const calculating = !!body && !review && !calculationError
+  const calculationError = baseQuote && 'error' in baseQuote ? baseQuote.error
+    : calculation?.body === body && 'error' in calculation ? calculation.error : ''
+  const calculating = !!baseBody && !baseQuote || !!body && !review && !calculationError
   const recipientSource = sourceId || (sourcing === 'external' ? sourceKey : '')
   const authorizedRecipients = recipientOptions?.customer === selectedCustomer && recipientOptions.source === recipientSource
     ? recipientOptions.addresses : []
@@ -344,6 +353,19 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     calculationRequest.current = { body, promise }
     return promise
   }, [path])
+  useEffect(() => {
+    if (!baseBody) return
+    let cancelled = false
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await calculate(baseBody)
+        if (!cancelled) setWithholdingBase({ body: baseBody, path, amount: result.coveredCwtSales ?? '' })
+      } catch (failure) {
+        if (!cancelled) setWithholdingBase({ body: baseBody, path, error: errorMessage(failure) })
+      }
+    }, 240)
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [baseBody, calculate, path])
   useEffect(() => {
     if (!body) return
     let cancelled = false
@@ -369,9 +391,9 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         setRecipientOptions({ customer: selectedCustomer, source: recipientSource, addresses: result.recipients })
         return result
       } else if (kind === 'pdf') {
-        const bytes = await apiBlob(path + '/pdf-preview', 'POST', input())
+        const bytes = await apiBlob(path + '/pdf-preview', 'POST', payload)
         setPdf(URL.createObjectURL(bytes))
-      } else setEmail(await api<EmailPreview>(path + '/email-preview', 'POST', input()))
+      } else setEmail(await api<EmailPreview>(path + '/email-preview', 'POST', payload))
     } catch (failure) { setError(errorMessage(failure)) }
     finally { setBusy('') }
   }
@@ -389,7 +411,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     attempted.current = approved
     setConfirm(undefined); setBusy('commit'); setError('')
     try {
-      const result = await api<DocumentReceipt>(path + '/commit', 'POST', { key: operation.current, confirmation: approved.confirmation, document: input() })
+      const result = await api<DocumentReceipt>(path + '/commit', 'POST', { key: operation.current, confirmation: approved.confirmation, document: payload })
       await done(result)
     } catch (failure) {
       if (!(failure instanceof ApiError) || failure.status >= 500) {
@@ -640,7 +662,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             </div>
             </Tabs.Content>
             {!credit && <Tabs.Content value="tax" className="doc-entry-tabpanel doc-options-panel" data-document-tab="tax" forceMount>
-              {type === 'SalesInvoice' && <InvoiceFiscalFields choices={cwtChoices} cwt={cwt}
+              {type === 'SalesInvoice' && <InvoiceFiscalFields choices={cwtChoices} cwt={invoiceCwt} automaticTaxBase={automaticWithholdingBase}
                 changeCwt={value => { modify(); if (value.choice !== cwt.choice) setLines(rows => rows.map(row => ({ ...row, excludeFromCwt: false }))); setCwt(value) }} identity={statutoryIdentity}
                 changeIdentity={value => { modify(); setStatutoryIdentity(value) }} hideIdentity={!!compactCategory} />}
               <DiscountSelections id="doc-document-discounts" label="Document discount" base={master} values={discounts}

@@ -30,7 +30,7 @@ internal static class DocumentDtos
         vatWithholding = Money(line.VatWithholding), netSales = Money(line.Total - line.Vat), total = Money(line.Total), line.Terms
     };
 
-    public static async Task<object> Preview(PreparedDocument prepared, long? balance, ManualBillingTerm? billing, DocumentCommitService service,
+    public static async Task<object> Preview(PreparedDocument prepared, DocumentInput input, long? balance, ManualBillingTerm? billing, DocumentCommitService service,
         CancellationToken ct)
     {
         var doc = prepared.Document;
@@ -43,6 +43,8 @@ internal static class DocumentDtos
             doc.Type, doc.Date, doc.DueDate, doc.Currency, doc.Precision, exchangeRate = Money(doc.ExchangeRate),
             doc.CustomerId, doc.CustomerCode, doc.CustomerName, doc.SourceDocumentId, doc.ExternalOrderNumber,
             documentNumber = (string?)null, seriesConfigured = prepared.Series is not null, prepared.PermitBlock, header.SalePayment, totals = Totals(doc),
+            coveredCwtSales = doc.Type == "SalesInvoice" && doc.Currency == "PHP"
+                ? Money(InvoiceFiscalDetails.CoveredSales(doc, input.Lines!).Sum()) : null,
             parties = doc.Snapshot.Parties, lines = doc.Lines.Select(Line), recipients = prepared.Recipients, delivery.Recipient,
             senderConfigured = await service.SenderReady(doc, delivery, ct),
             senderProvider = delivery.Sender?.Provider,

@@ -780,3 +780,9 @@ Published commercial line discounts can now be selected directly in either trans
 The verified Senior Citizen medicine, PWD medicine, and Solo Parent presets now open the eligibility fields when selected directly in Sales Orders and Sales Invoices. A user with company Discount Groups management permission can authorize the selected item on the transaction. The server enforces that permission and the existing eligibility and invoice evidence checks. PostgreSQL tests verified direct medicine discounts on both document types, rejection of missing authorization or evidence, and the additional Solo Parent program confirmation.
 
 Direct statutory discounts now show one shared buyer ID field in transaction entry. An authorized user's ID entry attests that the supporting evidence and eligibility were checked for the full discounted line. The server still validates the selected program, company permission, buyer and item scope. The Sales Invoice signature moved to final issuance review, so totals can be calculated from the ID entry. Edge verified the simplified entry for all three presets on both forms. Three PostgreSQL regression tests passed, including ID-only calculation and rejection of unsigned invoice commitment.
+
+## Automatic WC158 base in Sales Invoices
+
+Selecting WC158 fills the tax base from the authoritative PHP invoice preview, which sums covered lines after discounts and before VAT. Line coverage and invoice amount changes refresh the base. Applying withholding still requires buyer confirmation and a supporting reference, and commitment validates the base against current covered sales.
+
+The Release API and production frontend builds passed. Three PostgreSQL invoice tests passed, including a preview with one covered and one excluded discounted line. Edge verified automatic base calculation, line exclusion, quantity changes, and withholding totals in the local app. No migration is required.
