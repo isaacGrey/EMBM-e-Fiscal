@@ -323,6 +323,23 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             var percentageTaxSales = mixedNonVat ? document.Lines.Where(PercentageTaxSale).Sum(line => line.NonVatSales) : 0m;
             var discount = document.CommercialDiscount + document.StatutoryDiscount;
             var sales = document.Total + discount;
+            var statutoryBreakdown = parties.Seller.VatStatus == "VAT" && document.StatutoryDiscount > 0m;
+            var taxableBeforeStatutory = document.VatableSales;
+            var exemptBeforeStatutory = document.ExemptSales;
+            var zeroRatedBeforeStatutory = document.ZeroRatedSales;
+            if (statutoryBreakdown)
+            {
+                foreach (var line in document.Lines.Where(line => line.StatutoryDiscount > 0m))
+                {
+                    var classification = line.Terms.Str("classification");
+                    if (classification == "VATExempt" || line.Terms.Num("statutoryVatRelief") > 0m || line.ExemptSales > 0m)
+                        exemptBeforeStatutory += line.StatutoryDiscount;
+                    else if (classification == "VATable")
+                        taxableBeforeStatutory += line.StatutoryDiscount;
+                    else if (classification == "ZeroRated")
+                        zeroRatedBeforeStatutory += line.StatutoryDiscount;
+                }
+            }
             var showReceipt = vat || parties.Seller.VatStatus == "NonVAT" && percentageTaxSales == 0m;
             var receiptWords = showReceipt ? InvoiceAmountWords.Format(document.AmountDue, document.Currency, document.Precision) : "";
             var totalsHeight = Leading * (vat ? 10 : percentageTaxSales != 0m ? 8 : 6) + 28;
@@ -336,14 +353,17 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
                         Leading * Wrap("THIS DOCUMENT IS NOT VALID\nFOR CLAIM OF INPUT TAX", bold, width * .43).Count;
                 totalsHeight = Math.Max(totalsHeight, leftHeight);
             }
+            if (statutoryBreakdown) totalsHeight += Leading + 5;
             Ensure(totalsHeight);
             var top = y;
             var divider = x + width * .47;
-            if (vat)
+            if (vat || statutoryBreakdown)
             {
-                foreach (var (taxLabel, amount) in new (string, decimal)[] { ("VATable Sales", document.VatableSales), ("VAT", document.Vat),
-                    ("Zero-Rated Sales", document.ZeroRatedSales), ("VAT-Exempt Sales", document.ExemptSales) })
+                foreach (var (taxLabel, amount) in new (string, decimal)[] { ("VATable Sales", taxableBeforeStatutory), ("VAT", document.Vat),
+                    ("Zero-Rated Sales", zeroRatedBeforeStatutory), ("VAT-Exempt Sales", exemptBeforeStatutory) })
                     AnnexRow(x, width * .42, [.59, .41], [taxLabel, PrintMoney(document, amount)]);
+                if (statutoryBreakdown)
+                    AnnexRow(x, width * .42, [.59, .41], ["Less: Statutory Discount", PrintMoney(document, document.StatutoryDiscount)]);
             }
             else if (mixedNonVat)
             {

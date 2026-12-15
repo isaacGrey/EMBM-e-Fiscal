@@ -155,6 +155,8 @@ The company master-data menu returns `lineDiscountPresets` with transaction IDs 
 
 The simplified document flow sends `attestedStatutoryIdNumber` for a directly selected statutory preset. The user attests they checked the ID, supporting documents and eligibility for the full discounted quantity. The server requires company discount management permission, derives the category from the preset, and applies the existing item, buyer, and statutory checks. Split partially eligible quantities into separate lines. Sales Invoice previews can calculate before signature capture. The invoice commitment still validates the buyer signature captured at final review. The reviewed calculation pins the ID and financial terms, and the final snapshot pins the signature. Sales Orders require no signature.
 
+For qualifying National Athletes and Coaches sales, the calculator applies the statutory discount to the VAT-exclusive amount and retains applicable VAT on the price before that discount, per RR 13-2020 section 5. The invoice PDF displays statutory discounts separately from the gross VAT breakdown. The calculation API continues to expose net sales buckets.
+
 New Sales Invoices pin the shared layout version at commitment. The template version advances when paper size or appearance changes. The chart of accounts is a company-scoped master list with CSV/XLSX import. Sales lines can select an active account from that list. The client wallet directory supports lookup by subscriber or company name and uses the existing permission-gated, idempotent credit adjustment API.
 
 

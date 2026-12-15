@@ -73,14 +73,19 @@ internal static class FinancialMath
         var regularDiscount = statutory - exemptDiscount;
         var net = Round(unroundedNet, precision, tax.Rounding) - regularDiscount;
         var taxable = tax.Classification == "VATable" ? net : 0;
+        // RR 13-2020 section 5 adds back VAT on the selling price before the NAAC discount.
+        var athleteDiscount = line.Discounts.Where(x => x.Scope == "Statutory" && x.Rule.Authority == RegulatoryCatalog.AthleteCoach)
+            .Sum(x => x.Amount);
+        var vatBase = tax.Classification == "VATable" ? taxable + athleteDiscount : 0m;
         var exempt = (tax.Classification == "VATExempt" ? net : 0) + line.StatutoryBase - exemptDiscount;
-        var vat = tax.Inclusive && regularDiscount == 0 ? quote - net : Round(taxable * vatRate, precision, tax.Rounding);
+        var vat = tax.Inclusive && regularDiscount == athleteDiscount ? quote - net - athleteDiscount
+            : Round(vatBase * vatRate, precision, tax.Rounding);
         var total = net + vat + line.StatutoryBase - exemptDiscount;
         var income = Withholding(tax, "CreditableWithholding", net + line.StatutoryBase - exemptDiscount, total, precision);
         var vatWithholding = Withholding(tax, "WithholdingVAT", net + line.StatutoryBase - exemptDiscount, total, precision);
         MasterRegistry.Need(income + vatWithholding <= total, "tax", "Withholding exceeds the invoice total.");
         return new(taxable, exempt, tax.Classification == "ZeroRated" ? net : 0, tax.Classification == "NonVAT" ? net : 0,
-            vat, total, income, vatWithholding, tax.Inclusive ? 0 : total - (unroundedNet - regularDiscount + taxable * vatRate + line.StatutoryBase - exemptDiscount));
+            vat, total, income, vatWithholding, tax.Inclusive ? 0 : total - (unroundedNet - regularDiscount + vatBase * vatRate + line.StatutoryBase - exemptDiscount));
     }
 
     private static decimal Withholding(TaxTreatment tax, string kind, decimal net, decimal total, int precision)

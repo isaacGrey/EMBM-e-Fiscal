@@ -794,3 +794,7 @@ The Sales Invoice PDF prints the total amount due under the receipt acknowledgme
 ## Discount codes in transaction entry
 
 The Sales Order and Sales Invoice discount pickers show codes for company discount groups and published presets. Descriptions remain searchable and appear on hover. The frontend build and Edge checks passed for both forms.
+
+## Statutory discount comparison
+
+The Sales Invoice PDF separates the statutory discount from the gross VAT breakdown. NAAC retains VAT on the pre-discount amount under RR 13-2020 section 5. On the workbook's PHP 100,000 VAT-exclusive input, invoice previews returned PHP 80,000 for SC and PWD, PHP 90,000 for Solo Parent, and PHP 92,000 for NAAC. The NAAC PDF showed PHP 12,000 VAT and PHP 20,000 discount. The existing verified non-VAT scope for MOV remains in force pending verification of the VAT computation in the workbook. Twelve financial arithmetic tests passed, and Edge verified the five statutory discount choices. No migration is required.

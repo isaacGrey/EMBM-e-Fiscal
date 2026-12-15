@@ -202,11 +202,14 @@ public sealed partial class IdentityTenantTests
 public sealed class FinancialMathTests
 {
     [Theory]
-    [InlineData("AthleteCoach", RegulatoryCatalog.AthleteCoach, "VATable", "ReduceBase", 20, 89600)]
-    [InlineData("SoloParent", RegulatoryCatalog.SoloParent, "VATable", "VATExempt", 10, 90000)]
-    [InlineData("MedalOfValor", RegulatoryCatalog.MedalOfValor, "NonVAT", "ReduceBase", 20, 80000)]
+    [InlineData("SeniorCitizen", RegulatoryCatalog.Senior, "VATable", "VATExempt", 20, 80000, true)]
+    [InlineData("PWD", RegulatoryCatalog.Pwd, "VATable", "VATExempt", 20, 80000, false)]
+    [InlineData("AthleteCoach", RegulatoryCatalog.AthleteCoach, "VATable", "ReduceBase", 20, 92000, true)]
+    [InlineData("AthleteCoach", RegulatoryCatalog.AthleteCoach, "VATable", "ReduceBase", 20, 92000, false)]
+    [InlineData("SoloParent", RegulatoryCatalog.SoloParent, "VATable", "VATExempt", 10, 90000, true)]
+    [InlineData("MedalOfValor", RegulatoryCatalog.MedalOfValor, "NonVAT", "ReduceBase", 20, 80000, false)]
     public void StatutoryProgramsRequireSeparateEvidenceAndKeepTheirOwnVatTreatment(string category, string authority,
-        string classification, string taxTreatment, int rate, int total)
+        string classification, string taxTreatment, int rate, int total, bool inclusive)
     {
         var item = new MasterRecord { Name = "Synthetic covered goods", Data = JsonSerializer.SerializeToElement(new { itemType = "Goods" }) };
         var customer = new MasterRecord { Data = JsonSerializer.SerializeToElement(new { classification = "Individual" }) };
@@ -218,16 +221,19 @@ public sealed class FinancialMathTests
         }) };
         var selected = new ResolvedRule(record, revision);
         var taxable = classification == "VATable";
-        var tax = new TaxTreatment(classification, taxable, MidpointRounding.AwayFromZero,
+        var tax = new TaxTreatment(classification, inclusive, MidpointRounding.AwayFromZero,
             taxable ? [new("VAT", "NetSales", 12m)] : [], selected.Snapshot());
-        var line = new CalculationLine(item, new(0, Guid.Empty, 1m, null, null), tax, 1m, taxable ? 112000m : 100000m);
+        var line = new CalculationLine(item, new(0, Guid.Empty, 1m, null, null), tax, 1m, inclusive ? 112000m : 100000m);
         var eligibility = new EligibilityProof(category, null, true, true, true, true, false);
         var date = new DateOnly(2026, 12, 1);
-        Assert.Throws<MasterValidation>(() => FinancialRules.ApplyLine(line, selected, eligibility, customer, null, date, 2));
+        Assert.Throws<MasterValidation>(() => FinancialRules.ApplyLine(line, selected, eligibility with { IdentityChecked = false }, customer, null, date, 2));
+        if (authority is not (RegulatoryCatalog.Senior or RegulatoryCatalog.Pwd))
+            Assert.Throws<MasterValidation>(() => FinancialRules.ApplyLine(line, selected, eligibility, customer, null, date, 2));
         FinancialRules.ApplyLine(line, selected, eligibility with { ProgramRequirementsChecked = true }, customer, null, date, 2);
         var actual = FinancialMath.Tax(line, 2);
         Assert.Equal(total, actual.InvoiceTotal);
-        Assert.Equal(category == "AthleteCoach" ? 9600m : 0m, actual.Vat);
+        Assert.Equal(category == "AthleteCoach" ? 12000m : 0m, actual.Vat);
+        Assert.Equal(rate * 1000m, Assert.Single(line.Discounts).Amount);
     }
 
     [Theory]

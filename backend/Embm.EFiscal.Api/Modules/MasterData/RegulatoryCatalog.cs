@@ -46,7 +46,7 @@ internal static class RegulatoryCatalog
             "Qualifying purchases are VAT-exempt. Covered goods, child age, income, identification, and booklet checks require a separate workflow.", 10, "SoloParent"),
         new(AthleteCoach, "National athlete or coach", "Philippine Congress",
             "https://www.lawphil.net/statutes/repacts/ra2015/ra_10699_2015.html", new(2020, 6, 13), "RA-10699/RR-13-2020", "VerifiedScope",
-            "Confirm PSC team ID and booklet, covered goods or services and actual exclusive use. Apply 20% to net sales before applicable VAT.", 20, "AthleteCoach"),
+            "Confirm PNSTM ID and booklet, covered goods or services and actual exclusive use. Apply 20% to the VAT-exclusive price and retain applicable VAT on the price before this discount.", 20, "AthleteCoach"),
         new(MedalOfValor, "Medal of Valor awardee or qualified dependent", "Philippine Congress",
             "https://www.lawphil.net/statutes/repacts/ra2001/ra_9049_2001.html", new(2024, 4, 27), "RA-9049/RR-7-2024", "VerifiedScope",
             "Limited to the statutory 20% discount on an already non-VAT sale of covered goods or services. Verify awardee or beneficiary status.", 20, "MedalOfValor"),
