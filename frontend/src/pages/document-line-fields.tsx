@@ -1,5 +1,4 @@
 import { Trash2 } from 'lucide-react'
-import { SearchDropdown } from '@/components/search-dropdown'
 import { Button, Field, Input, Select } from '@/components/ui'
 import { asList, asText, optionLabel, type MasterFields, type MasterMenu, type MasterValue } from '@/lib/master-data'
 import { decimalEntry, transactionNumber, type DocumentLine, type DocumentType, type SourceLine } from '@/lib/document-api'

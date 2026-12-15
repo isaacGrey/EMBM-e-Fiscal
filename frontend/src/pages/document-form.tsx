@@ -236,7 +236,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       setLines(credit ? [] : [blankLine(nextLine.current++)])
       if (!credit) setSourcing('direct')
     } else {
-      setLines(current => current.map(line => ({ ...line, eligibility: { ...blankLine(line.key).eligibility, category: line.eligibility.category } })))
+      setLines(current => current.map(line => ({ ...line, whtRate: '', eligibility: { ...blankLine(line.key).eligibility, category: line.eligibility.category } })))
     }
   }
   function selectSource(row: DocumentSourceChoice) {
