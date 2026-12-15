@@ -25,10 +25,10 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
     }
 
     public async Task<object> Calculate(Guid subscriber, Guid company, PreviewInput input, CancellationToken ct) =>
-        Totals(input, await Resolve(subscriber, company, input, ct));
+        Totals(input, await Resolve(subscriber, company, input, ct, requireVatBasis: false));
 
     public async Task<ResolvedFinancialDocument> Resolve(Guid subscriber, Guid company, PreviewInput input, CancellationToken ct,
-        Guid? paymentTermId = null, bool useDefaultPaymentTerm = true, bool canAuthorizeDiscount = false)
+        Guid? paymentTermId = null, bool useDefaultPaymentTerm = true, bool canAuthorizeDiscount = false, bool requireVatBasis = true)
     {
         EnsureDate(input.Date);
         Need(input.Purpose is "SalesInvoice" or "CreditMemo" or "SalesOrder", "purpose", "Choose a supported document type.");
@@ -56,7 +56,7 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
                 {
                     Need(input.Purpose == "SalesInvoice" && line.TaxGroupId is null, "vatCode", "Select one predefined VAT code or a tax group.");
                     tax = FinancialRules.BuiltInVat(line.VatCode ?? (taxpayer == "NonVAT" ? "NVT" : "VAT"),
-                        taxpayer, input.Date, item.Data.Str("itemType") ?? "", line.Eligibility, line.VatBasis);
+                        taxpayer, input.Date, item.Data.Str("itemType") ?? "", line.Eligibility, line.VatBasis, requireVatBasis);
                 }
                 else
                 {

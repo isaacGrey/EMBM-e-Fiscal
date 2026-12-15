@@ -19,7 +19,7 @@ public sealed partial class IdentityTenantTests
     public void BuiltInVatCodesCalculateWithoutCompanyTaxRecords(string code, string seller, string classification, int expectedVat)
     {
         var tax = FinancialRules.BuiltInVat(code, seller, new(2026, 12, 15), "Goods", null,
-            code is "ZRT" or "EXT" ? "Synthetic legal basis for regression testing" : null);
+            null, requireVatBasis: false);
         var line = new CalculationLine(new MasterRecord(), new PriceSelection(100m, Guid.NewGuid(), 1m, null, null), tax, 1m, 100m);
         var amounts = FinancialMath.Tax(line, 2);
         Assert.Equal(classification, tax.Classification);
@@ -41,6 +41,9 @@ public sealed partial class IdentityTenantTests
         Assert.Throws<MasterValidation>(() => FinancialRules.BuiltInVat("ZRT", "NonVAT", date, "Goods", null, "Basis"));
         Assert.Throws<MasterValidation>(() => FinancialRules.BuiltInVat("ZRT", "VAT", date, "Goods", null, null));
         Assert.Throws<MasterValidation>(() => FinancialRules.BuiltInVat("EXT", "VAT", date, "Goods", null, null));
+        Assert.Equal("ZRT", FinancialRules.BuiltInVat("ZRT", "VAT", date, "Goods", null, null, requireVatBasis: false).Rule.Code);
+        Assert.Equal("EXT", FinancialRules.BuiltInVat("EXT", "VAT", date, "Goods", null, null, requireVatBasis: false).Rule.Code);
+        Assert.Throws<MasterValidation>(() => FinancialRules.BuiltInVat("NVT", "VAT", date, "Goods", null, null, requireVatBasis: false));
         Assert.Throws<MasterValidation>(() => FinancialRules.BuiltInVat("INVALID", "VAT", date, "Goods", null, null));
         var export = new EligibilityProof("DirectExport", null, false, false, true, true, false);
         Assert.Equal("ZRT", FinancialRules.BuiltInVat("ZRT", "VAT", date, "Goods", export, null).Rule.Code);
@@ -58,8 +61,8 @@ public sealed partial class IdentityTenantTests
         var line = invoice.Lines![0] with { ItemId = item, UnitPrice = "100", TaxGroupId = null, VatPricing = "Exclusive" };
         var preview = await DocPreview(owner, company, "SalesInvoice", invoice with
         {
-            Lines = [line with { VatCode = "VAT" }, line with { VatCode = "ZRT", VatBasis = "Synthetic zero-rating basis" },
-                line with { VatCode = "EXT", VatBasis = "Synthetic exemption basis" }]
+            Lines = [line with { VatCode = "VAT" }, line with { VatCode = "ZRT" },
+                line with { VatCode = "EXT" }]
         });
         var totals = preview.GetProperty("totals");
         Assert.Equal("100", totals.GetProperty("vatableSales").GetString());

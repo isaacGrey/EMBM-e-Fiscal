@@ -58,7 +58,7 @@ internal static class FinancialRules
 {
     // Stable system identifiers are part of the immutable financial snapshot, not tenant master records.
     public static TaxTreatment BuiltInVat(string code, string seller, DateOnly date, string itemType,
-        EligibilityProof? eligibility, string? vatBasis)
+        EligibilityProof? eligibility, string? vatBasis, bool requireVatBasis = true)
     {
         var (id, classification, name, rate) = code switch
         {
@@ -90,9 +90,9 @@ internal static class FinancialRules
                 "EXT publication requires qualifying publications and supporting evidence.");
             authority = RegulatoryCatalog.Books;
         }
-        else if (code is "ZRT" or "EXT")
+        else if (requireVatBasis && code is ("ZRT" or "EXT"))
             Need(!string.IsNullOrWhiteSpace(basis), "vatBasis",
-                $"Enter the applicable legal or documentary basis for {code} under Line options.");
+                $"Enter the applicable legal or documentary basis for {code} before issuing the invoice.");
         // General ZRT/EXT selections are recorded as accountant-supplied classifications,
         // not as a platform verification or a government authorization.
         var components = code == "VAT" ? new[] { new TaxComponent("VAT", "NetSales", rate) } : Array.Empty<TaxComponent>();

@@ -130,7 +130,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
                     x.TaxGroupId, x.DiscountGroupIds, x.Eligibility, x.VatPricing ??
                         (source?.Lines.SingleOrDefault(line => line.Id == x.SourceLineId)?.Terms is { } terms && terms.TryGetProperty("inclusive", out var inclusive)
                             ? inclusive.GetBoolean() ? "Inclusive" : "Exclusive" : external?.Lines.SingleOrDefault(line => line.Key == x.ExternalLineKey)?.VatPricing), x.VatCode, x.VatBasis)).ToArray(), input.DocumentDiscountIds), ct, input.PaymentTermId,
-                useDefaultPaymentTerm: input.SalePayment != "Cash", canAuthorizeDiscount: canAuthorizeDiscount);
+                useDefaultPaymentTerm: input.SalePayment != "Cash", canAuthorizeDiscount: canAuthorizeDiscount, requireVatBasis: committing);
             external?.Marketplace?.Verify(input, financial);
             var person = financial.Customer!;
             customer = new(person.Code, person.Data.Str("registeredName") ?? person.Name, person.Data.Str("tradeName"), person.Data.Str("tin"),
