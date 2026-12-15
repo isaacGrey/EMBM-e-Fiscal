@@ -790,3 +790,7 @@ The Release API and production frontend builds passed. Three PostgreSQL invoice 
 ## Sales Invoice receipt acknowledgment amount
 
 The Sales Invoice PDF prints the total amount due under the receipt acknowledgment wherever that acknowledgment appears. The checkbox stays blank. The local VAT-inclusive Laptop preview shows PHP 49,553.57 in both places after WC158 withholding. Edge opened the preview, and a previously issued PDF retained its original hash.
+
+## Discount codes in transaction entry
+
+The Sales Order and Sales Invoice discount pickers show codes for company discount groups and published presets. Descriptions remain searchable and appear on hover. The frontend build and Edge checks passed for both forms.

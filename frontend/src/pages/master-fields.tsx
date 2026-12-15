@@ -5,9 +5,9 @@ import { SearchDropdown } from '@/components/search-dropdown'
 import { api, errorMessage } from '@/lib/account-api'
 import { asList, asObject, asText, masterQueryKey, optionLabel, type LookupRow, type MasterField, type MasterMenu, type MasterValue } from '@/lib/master-data'
 
-export function Reference({ base, kind, id, label, value, onChange, required = false, disabled = false, emptyLabel = 'Select a record', error, extraOptions = [], accountType, dimensionType }: {
+export function Reference({ base, kind, id, label, value, onChange, required = false, disabled = false, emptyLabel = 'Select a record', error, extraOptions = [], accountType, dimensionType, codeOnly = false }: {
   base: string; kind: string; id: string; label: string; value: string; onChange: (value: string) => void
-  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string; extraOptions?: { value: string; label: string; disabled?: boolean }[]; accountType?: string; dimensionType?: string
+  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string; extraOptions?: { value: string; label: string; description?: string; disabled?: boolean }[]; accountType?: string; dimensionType?: string; codeOnly?: boolean
 }) {
   const [search, setSearch] = useState('')
   const params = new URLSearchParams()
@@ -19,9 +19,10 @@ export function Reference({ base, kind, id, label, value, onChange, required = f
   const query = useQuery({ queryKey: [...masterQueryKey(base), 'lookup', kind, suffix],
     placeholderData: (previous, query) => query?.queryKey[1] === base && query.queryKey[3] === kind ? previous : undefined,
     queryFn: () => api<LookupRow[]>(base + '/' + kind + '/lookup?' + suffix), retry: false })
-  const options = [...extraOptions, ...(query.data ?? []).map(item => ({
-    value: item.id, label: item.code + ' · ' + item.name + (item.active ? '' : ' (inactive)'),
-  }))]
+  const options = [...extraOptions, ...(query.data ?? []).map(item => {
+    const description = item.name + (item.active ? '' : ' (inactive)')
+    return { value: item.id, label: codeOnly ? item.code : item.code + ' · ' + description, description: codeOnly ? description : undefined }
+  })]
   return <div className="master-reference searchable-reference">
     <Field id={id} label={label} error={error}>
       <SearchDropdown id={id} label={label} options={options} value={value} emptyLabel={emptyLabel}

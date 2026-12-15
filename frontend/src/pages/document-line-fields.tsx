@@ -43,12 +43,12 @@ export function DocumentCustomFields({ id, type, line, values, change, master, m
 
 export function DiscountSelections({ id, label, base, values, change, presets }: {
   id: string; label: string; base: string; values: string[]; change: (list: string[]) => void
-  presets?: { value: string; label: string; disabled?: boolean }[]
+  presets?: { value: string; label: string; description?: string; disabled?: boolean }[]
 }) {
   return <div className="doc-stack">
     {values.map((value, index) => <div className="doc-grid" key={index}>
       <Reference base={base} kind="discount-groups" id={id + '-' + index} label={label + ' ' + (index + 1)} value={value}
-        onChange={next => change(values.map((x, n) => n === index ? next : x))} extraOptions={presets} required />
+        onChange={next => change(values.map((x, n) => n === index ? next : x))} extraOptions={presets} codeOnly required />
       <Button type="button" variant="light" onClick={() => change(values.filter((_, n) => n !== index))}>Remove discount {index + 1}</Button>
     </div>)}
     <div><Button type="button" variant="light" disabled={values.length >= 20}
@@ -66,7 +66,8 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
   const multiple = discounts !== null && discounts.length > 1
   const presets = (menu?.lineDiscountPresets ?? []).map(preset => ({
     value: preset.transactionId ?? 'reference-' + preset.id,
-    label: preset.label + (preset.rate != null ? ' · ' + preset.rate + '%' : '') +
+    label: preset.id.toUpperCase(),
+    description: preset.label + (preset.rate != null ? ' · ' + preset.rate + '%' : '') +
       (preset.transactionId ? ' · Published default' : ' · Company setup required'),
     disabled: !preset.transactionId,
   }))
@@ -112,7 +113,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
         </Field>
         <Reference base={master} kind="discount-groups" id={id + '-quick-discount'} label={'Discount for line ' + (index + 1)}
           value={multiple ? 'multiple' : discounts === null ? '' : discounts[0] ?? 'none'} disabled={multiple}
-          extraOptions={discountOptions} emptyLabel="Default discount"
+          extraOptions={discountOptions} emptyLabel="Default discount" codeOnly
           onChange={value => changeDiscounts(!value ? null : value === 'none' ? [] : [value])} />
         <Field id={id + '-vat-pricing'} label={'VAT pricing for line ' + (index + 1)}>
           <Select id={id + '-vat-pricing'} value={line.vatPricing ?? ''} disabled={linked}

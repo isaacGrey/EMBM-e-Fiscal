@@ -4,7 +4,7 @@ import { Popover } from 'radix-ui'
 import { Button, Input } from './ui'
 import './search-dropdown.css'
 
-type Option = { value: string; label: string; disabled?: boolean }
+type Option = { value: string; label: string; description?: string; disabled?: boolean }
 
 export function SearchDropdown({ id, label, options, value, emptyLabel = "Select an option", disabled, required, loading, onSearch, choose }: {
   id: string; label: string; options: Option[]; value: string; emptyLabel?: string; disabled?: boolean; required?: boolean; loading?: boolean; onSearch: (search: string) => void; choose: (value: string) => void
@@ -23,8 +23,10 @@ export function SearchDropdown({ id, label, options, value, emptyLabel = "Select
     setOpen(false)
     trigger.current?.focus()
   }
-  const matches = [...(required ? [] : [{ value: '', label: emptyLabel }]), ...options.filter(option =>
-    !search || option.label.toLowerCase().includes(search.trim().toLowerCase()))]
+  const selected = options.find(option => option.value === value)
+  const term = search.trim().toLowerCase()
+  const matches: Option[] = [...(required ? [] : [{ value: '', label: emptyLabel }]), ...options.filter(option =>
+    !term || option.label.toLowerCase().includes(term) || option.description?.toLowerCase().includes(term))]
   function select(value: string) { choose(value); close() }
   function changeOpen(next: boolean) {
     if (next) { setSearch(''); onSearch(''); setHighlight(0) }
@@ -43,11 +45,11 @@ export function SearchDropdown({ id, label, options, value, emptyLabel = "Select
 
   return <Popover.Root open={open} onOpenChange={changeOpen}>
     <Popover.Trigger asChild><Button id={id} ref={trigger} type="button" className="record-search-trigger" variant="light" aria-label={label}
-      data-selected-value={value} disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? list : undefined}
+      data-selected-value={value} disabled={disabled} title={selected?.description} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? list : undefined}
       onKeyDown={event => {
         if (!open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) { event.preventDefault(); changeOpen(true) }
       }}>
-      <span>{options.find(option => option.value === value)?.label ?? emptyLabel}</span><ChevronDown size={16} aria-hidden="true" />
+      <span>{selected?.label ?? emptyLabel}</span><ChevronDown size={16} aria-hidden="true" />
     </Button></Popover.Trigger>
     <Popover.Portal container={trigger.current?.closest<HTMLElement>('[role="dialog"]') ?? undefined}>
       <Popover.Content className="record-search-menu" align="start" sideOffset={4} collisionPadding={8}>
@@ -57,7 +59,7 @@ export function SearchDropdown({ id, label, options, value, emptyLabel = "Select
           setSearch(event.target.value); setHighlight(0); onSearch(event.target.value)
         }} />
       <ul id={list} role="listbox" aria-label={label + ' results'} aria-busy={loading}>
-        {!loading && matches.map(({ value, label }, index) => <li key={value} id={list + '-' + index} role="option" data-option-value={value}
+        {!loading && matches.map(({ value, label, description }, index) => <li key={value} id={list + '-' + index} role="option" data-option-value={value} title={description}
           aria-selected={highlight === index} aria-disabled={matches[index].disabled} onPointerMove={() => setHighlight(index)}
           onClick={() => { if (!matches[index].disabled) select(value) }}>{label}</li>)}
       </ul>
