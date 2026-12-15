@@ -237,10 +237,6 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             if (layout.DocumentNotePosition == "after-items") DrawOptionalText(layout.DocumentNote);
             y += 10;
             DrawAnnexTotals(x, width);
-            y += 8;
-            Block("Amount due in words: " + InvoiceAmountWords.Format(document.AmountDue, document.Currency, document.Precision), x, width);
-            if (header.Cwt is { } withholding)
-                Block($"EWT {withholding.Atc} · {withholding.Classification} · {Money(withholding.Rate)}% of {PrintMoney(document, withholding.TaxBase)}", x, width);
             var identity = header.StatutoryIdentity;
             if (identity is not null)
             {
@@ -327,7 +323,20 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             var percentageTaxSales = mixedNonVat ? document.Lines.Where(PercentageTaxSale).Sum(line => line.NonVatSales) : 0m;
             var discount = document.CommercialDiscount + document.StatutoryDiscount;
             var sales = document.Total + discount;
-            Ensure(Leading * (vat ? 10 : percentageTaxSales != 0m ? 8 : 6) + 28);
+            var showReceipt = vat || parties.Seller.VatStatus == "NonVAT" && percentageTaxSales == 0m;
+            var receiptWords = showReceipt ? InvoiceAmountWords.Format(document.AmountDue, document.Currency, document.Precision) : "";
+            var totalsHeight = Leading * (vat ? 10 : percentageTaxSales != 0m ? 8 : 6) + 28;
+            if (showReceipt)
+            {
+                var receiptHeight = 8 + Leading * (Wrap("[ ] Received the amount of", body, width * .42).Count +
+                    Wrap(receiptWords, body, width * .40).Count);
+                var leftHeight = (vat ? 4 : mixedNonVat ? 2 : 0) * (Leading + 5) + receiptHeight;
+                if (parties.Seller.VatStatus == "NonVAT" || ExemptInvoice)
+                    leftHeight = Math.Max(leftHeight, Leading * 4) +
+                        Leading * Wrap("THIS DOCUMENT IS NOT VALID\nFOR CLAIM OF INPUT TAX", bold, width * .43).Count;
+                totalsHeight = Math.Max(totalsHeight, leftHeight);
+            }
+            Ensure(totalsHeight);
             var top = y;
             var divider = x + width * .47;
             if (vat)
@@ -344,11 +353,11 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
                 if (percentageTaxSales != document.NonVatSales)
                     AnnexRow(x, width * .42, [.59, .41], ["Non-VAT Sales", PrintMoney(document, document.NonVatSales - percentageTaxSales)]);
             }
-            if (vat || parties.Seller.VatStatus == "NonVAT" && percentageTaxSales == 0m)
+            if (showReceipt)
             {
                 y += 8;
                 Block("[ ] Received the amount of", x + 4, width * .42);
-                Block(PrintMoney(document, document.AmountDue), x + 14, width * .40);
+                Block(receiptWords, x + 14, width * .40);
             }
             if (parties.Seller.VatStatus == "NonVAT" || ExemptInvoice)
             {
