@@ -465,7 +465,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
           section = section.parentElement?.closest('details') ?? null
         }
       }}>
-        <fieldset className="doc-layout doc-fieldset" disabled={!!busy || uncertain}>
+        <fieldset className={type === 'SalesInvoice' && pdf && !confirm ? 'doc-layout doc-fieldset doc-invoice-preview-layout' : 'doc-layout doc-fieldset'} disabled={!!busy || uncertain}>
           <div className="doc-entry-fields doc-stack">
             <div className="doc-compact-header" role="group" aria-label="Transaction header">
                 <Reference base={master} id="doc-customer" label="Customer" kind="customers"
@@ -718,6 +718,12 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               </Button>}
             </div>
           </div>
+          {type === 'SalesInvoice' && pdf && !confirm && <Card className="workspace-card doc-panel">
+            <h3>Uncommitted PDF preview</h3>
+            <Suspense fallback={<LoadingState label="Loading PDF preview…" />}>
+              <DocumentPdfPreview key={pdf} url={pdf} />
+            </Suspense>
+          </Card>}
           <aside className="doc-review" aria-labelledby="doc-review-title">
             <div className="doc-toolbar">
               <h2 id="doc-review-title">Transaction totals</h2>
@@ -790,7 +796,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         <Button disabled={!!busy} onClick={() => { if (attempted.current) void commit(attempted.current) }}>Retry same operation</Button>
       </div>}
     </Card>
-    {pdf && !confirm && <Card className="workspace-card doc-panel">
+    {type !== 'SalesInvoice' && pdf && !confirm && <Card className="workspace-card doc-panel">
       <h3>Uncommitted PDF preview</h3>
       <Suspense fallback={<LoadingState label="Loading PDF preview…" />}>
         <DocumentPdfPreview key={pdf} url={pdf} />

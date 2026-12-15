@@ -113,6 +113,8 @@
   .doc-compact-header { grid-template-columns: minmax(12rem, 2fr) repeat(4, minmax(0, 1fr)); }
   .doc-compact-header > :first-child { grid-column: auto; }
   .doc-review { justify-self: end; max-width: 38rem; }
+  .doc-invoice-preview-layout { grid-template-columns: minmax(0, 1fr) minmax(0, min(45%, 38rem)); }
+  .doc-invoice-preview-layout > .doc-entry-fields { grid-column: 1 / -1; }
 }
 .doc-preview-actions .button { min-height: 2rem; padding: .3rem .45rem; font-size: .78rem; }
 .doc-summary { display: grid; gap: .55rem; }
