@@ -85,7 +85,11 @@ internal static class FinancialRules
     {
         var rule = selected.Data;
         Need(rule.Str("scope") == "Line", "discounts", "Use document discounts at document level.");
-        Need(Applies(rule, line, customer, group), "discounts", "A selected discount is outside its eligibility limits.");
+        Need(Matches(rule.Ref("item"), line.Item.Id), "discounts", $"Discount {selected.Record.Code} does not apply to this item.");
+        Need(Matches(rule.Ref("itemCategory"), line.Item.Data.Ref("category")), "discounts", $"Discount {selected.Record.Code} does not apply to this item's category.");
+        Need(Matches(rule.Ref("customer"), customer?.Id), "discounts", $"Discount {selected.Record.Code} does not apply to this customer.");
+        Need(Matches(rule.Ref("customerGroup"), group?.Id), "discounts", $"Discount {selected.Record.Code} does not apply to this customer's group.");
+        Need(line.Quantity >= rule.Num("minimumQuantity"), "discounts", $"Discount {selected.Record.Code} requires a minimum quantity of {rule.Num("minimumQuantity")}.");
         CanCombine(line, rule, "discounts");
         if (rule.Str("category") != "Commercial")
         {
@@ -121,18 +125,27 @@ internal static class FinancialRules
         var rule = selected.Data;
         var authority = RegulatoryCatalog.Find(rule.Str("authority"));
         var category = rule.Str("category");
-        Need(authority is { VerificationStatus: "VerifiedScope" } && date >= authority.SupportedFrom && rule.Flag("companyAuthorized")
-            && RegulatoryCatalog.Supports("discount-groups", rule, authority.Id)
-            && (authority.Id is not (RegulatoryCatalog.Senior or RegulatoryCatalog.Pwd or RegulatoryCatalog.SoloParent) ||
-                line.Item.Data.Str("itemType") == "Goods")
-            && (authority.Id != RegulatoryCatalog.MedalOfValor || line.Tax.Classification == "NonVAT"),
-            "discounts", "Choose an authorized statutory rule for the applicable item, rate and tax treatment.");
-        Need(customer?.Data.Str("classification") == "Individual" &&
-            proof is { IdentityChecked: true, ExclusiveUse: true, ItemCovered: true, SupportingEvidenceChecked: true, CompetingPromotion: false }
-            && proof.Category == category, "eligibility",
-            "Verify the individual, eligible sale, exclusive use and supporting evidence. Review competing promotions separately.");
-        Need(authority!.Id is RegulatoryCatalog.Senior or RegulatoryCatalog.Pwd || proof!.ProgramRequirementsChecked,
-            "eligibility", "Confirm the selected statutory program’s specific documents and eligibility conditions.");
+        var discountCode = selected.Record.Code;
+        Need(authority is { VerificationStatus: "VerifiedScope" } && rule.Flag("companyAuthorized"),
+            "discounts", $"Discount {discountCode} is not authorized for use. Review its configuration in Discount groups.");
+        Need(date >= authority!.SupportedFrom, "discounts", $"Discount {discountCode} is not effective on the invoice date.");
+        Need(RegulatoryCatalog.Supports("discount-groups", rule, authority.Id), "discounts",
+            $"Discount {discountCode} has an unsupported rate or tax treatment. Review its configuration in Discount groups.");
+        Need(authority.Id is not (RegulatoryCatalog.Senior or RegulatoryCatalog.Pwd or RegulatoryCatalog.SoloParent) ||
+            line.Item.Data.Str("itemType") == "Goods", "discounts", $"Discount {discountCode} applies to eligible goods, not services.");
+        Need(authority.Id != RegulatoryCatalog.MedalOfValor || line.Tax.Classification == "NonVAT",
+            "discounts", $"Discount {discountCode} requires a Non-VAT tax treatment.");
+        Need(customer?.Data.Str("classification") == "Individual", "eligibility",
+            $"Discount {discountCode} requires an Individual customer. Check the customer classification in Master Data, or select a different discount.");
+        Need(proof is not null && proof.Category == category, "eligibility",
+            $"Discount {discountCode} requires matching statutory eligibility. Review the discount details under Line options.");
+        Need(proof!.IdentityChecked, "eligibility", $"Verify the buyer's ID for discount {discountCode}.");
+        Need(proof.ExclusiveUse, "eligibility", $"Confirm the purchase is for the eligible buyer's exclusive use for discount {discountCode}.");
+        Need(proof.ItemCovered, "eligibility", $"Confirm that the item is covered by discount {discountCode}.");
+        Need(proof.SupportingEvidenceChecked, "eligibility", $"Verify the supporting documents for discount {discountCode}.");
+        Need(!proof.CompetingPromotion, "eligibility", $"Discount {discountCode} cannot be applied with the selected competing promotion.");
+        Need(authority.Id is RegulatoryCatalog.Senior or RegulatoryCatalog.Pwd || proof.ProgramRequirementsChecked,
+            "eligibility", $"Confirm the required program documents and eligibility conditions for discount {discountCode} under Line options.");
         var quantity = proof!.Quantity is null ? line.Quantity : Quantity(proof.Quantity);
         Need(quantity <= line.Quantity && quantity >= rule.Num("minimumQuantity"), "eligibility",
             "Use a qualifying quantity within the line quantity and configured eligibility.");
