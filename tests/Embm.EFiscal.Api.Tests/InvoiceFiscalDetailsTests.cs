@@ -12,6 +12,27 @@ namespace Embm.EFiscal.Api.Tests;
 public sealed partial class IdentityTenantTests
 {
     [PostgresFact]
+    public async Task FixedLineWhtAndCreditableVatWithholdingCalculateIndependently()
+    {
+        using var owner = await BillingBuyer();
+        var company = await PaidCompany(owner, "FIXED-WHT");
+        var invoice = Input(company, "SalesInvoice");
+        var line = invoice.Lines![0] with { UnitPrice = "112", VatPricing = "Inclusive" };
+        var selected = invoice with
+        {
+            Lines = [line with { WhtRate = 0.5m }, line with { WhtRate = 2m }, line],
+            CreditableVatWithholding = true
+        };
+        var preview = await DocPreview(owner, company, "SalesInvoice", selected);
+        var totals = preview.GetProperty("totals");
+        Assert.Equal("2.5", totals.GetProperty("incomeWithholding").GetString());
+        Assert.Equal("15", totals.GetProperty("vatWithholding").GetString());
+        Assert.Equal("318.5", totals.GetProperty("amountDue").GetString());
+        await Expect(Mutate(owner, company.Path + "/SalesInvoice/preview",
+            selected with { Lines = [line with { WhtRate = 3m }] }), HttpStatusCode.BadRequest);
+    }
+
+    [PostgresFact]
     public async Task BuyerConfirmedWithholdingUsesOnlyCoveredLines()
     {
         using var owner = await BillingBuyer();

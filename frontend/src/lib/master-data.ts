@@ -7,7 +7,7 @@ export type MasterDefinition = {
   key: string; label: string; fields: MasterField[]; effective: boolean; canWrite: boolean; canImport: boolean; canExport: boolean
 }
 export type MasterRow = { id: string; code: string; name: string; active: boolean; revision: number; updatedAt: string; data: MasterFields; verificationStatus: string | null }
-export type LookupRow = Pick<MasterRow, 'id' | 'code' | 'name' | 'active'>
+export type LookupRow = Pick<MasterRow, 'id' | 'code' | 'name' | 'active'> & { classification?: string | null }
 export type AuditRow = { revision: number; name: string; active: boolean; effectiveFrom?: string; effectiveThrough?: string; actorId: string; at: string; action: string; data: MasterFields }
 export type MasterDetail = { record: MasterRow; history: AuditRow[] }
 export type MasterPage = { items: MasterRow[]; total: number; page: number; pageSize: number }

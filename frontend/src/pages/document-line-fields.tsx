@@ -2,17 +2,17 @@ import { Trash2 } from 'lucide-react'
 import { SearchDropdown } from '@/components/search-dropdown'
 import { Button, Field, Input, Select } from '@/components/ui'
 import { asList, asText, optionLabel, type MasterFields, type MasterMenu, type MasterValue } from '@/lib/master-data'
-import { decimalEntry, transactionNumber, type CwtChoice, type DocumentLine, type DocumentType, type SourceLine } from '@/lib/document-api'
+import { decimalEntry, transactionNumber, type DocumentLine, type DocumentType, type SourceLine } from '@/lib/document-api'
 import { EditorField, Reference } from './master-fields'
 
 export type Eligibility = { category: string; quantity: string; identityChecked: boolean; exclusiveUse: boolean; itemCovered: boolean; supportingEvidenceChecked: boolean; competingPromotion: boolean; programRequirementsChecked?: boolean; authorizedItemId?: string }
 export type LineDraft = {
-  key: number; itemId: string; unitId: string; quantity: string; unitPrice: string; taxGroupId: string; vatPricing?: string; discountGroupIds: string[] | null; excludeFromCwt?: boolean
+  key: number; itemId: string; unitId: string; quantity: string; unitPrice: string; taxGroupId: string; vatPricing?: string; discountGroupIds: string[] | null; whtRate?: string
   sourceLineId: string; externalLineKey: string; adjustmentAmount: string; description: string
   projectId: string; departmentId: string; locationId: string; accountId: string; custom: MasterFields; eligibility: Eligibility
 }
 export const blankLine = (key: number): LineDraft => ({ key, itemId: '', unitId: '', quantity: '1.00', unitPrice: '', taxGroupId: '',
-  discountGroupIds: null, excludeFromCwt: true, sourceLineId: '', externalLineKey: '', adjustmentAmount: '', description: '', projectId: '', departmentId: '',
+  discountGroupIds: null, whtRate: '', sourceLineId: '', externalLineKey: '', adjustmentAmount: '', description: '', projectId: '', departmentId: '',
   locationId: '', accountId: '', custom: {}, eligibility: { category: '', quantity: '', identityChecked: false, exclusiveUse: false,
     itemCovered: false, supportingEvidenceChecked: false, competingPromotion: false } })
 
@@ -56,9 +56,9 @@ export function DiscountSelections({ id, label, base, values, change, presets }:
   </div>
 }
 
-export function DocumentLineFields({ line, index, type, master, menu, source, linked, amountOnly, calculated, cwt, cwtChoices, selectCwt, change, remove, insert }: {
+export function DocumentLineFields({ line, index, type, master, menu, source, linked, amountOnly, calculated, change, remove, insert }: {
   line: LineDraft; index: number; type: DocumentType; master: string; menu?: MasterMenu; source?: SourceLine
-  linked: boolean; amountOnly: boolean; calculated?: DocumentLine; cwt: string; cwtChoices: CwtChoice[]; selectCwt: (value: string) => void; change: (value: Partial<LineDraft>) => void; remove?: () => void; insert?: () => void
+  linked: boolean; amountOnly: boolean; calculated?: DocumentLine; change: (value: Partial<LineDraft>) => void; remove?: () => void; insert?: () => void
 }) {
   const id = 'document-line-' + line.key
   const credit = type === 'CreditMemo'
@@ -126,11 +126,12 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           </Select>
         </Field>
         <Reference base={master} kind="tax-groups" id={id + '-tax'} label={'VAT code for line ' + (index + 1)}
-          value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Default VAT code" />
-        {type === 'SalesInvoice' ? <Field id={id + '-ewt'} label={'EWT for line ' + (index + 1)}>
-          <SearchDropdown id={id + '-ewt'} label={'EWT for line ' + (index + 1)} value={line.excludeFromCwt ? '' : cwt}
-            emptyLabel="None" onSearch={() => {}} choose={selectCwt}
-            options={cwtChoices.map(choice => ({ value: choice.id, label: choice.label }))} />
+          value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Default VAT code" vatPrefix />
+        {type === 'SalesInvoice' ? <Field id={id + '-ewt'} label={'WHT for line ' + (index + 1)}>
+          <Select id={id + '-ewt'} value={line.whtRate ?? ''} onChange={event => change({ whtRate: event.target.value })}>
+            <option value="">None</option>
+            {['0.5', '1', '2', '5', '10', '15'].map(rate => <option key={rate} value={rate}>{rate}%</option>)}
+          </Select>
         </Field> : <span className="doc-line-value">At invoicing</span>}
       </>}
       <div className="doc-line-total">
@@ -151,7 +152,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
             ['Gross sales', calculated.gross], ['Discount', calculated.commercialDiscount],
             ['Statutory discount', calculated.statutoryDiscount], ['Net sales', calculated.netSales],
             [calculated.terms?.inclusive ? 'Embedded VAT' : 'VAT', calculated.vat],
-            ['EWT', calculated.incomeWithholding], ['Withholding VAT', calculated.vatWithholding],
+            ['WHT', calculated.incomeWithholding], ['Withholding VAT', calculated.vatWithholding],
           ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{transactionNumber(value)}</dd></div>)}
         </dl>}
         {!credit && <>

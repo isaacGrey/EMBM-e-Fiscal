@@ -116,7 +116,8 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
         }
         if (reservation is not null)
             await credits.Complete(reservation, true, now, ct);
-        if (input.Cwt is not null) db.Audit("Documents.CreditableWithholdingRecorded", actor, subscriber, doc.Id);
+        if (input.Cwt is not null || input.CreditableVatWithholding || input.Lines!.Any(line => line.WhtRate.HasValue))
+            db.Audit("Documents.CreditableWithholdingRecorded", actor, subscriber, doc.Id);
         db.Audit("Documents." + type + ".Committed", actor, subscriber, doc.Id);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

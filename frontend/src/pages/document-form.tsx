@@ -9,7 +9,7 @@ import { api, apiBlob, ApiError, errorMessage, manilaDate } from '@/lib/account-
 import { asText, masterQueryKey, masterRoot, type MasterDetail, type MasterFields, type MasterMenu } from '@/lib/master-data'
 import {
   decimalEntry, documentLabels, documentsRoot, procedureName, transactionNumber, type DocumentOptions, type DocumentPreview, type DocumentReceipt,
-  type CwtChoice, type DocumentSourceChoice, type DocumentType, type EmailPreview, type ExternalSource, type SourceDocument, type SourceLine,
+  type DocumentSourceChoice, type DocumentType, type EmailPreview, type ExternalSource, type SourceDocument, type SourceLine,
 } from '@/lib/document-api'
 import { Reference } from './master-fields'
 import { MasterRecordPanel } from './master-record'
@@ -19,7 +19,7 @@ import { blankLine, DiscountSelections, DocumentCustomFields, DocumentLineFields
 import { DocumentSourcePicker } from './document-source-picker'
 import { DocumentLineImport } from './document-line-import'
 import { CalculationDetails, DocumentTotals, LineTable } from './document-viewer'
-import { emptyCwt, emptyStatutoryIdentity, InvoiceFiscalFields, SignaturePad, type StatutoryIdentity } from './invoice-fiscal-fields'
+import { emptyStatutoryIdentity, InvoiceFiscalFields, SignaturePad, type StatutoryIdentity } from './invoice-fiscal-fields'
 
 const optional = (value: string) => value.trim() || null
 const DocumentPdfPreview = lazy(() => import('./document-pdf-preview'))
@@ -47,7 +47,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const [pickerOpen, setPickerOpen] = useState(false)
   const [offerSources, setOfferSources] = useState(false)
   const [branchSearch, setBranchSearch] = useState('')
-  const [cwt, setCwt] = useState(emptyCwt)
+  const [creditableVatWithholding, setCreditableVatWithholding] = useState(false)
   const [statutoryIdentity, setStatutoryIdentity] = useState(emptyStatutoryIdentity)
   const [compactId, setCompactId] = useState('')
   const [compactSignature, setCompactSignature] = useState<StatutoryIdentity['signature']>([])
@@ -93,11 +93,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const discountPresets = menu.data?.fiscalChoices.filter(choice => choice.group === 'Discount') ?? []
   const [discountPresetsOpen, setDiscountPresetsOpen] = useState(false)
   const [discountNotice, setDiscountNotice] = useState('')
-  const datedCwt = date !== manilaDate()
-  const cwtOptions = useQuery({ queryKey: ['invoice-cwt-options', path, date], enabled: type === 'SalesInvoice' && datedCwt && !!date,
-    queryFn: () => api<DocumentOptions>(path + '/options?' + new URLSearchParams({ date })), retry: false })
-  const cwtChoices = (datedCwt ? cwtOptions.data?.cwtChoices ?? [] : options.cwtChoices)
-    .filter(choice => choice.rate !== null && choice.rate > 0 && !!choice.atc && !!choice.classification)
   const message = useQuery({ queryKey: ['document-email-message', path, emailTemplate], enabled: !order && personalizing,
     queryFn: () => api<{ body: string; variables: string[] }>(path + '/email-message' + (emailTemplate ? '?template=' + emailTemplate : '')),
     retry: false })
@@ -223,7 +218,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   function changeSource(value: string) {
     modify(); setSourcing(value); setSourceId(''); setExternalSelection(''); seeded.current = ''; setCustomerId(enteredCustomer); setSourceSearch(''); setRecipientOptions(undefined); setRecipient('')
     setCurrency('')
-    setCwt(emptyCwt); setStatutoryIdentity(emptyStatutoryIdentity)
+    setCreditableVatWithholding(false); setStatutoryIdentity(emptyStatutoryIdentity)
     setCompactId(''); setCompactSignature([])
     if (value === 'external' || sourcing === 'external') { setEmailBody(null); setPersonalizing(false) }
     setLines(value === 'direct' ? [blankLine(nextLine.current++)] : [])
@@ -235,7 +230,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     setEmailBody(null); setPersonalizing(false)
     setCurrency(''); setPriceListId(''); setPaymentTermId(''); setSalePayment('')
     if (order) setHeader(previous => ({ ...previous, shippingAddress: '' }))
-    setCwt(emptyCwt); setStatutoryIdentity(emptyStatutoryIdentity)
+    setCreditableVatWithholding(false); setStatutoryIdentity(emptyStatutoryIdentity)
     setCompactId(''); setCompactSignature([])
     if (sourcing !== 'direct') {
       setLines(credit ? [] : [blankLine(nextLine.current++)])
@@ -252,7 +247,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     setSourceId(row.kind === 'Native' ? row.id : '')
     setExternalSelection(row.kind === 'Native' ? '' : row.id)
     setLines([]); setCurrency(''); setPriceListId(''); setDiscounts([])
-    setCwt(emptyCwt); setStatutoryIdentity(emptyStatutoryIdentity)
+    setCreditableVatWithholding(false); setStatutoryIdentity(emptyStatutoryIdentity)
     setCompactId(''); setCompactSignature([])
     setTab('items')
   }
@@ -266,18 +261,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     if (!order && enteredCustomer) setOfferSources(true)
   }
 
-  function changeCwtChoice(choice: CwtChoice | undefined, line: LineDraft) {
-    modify()
-    if (!choice) {
-      setLines(rows => rows.map(row => row.key === line.key ? { ...row, excludeFromCwt: true } : row))
-      if (lines.every(row => row.key === line.key || row.excludeFromCwt)) setCwt(emptyCwt)
-      return
-    }
-    if (choice.id !== cwt.choice) {
-      setCwt({ ...emptyCwt, choice: choice.id, buyerConfirmed: true, useSelectedLines: true, rate: choice.rate?.toString() ?? '', atc: choice.atc ?? '', classification: choice.classification ?? '' })
-      setLines(rows => rows.map(row => ({ ...row, excludeFromCwt: row.key !== line.key })))
-    } else setLines(rows => rows.map(row => row.key === line.key ? { ...row, excludeFromCwt: false } : row))
-  }
   function changeHeader(key: keyof typeof header, value: string) {
     modify(); setHeader(previous => ({ ...previous, [key]: value }))
   }
@@ -303,7 +286,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       documentDiscountIds: !credit ? discounts : null, recipient: order ? null : optional(recipient),
       emailTemplateId: order ? null : optional(emailTemplate),
       emailBody: order ? null : emailBody,
-      cwt: type === 'SalesInvoice' && cwt.choice && lines.some(line => !line.excludeFromCwt) ? cwt : null,
+      creditableVatWithholding: type === 'SalesInvoice' && creditableVatWithholding,
       attestedStatutoryIdNumber: compactCategory ? compactId.trim() : null,
       statutoryIdentity: type !== 'SalesInvoice' ? null : compactCategory
         ? compactSignature.length ? { category: compactCategory, idNumber: compactId.trim(), signature: compactSignature } : null
@@ -320,7 +303,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         taxGroupId: credit ? null : optional(line.taxGroupId), vatPricing: !credit && sourcing === "direct" ? optional(line.vatPricing ?? "") : null, discountGroupIds: credit ? null : line.discountGroupIds,
         eligibility: !credit && line.eligibility.category ? { ...line.eligibility, quantity: optional(line.eligibility.quantity) } : null,
         sourceLineId: optional(line.sourceLineId), externalLineKey: optional(line.externalLineKey),
-        excludeFromCwt: type === 'SalesInvoice' && !!cwt.choice && !!line.excludeFromCwt,
+        whtRate: type === 'SalesInvoice' && line.whtRate ? Number(line.whtRate) : null,
         adjustmentAmount: amountOnly ? optional(decimalEntry(line.adjustmentAmount.trim())) : null, description: optional(line.description),
         projectId: optional(line.projectId), departmentId: optional(line.departmentId), locationId: optional(line.locationId),
         accountId: optional(line.accountId), custom: line.custom,
@@ -455,7 +438,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   onChange={e => {
                     modify()
                     setDate(e.target.value)
-                    if (cwtChoices.some(choice => choice.company && choice.id === cwt.choice)) setCwt(emptyCwt)
                   }} required /></Field>
                 <Field id="doc-branch" label="Document branch">
                   <SearchDropdown id="doc-branch" label="Document branch" value={branchId} emptyLabel="Select branch" onSearch={setBranchSearch}
@@ -472,11 +454,15 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                     choose={value => { modify(); setCurrency(value) }} />
                     : <Input id="doc-currency" readOnly value={sourceCurrency} placeholder="From source" />}
                 </Field>
+                <div className="doc-class-with-cwt">
                 {sourceClass ? <Field id="doc-class" label="Class"><Input id="doc-class" readOnly
                   value={sourceClass.code + ' · ' + sourceClass.name} /></Field> :
                   <Reference base={master} id="doc-class" label="Class" kind="dimensions" dimensionType="Class"
                     value={classId} required={requireClass} emptyLabel={requireClass ? 'Select a Class' : 'Optional'}
                     onChange={value => { modify(); setClassId(value) }} />}
+                {type === 'SalesInvoice' && <label className="doc-check doc-cwt-toggle"><input type="checkbox" checked={creditableVatWithholding}
+                  onChange={event => { modify(); setCreditableVatWithholding(event.target.checked) }} /> CWT (5%)</label>}
+                </div>
             </div>
             {(credit || selectedNumber || (openSources && !!pick.data?.length)) && <div className="doc-source-header">
                 {!order && openSources && (selectedNumber || !!pick.data?.length) && <div className="doc-actions">
@@ -500,7 +486,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               <Tabs.List className="doc-entry-tablist" aria-label="Transaction entry">
                 <Tabs.Trigger value="items">Items</Tabs.Trigger>
                 <Tabs.Trigger value="terms">Terms &amp; references</Tabs.Trigger>
-                {!credit && <Tabs.Trigger value="tax">{order ? 'Discounts' : 'Tax & discounts'}</Tabs.Trigger>}
+                {order && <Tabs.Trigger value="tax">Discounts</Tabs.Trigger>}
                 {!order && <Tabs.Trigger value="delivery">Delivery</Tabs.Trigger>}
               </Tabs.List>
               <Tabs.Content value="items" className="doc-entry-tabpanel" data-document-tab="items" forceMount>
@@ -536,13 +522,10 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               <div className="doc-grid-scroll" role="region" aria-label="Transaction line grid" tabIndex={0}>
               <div className="doc-line-grid doc-column-headings" aria-hidden="true">
                 <span>Item or Service</span><span>Qty</span>
-                <span>UOM</span><span>Unit Price</span><span>Discount</span><span>VAT Inclusive/Exclusive</span><span>VAT Code</span><span>EWT</span>
+                <span>UOM</span><span>Unit Price</span><span>Discount</span><span>VAT Inclusive/Exclusive</span><span>VAT Code</span><span>WHT</span>
                 <span>Amount{review ? ' (' + review.currency + ')' : ''}</span>
               </div>
               {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} calculated={review?.lines.find(result => result.position === index + 1)} type={type} master={master} menu={menu.data}
-                cwt={cwt.choice} cwtChoices={cwt.choice && lines.some(row => row.key !== line.key && !row.excludeFromCwt)
-                  ? cwtChoices.filter(choice => choice.id === cwt.choice) : cwtChoices}
-                selectCwt={value => changeCwtChoice(cwtChoices.find(choice => choice.id === value), line)}
                 linked={sourcing !== 'direct'} insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined}
                 source={line.sourceLineId ? linked.data?.lines.find(x => x.id === line.sourceLineId) :
                   credit && line.externalLineKey ? externalCreditLine(line.externalLineKey) : undefined} amountOnly={amountOnly}
@@ -563,10 +546,12 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 }}
                 remove={lines.length > 1 || sourcing !== 'direct' ? () => {
                   modify()
-                  if (lines.every(row => row.key === line.key || row.excludeFromCwt)) setCwt(emptyCwt)
                   setLines(previous => previous.filter(x => x.key !== line.key))
                 } : undefined} />)}
               </div>
+              {type === 'SalesInvoice' && !compactCategory && statutoryIdentity.category && <div className="doc-entry-footer">
+                <InvoiceFiscalFields identity={statutoryIdentity} changeIdentity={value => { modify(); setStatutoryIdentity(value) }} />
+              </div>}
               {compactCategory && <div className="doc-entry-footer">
                 <Field id="doc-discount-buyer-id" label="Discount ID number">
                   <Input id="doc-discount-buyer-id" value={compactId} maxLength={80} autoComplete="off" required
@@ -647,10 +632,10 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 <Link className="text-link" to={masterRoot + '/customers'} target="_blank" rel="noreferrer">Manage customers</Link>}
               {canManageCompany && <Link className="text-link" to={numberingPath} target="_blank" rel="noreferrer">Document numbering</Link>}
             </div>
+              {type === 'SalesInvoice' && <DiscountSelections id="doc-invoice-discounts" label="Document discount" base={master} values={discounts}
+                change={values => { modify(); setDiscounts(values) }} />}
             </Tabs.Content>
-            {!credit && <Tabs.Content value="tax" className="doc-entry-tabpanel doc-options-panel" data-document-tab="tax" forceMount>
-              {type === 'SalesInvoice' && <InvoiceFiscalFields identity={statutoryIdentity}
-                changeIdentity={value => { modify(); setStatutoryIdentity(value) }} hideIdentity={!!compactCategory} />}
+            {order && <Tabs.Content value="tax" className="doc-entry-tabpanel doc-options-panel" data-document-tab="tax" forceMount>
               <DiscountSelections id="doc-document-discounts" label="Document discount" base={master} values={discounts}
                 change={values => { modify(); setDiscounts(values) }} />
               <nav aria-label="Fiscal setup" className="doc-fiscal-links">

@@ -24,7 +24,8 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             "warehouseReference", "Warehouse references and partial fulfillment settings belong to Sales Orders.");
         Need(type == "CreditMemo" || input.AdjustmentKind is null && input.AdjustmentReason is null,
             "adjustmentReason", "Adjustment fields belong to Credit Memos.");
-        Need(type == "SalesInvoice" || input.Cwt is null && input.StatutoryIdentity is null && input.Lines!.All(line => !line.ExcludeFromCwt),
+        var fixedWithholding = input.CreditableVatWithholding || input.Lines!.Any(line => line.WhtRate.HasValue);
+        Need(type == "SalesInvoice" || !fixedWithholding && input.Cwt is null && input.StatutoryIdentity is null && input.Lines!.All(line => !line.ExcludeFromCwt),
             "invoice", "Use CWT and statutory ID and signature on a Sales Invoice.");
         input = InvoiceFiscalDetails.AttestStatutoryId(input, type, canAuthorizeDiscount);
         Need(input.SalePayment is null || type == "SalesInvoice" && input.SalePayment is "Cash" or "Charge",
@@ -194,6 +195,14 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             cwt = await InvoiceFiscalDetails.ApplyCwt(db, document, withholding, input.Lines!, input.Date, ct);
             Accumulate(document);
         }
+        FixedWithholdingSnapshot? fixedSnapshot = null;
+        if (fixedWithholding)
+        {
+            Need(input.Cwt is null && external?.Marketplace is null, "withholding",
+                "Use fixed withholding outside legacy CWT and marketplace settlement workflows.");
+            fixedSnapshot = InvoiceFiscalDetails.ApplyFixedWithholding(document, input.Lines!, input.CreditableVatWithholding);
+            Accumulate(document);
+        }
         var identity = type == "SalesInvoice" || input.AttestedStatutoryIdNumber is not null
             ? InvoiceFiscalDetails.Statutory(document, input, committing) : null;
         var templates = await settings.Templates(subscriber, companyId, type, input, company.Logo, ct);
@@ -211,7 +220,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             source?.Number ?? historical?.Number ?? external?.Number, term, exchange, headerCustom,
             external is null ? historical?.Evidence : new { external.Connector, external.Account, external.ExternalCompany, external.RecordId, external.SourceAt, external.Number, marketplace = external.Marketplace,
                 lines = external.Lines.Select(x => new { x.Key, x.Quantity, x.PreviouslyInvoiced }) }, ExactPdfUnitPrice: true,
-            Cwt: cwt, StatutoryIdentity: identity, InvoicePermit: permitBlock is null ? permit : null, SalePayment: salePayment, Class: classification);
+            Cwt: cwt, StatutoryIdentity: identity, InvoicePermit: permitBlock is null ? permit : null, SalePayment: salePayment, Class: classification, FixedWithholding: fixedSnapshot);
         document.Snapshot = new FiscalDocumentSnapshot { SubscriberId = subscriber, CompanyId = companyId, DocumentId = document.Id,
             Parties = Freeze(new DocumentParties(seller, customer, branch.Code, branch.Name, branch.Address)), Header = Freeze(headerSnap),
             Templates = Freeze(templates), Delivery = Freeze(delivery), Numbering = Freeze(series is null ? null : new

@@ -14,6 +14,8 @@ internal record CwtChoice(string Id, string Label, decimal? Rate,
 internal record CwtSnapshot(string Choice, int DefaultsRevision, bool BuyerConfirmed, string Atc, string Classification,
     decimal Rate, decimal TaxBase, decimal Amount, string Reference, decimal InvoiceTotal, decimal AmountDue,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CompanyRuleRevision = null, Guid? AccountId = null);
+internal record FixedWithholdingLine(int Position, decimal? WhtRate, decimal WhtBase, decimal WhtAmount, decimal CreditableVatBase, decimal CreditableVatAmount);
+internal record FixedWithholdingSnapshot(bool CreditableVatWithholding, FixedWithholdingLine[] Lines);
 internal record SignaturePoint(int X, int Y);
 internal record StatutoryIdentity(string? Category, string? IdNumber, SignaturePoint[][]? Signature);
 
@@ -109,6 +111,35 @@ internal static class InvoiceFiscalDetails
         for (var i = 0; i < allocation.Length; i++) doc.Lines[i].IncomeWithholding += allocation[i];
         return new(choice!.Id, defaults.Revision, true, atc!, input.Classification!.Trim(), rate, basis, amount,
             input.Reference?.Trim() ?? "", doc.Total, doc.AmountDue - amount, companyRule?.Revision, account);
+    }
+
+    public static FixedWithholdingSnapshot ApplyFixedWithholding(FiscalDocument doc, DocumentLineInput[] inputs, bool creditableVatWithholding)
+    {
+        Need(doc.Currency == "PHP", "withholding", "Use withholding on a PHP invoice.");
+        Need(inputs.Length == doc.Lines.Count, "withholding", "Withholding selections must match the invoice lines.");
+        Need(!inputs.Any(x => x.WhtRate.HasValue) || doc.IncomeWithholding == 0m, "withholding",
+            "Line WHT cannot be combined with an existing income withholding calculation.");
+        Need(!creditableVatWithholding || doc.VatWithholding == 0m && doc.VatableSales > 0m, "withholding",
+            "CWT (5%) requires VATable sales without an existing VAT withholding calculation.");
+        var results = new List<FixedWithholdingLine>();
+        for (var i = 0; i < inputs.Length; i++)
+        {
+            var line = doc.Lines[i];
+            var rate = inputs[i].WhtRate;
+            Need(rate is null or 0.5m or 1m or 2m or 5m or 10m or 15m, "withholding",
+                "Choose one of the fixed WHT rates: 0.5%, 1%, 2%, 5%, 10% or 15%.");
+            var whtBase = rate.HasValue ? line.Total - line.Vat : 0m;
+            var vatBase = creditableVatWithholding ? line.VatableSales : 0m;
+            var wht = FinancialMath.Round(whtBase * (rate ?? 0m) / 100m, doc.Precision);
+            var vat = FinancialMath.Round(vatBase * 0.05m, doc.Precision);
+            Need(line.IncomeWithholding + line.VatWithholding + wht + vat <= line.Total,
+                "withholding", "Withholding exceeds the line total.");
+            line.IncomeWithholding += wht;
+            line.VatWithholding += vat;
+            if (rate.HasValue || creditableVatWithholding && vatBase > 0m)
+                results.Add(new(line.Position, rate, whtBase, wht, vatBase, vat));
+        }
+        return new(creditableVatWithholding, results.ToArray());
     }
 
     public static DocumentInput AttestStatutoryId(DocumentInput input, string type, bool canAuthorizeDiscount)

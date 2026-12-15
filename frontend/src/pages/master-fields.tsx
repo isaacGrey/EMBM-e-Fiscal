@@ -5,9 +5,9 @@ import { SearchDropdown } from '@/components/search-dropdown'
 import { api, errorMessage } from '@/lib/account-api'
 import { asList, asObject, asText, masterQueryKey, optionLabel, type LookupRow, type MasterField, type MasterMenu, type MasterValue } from '@/lib/master-data'
 
-export function Reference({ base, kind, id, label, value, onChange, required = false, disabled = false, emptyLabel = 'Select a record', error, extraOptions = [], accountType, dimensionType, codeOnly = false }: {
+export function Reference({ base, kind, id, label, value, onChange, required = false, disabled = false, emptyLabel = 'Select a record', error, extraOptions = [], accountType, dimensionType, codeOnly = false, vatPrefix = false }: {
   base: string; kind: string; id: string; label: string; value: string; onChange: (value: string) => void
-  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string; extraOptions?: { value: string; label: string; description?: string; disabled?: boolean }[]; accountType?: string; dimensionType?: string; codeOnly?: boolean
+  required?: boolean; disabled?: boolean; emptyLabel?: string; error?: string; extraOptions?: { value: string; label: string; description?: string; disabled?: boolean }[]; accountType?: string; dimensionType?: string; codeOnly?: boolean; vatPrefix?: boolean
 }) {
   const [search, setSearch] = useState('')
   const params = new URLSearchParams()
@@ -21,7 +21,9 @@ export function Reference({ base, kind, id, label, value, onChange, required = f
     queryFn: () => api<LookupRow[]>(base + '/' + kind + '/lookup?' + suffix), retry: false })
   const options = [...extraOptions, ...(query.data ?? []).map(item => {
     const description = item.name + (item.active ? '' : ' (inactive)')
-    return { value: item.id, label: codeOnly ? item.code : item.code + ' · ' + description, description: codeOnly ? description : undefined }
+    const prefix = vatPrefix ? ({ VATable: 'VAT', ZeroRated: 'ZRT', VATExempt: 'EXT', NonVAT: 'NVT' } as Record<string, string>)[item.classification ?? ''] : undefined
+    const code = prefix && !item.code.toUpperCase().startsWith(prefix) ? prefix + ' · ' + item.code : item.code
+    return { value: item.id, label: codeOnly ? code : code + ' · ' + description, description: codeOnly ? description : undefined }
   })]
   return <div className="master-reference searchable-reference">
     <Field id={id} label={label} error={error}>

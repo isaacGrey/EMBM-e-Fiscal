@@ -131,13 +131,14 @@ internal static class MasterEndpoints
             var second = types.Length == 2 ? JsonSerializer.Serialize(new { accountType = types[1] }) : first;
             query = query.Where(x => EF.Functions.JsonContains(x.Data, first) || EF.Functions.JsonContains(x.Data, second));
         }
-        var items = await Search(query, q, true).OrderBy(x => x.Code).Take(50).Select(x => new { x.Id, x.Code, x.Name, x.Active }).ToListAsync(ct);
+        var items = await Search(query, q, true).OrderBy(x => x.Code).Take(50).Select(x => new { x.Id, x.Code, x.Name, x.Active, x.Data }).ToListAsync(ct);
         if (include is Guid selected && items.All(x => x.Id != selected))
         {
-            var existing = await query.Where(x => x.Id == selected).Select(x => new { x.Id, x.Code, x.Name, x.Active }).SingleOrDefaultAsync(ct);
+            var existing = await query.Where(x => x.Id == selected).Select(x => new { x.Id, x.Code, x.Name, x.Active, x.Data }).SingleOrDefaultAsync(ct);
             if (existing is not null) items.Insert(0, existing);
         }
-        return Results.Ok(items);
+        if (kind == "tax-groups") return Results.Ok(items.Select(x => new { x.Id, x.Code, x.Name, x.Active, classification = x.Data.Str("classification") }));
+        return Results.Ok(items.Select(x => new { x.Id, x.Code, x.Name, x.Active }));
     }
 
     private static async Task<IResult> Detail(Guid subscriber, Guid company, string kind, Guid id, HttpContext http, EfiscalDbContext db,
