@@ -533,7 +533,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   <span className="doc-note">{lines.length} {lines.length === 1 ? 'line' : 'lines'}</span>
                 </div>
               </div>
-              {type === 'SalesInvoice' && <p className="doc-note">Select EWT only when the buyer has communicated their withholding-agent status and the applicable code and amounts. Your selection records that confirmation and uses the selected lines’ net sales. One EWT code per invoice is supported; use None for uncovered lines.</p>}
               <div className="doc-grid-scroll" role="region" aria-label="Transaction line grid" tabIndex={0}>
               <div className="doc-line-grid doc-column-headings" aria-hidden="true">
                 <span>Item or Service</span><span>Qty</span>
