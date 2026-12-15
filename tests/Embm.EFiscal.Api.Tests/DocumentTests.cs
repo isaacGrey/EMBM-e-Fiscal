@@ -219,7 +219,7 @@ public sealed partial class IdentityTenantTests
         var priorPaper = initial.GetProperty("invoicePaper").GetString();
         var paper = priorPaper == "A4" ? "Letter" : "A4";
         var initialChoices = initial.GetProperty("choiceIds").EnumerateArray().Select(x => x.GetString()!).ToArray();
-        var changedChoices = initialChoices.Except(["wht-goods", "commercial-5"]).ToArray();
+        var changedChoices = initialChoices.Except(["wht-goods"]).ToArray();
         var config = $"/api/workspace/{f.Subscriber}/companies/{f.Company}/configuration/templates/pdf/invoice";
         var input = Input(f, "SalesInvoice", "1");
         async Task<(string Path, byte[] Pdf, int Version)> Commit()
@@ -254,14 +254,14 @@ public sealed partial class IdentityTenantTests
                 referenceEdits = new[] { new FiscalReferenceEdit("exclusive", "Synthetic VAT preset", null, 40m) } },
                 HttpMethod.Put), HttpStatusCode.BadRequest);
             var referenceEdits = new[] { new FiscalReferenceEdit("exclusive", "Synthetic VAT preset", "Vendor guidance"),
-                new FiscalReferenceEdit("wht-services", "Synthetic CWT services", "Vendor guidance"),
-                new FiscalReferenceEdit("commercial-5", "Synthetic commercial discount", null, 7m) };
+                new FiscalReferenceEdit("wht-services", "Synthetic CWT services", "Vendor guidance") };
             await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = published, invoicePaper = paper,
                 invoiceStyle = style, customChoices = classifications, referenceEdits },
                 HttpMethod.Put), HttpStatusCode.OK);
             var catalog = (await Json(vendor, path)).GetProperty("choices").EnumerateArray().ToArray();
             Assert.Equal("Synthetic VAT preset", Assert.Single(catalog, choice => choice.GetProperty("id").GetString() == "exclusive").GetProperty("label").GetString());
-            Assert.Equal(7m, Assert.Single(catalog, choice => choice.GetProperty("id").GetString() == "commercial-5").GetProperty("rate").GetDecimal());
+            Assert.DoesNotContain(catalog, choice => choice.GetProperty("id").GetString() == "commercial-5");
+            Assert.Equal(new[] { "SC", "PWD", "NAAC", "MOV", "SP" }, catalog.Where(choice => choice.GetProperty("group").GetString() == "Discount" && !choice.GetProperty("id").GetString()!.StartsWith("custom-")).Select(choice => choice.GetProperty("code").GetString()));
             await Expect(Mutate(vendor, path, new { expectedRevision = revision, choiceIds = initialChoices, invoicePaper = priorPaper },
                 HttpMethod.Put), HttpStatusCode.Conflict);
             using var otherOwner = await BillingBuyer();
@@ -273,7 +273,7 @@ public sealed partial class IdentityTenantTests
                 var presets = (await Json(client, MasterPath(company.Subscriber, company.Company))).GetProperty("lineDiscountPresets");
                 var promo = Assert.Single(presets.EnumerateArray(), x => x.GetProperty("id").GetString() == "custom-promo");
                 Assert.Equal(3.5m, promo.GetProperty("rate").GetDecimal());
-                Assert.Contains(presets.EnumerateArray(), x => x.GetProperty("transactionId").ValueKind == JsonValueKind.Null);
+                Assert.All(presets.EnumerateArray(), x => Assert.Equal(JsonValueKind.String, x.GetProperty("transactionId").ValueKind));
                 foreach (var type in new[] { "SalesOrder", "SalesInvoice" })
                 {
                     var draft = Input(company, type);

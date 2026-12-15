@@ -11,14 +11,14 @@ export type LookupRow = Pick<MasterRow, 'id' | 'code' | 'name' | 'active'> & { c
 export type AuditRow = { revision: number; name: string; active: boolean; effectiveFrom?: string; effectiveThrough?: string; actorId: string; at: string; action: string; data: MasterFields }
 export type MasterDetail = { record: MasterRow; history: AuditRow[] }
 export type MasterPage = { items: MasterRow[]; total: number; page: number; pageSize: number }
-export type FiscalChoice = { id: string; group: 'VAT' | 'WHT' | 'Discount'; label: string; note: string | null; source: string | null;
+export type FiscalChoice = { id: string; code?: string | null; group: 'VAT' | 'WHT' | 'Discount'; label: string; note: string | null; source: string | null;
   rate?: number | null; classification?: string | null; treatment?: string | null }
 export type MasterMenu = {
   definitions: MasterDefinition[]; customFields: MasterRow[]; rdos: { code: string; name: string }[]
   regulatoryReferences: { id: string; label: string; authority: string; source: string; supportedFrom: string; verificationStatus: string; restrictions: string;
     discountRate?: number | null; discountCategory?: string | null }[]
   recordTypes: string[]; canCalculate: boolean; fiscalChoices: FiscalChoice[]
-  lineDiscountPresets?: { id: string; label: string; rate: number | null; transactionId: string | null; eligibilityCategory: string | null }[]
+  lineDiscountPresets?: { id: string; code?: string | null; label: string; rate: number | null; transactionId: string | null; eligibilityCategory: string | null }[]
 }
 export type ImportPreview = { digest: string; previewToken: string | null; total: number; valid: number; errors: { row: number; field: string; message: string }[] }
 export type ImportResult = { imported: number; replay: boolean }

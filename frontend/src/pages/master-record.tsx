@@ -25,7 +25,6 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
   const discountChoices = menu.fiscalChoices.filter(choice => choice.group === 'Discount')
   const discountReferences = menu.regulatoryReferences.filter(rule => discountChoices.some(choice => choice.id === rule.id))
   const presets = discountReferences.filter(rule => rule.verificationStatus === 'VerifiedScope' && rule.discountCategory)
-  const commercial = discountChoices.find(choice => choice.id === 'commercial-5')
   const fields = definition.fields.filter(field =>
     field.key !== 'treatment' && (definition.key !== 'items' || values.itemType !== 'Services' || !['inventoryAccount', 'costAccount', 'barcode'].includes(field.key)) &&
     (field.key !== 'tradeName' || values.classification !== 'Individual' || !!values.tradeName) &&
@@ -76,20 +75,10 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
         taxTreatment: 'ReduceBase', companyAuthorized: false, evidence: customChoice.note ?? '' })
       return
     }
-    if (discountPreset === commercial?.id) {
-      setCode('COMMERCIAL-5')
-      setName(commercial.label)
-      setActive(false)
-      setValues({
-        effectiveFrom: manilaDate(), category: 'Commercial', method: 'Percentage', amount: String(commercial.rate ?? 5),
-        scope: 'Line', priority: '10', combination: 'Exclusive', taxTreatment: 'ReduceBase', evidence: commercial.note ?? '',
-      })
-      return
-    }
     const rule = presets.find(item => item.id === discountPreset)
     if (!rule?.discountCategory || rule.discountRate == null) return
     const publishedChoice = discountChoices.find(choice => choice.id === rule.id)
-    setCode(rule.id)
+    setCode(publishedChoice?.code ?? rule.id)
     setName(publishedChoice?.label ?? rule.label)
     setActive(false)
     setValues({
@@ -156,13 +145,12 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
         {definition.key === 'discount-groups' && !initial && discountChoices.length > 0 && <div className="master-wide master-record-section">
           <h3>Philippine discount presets</h3>
           <p>Load a preset into your new company record. For statutory discounts, choose eligible items and verify eligibility before use.</p>
-          {(presets.length > 0 || commercial || discountChoices.some(choice => choice.rate != null)) && <><Field id="master-discount-preset" label="Discount preset">
+          {(presets.length > 0 || discountChoices.some(choice => choice.rate != null)) && <><Field id="master-discount-preset" label="Discount preset">
             <Select id="master-discount-preset" value={discountPreset} onChange={event => setDiscountPreset(event.target.value)}>
               <option value="">Select a preset</option>
               {presets.map(rule => <option key={rule.id} value={rule.id}>
-                {discountChoices.find(choice => choice.id === rule.id)?.label ?? rule.label}</option>)}
-              {commercial && <option value={commercial.id}>{commercial.label} · {commercial.rate ?? 5}%</option>}
-              {discountChoices.filter(choice => choice.rate != null && choice.id !== commercial?.id).map(choice =>
+                {discountChoices.find(choice => choice.id === rule.id)?.label ?? rule.label} · {rule.discountRate}%</option>)}
+              {discountChoices.filter(choice => choice.rate != null && !presets.some(rule => rule.id === choice.id)).map(choice =>
                 <option key={choice.id} value={choice.id}>{choice.label} · {choice.rate}%</option>)}
             </Select>
           </Field>

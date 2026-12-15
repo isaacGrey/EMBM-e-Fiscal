@@ -67,7 +67,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
   const multiple = discounts !== null && discounts.length > 1
   const presets = (menu?.lineDiscountPresets ?? []).map(preset => ({
     value: preset.transactionId ?? 'reference-' + preset.id,
-    label: preset.id.toUpperCase(),
+    label: preset.code ?? preset.id.toUpperCase(),
     description: preset.label + (preset.rate != null ? ' · ' + preset.rate + '%' : '') +
       (preset.transactionId ? ' · Published default' : ' · Company setup required'),
     disabled: !preset.transactionId,

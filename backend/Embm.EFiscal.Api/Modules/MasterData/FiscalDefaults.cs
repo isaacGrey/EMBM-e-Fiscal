@@ -21,7 +21,7 @@ internal sealed class FiscalDefaultsVersion
 }
 
 internal record FiscalChoice(string Id, string Group, string Label, string? Note = null, string? Source = null,
-    decimal? Rate = null, string? Classification = null, string? Treatment = null);
+    decimal? Rate = null, string? Classification = null, string? Treatment = null, string? Code = null);
 internal record FiscalReferenceEdit(string Id, string Label, string? Note, decimal? Rate = null);
 internal record FiscalCatalogEdits(FiscalChoice[] CustomChoices, FiscalReferenceEdit[] ReferenceEdits);
 internal record FiscalDefaultsInput(int ExpectedRevision, string[]? ChoiceIds, string? InvoicePaper,
@@ -55,10 +55,18 @@ internal static class FiscalDefaults
             "Reference for qualifying payments by top withholding agents to local suppliers.", WithholdingSource),
         new("wht-services", "WHT", "Creditable withholding tax · 2% on qualifying purchases of services",
             "Reference for qualifying payments by top withholding agents to local suppliers.", WithholdingSource),
-        .. RegulatoryCatalog.Rules.Where(x => x.DiscountRate.HasValue).Select(x =>
-            new FiscalChoice(x.Id, "Discount", $"{x.Label} · {x.DiscountRate}%", x.Restrictions, x.Source)),
-        new("commercial-5", "Discount", "Commercial line discount", "Company promotion.", Rate: 5m)
+        DiscountChoice(RegulatoryCatalog.Senior, "SC", "Senior Citizen", "VATExempt"),
+        DiscountChoice(RegulatoryCatalog.Pwd, "PWD", "Person with Disability", "VATExempt"),
+        DiscountChoice(RegulatoryCatalog.AthleteCoach, "NAAC", "National Athletes and Coaches", "ReduceBase"),
+        DiscountChoice(RegulatoryCatalog.MedalOfValor, "MOV", "Medal of Valor", "ReduceBase"),
+        DiscountChoice(RegulatoryCatalog.SoloParent, "SP", "Solo Parent", "VATExempt")
     ];
+
+    private static FiscalChoice DiscountChoice(string id, string code, string name, string treatment)
+    {
+        var rule = RegulatoryCatalog.Find(id)!;
+        return new(id, "Discount", name, rule.Restrictions, rule.Source, rule.DiscountRate, Treatment: treatment, Code: code);
+    }
 
     public static async Task<FiscalDefaultsVersion> Current(EfiscalDbContext db, CancellationToken ct) =>
         await db.Set<FiscalDefaultsVersion>().AsNoTracking().OrderByDescending(x => x.Revision).FirstOrDefaultAsync(ct)
@@ -73,9 +81,10 @@ internal static class FiscalDefaults
     {
         if (row.CustomChoicesJson is not { } json) return new([], []);
         using var document = JsonDocument.Parse(json);
-        return document.RootElement.ValueKind == JsonValueKind.Array
-            ? new(document.RootElement.Deserialize<FiscalChoice[]>(TemplateRules.Json)!, [])
+        var edits = document.RootElement.ValueKind == JsonValueKind.Array
+            ? new FiscalCatalogEdits(document.RootElement.Deserialize<FiscalChoice[]>(TemplateRules.Json)!, [])
             : document.RootElement.Deserialize<FiscalCatalogEdits>(TemplateRules.Json)!;
+        return edits with { ReferenceEdits = edits.ReferenceEdits.Where(edit => Choices.Any(choice => choice.Id == edit.Id)).ToArray() };
     }
 
     private static IEnumerable<FiscalChoice> Catalog(FiscalCatalogEdits edits)
@@ -91,12 +100,12 @@ internal static class FiscalDefaults
 
     internal static Guid? LineDiscountId(FiscalChoice choice) =>
         choice.Group == "Discount" && (StatutoryPreset(choice) is not null ||
-        choice.Rate is > 0 and <= 100 && (choice.Id == "commercial-5" || choice is { Classification: "Commercial", Treatment: "Line" }))
+        choice.Rate is > 0 and <= 100 && choice is { Classification: "Commercial", Treatment: "Line" })
             ? DiscountId(choice.Id)
             : null;
 
     internal static RegulatoryRule? StatutoryPreset(FiscalChoice choice) =>
-        choice.Id is RegulatoryCatalog.Senior or RegulatoryCatalog.Pwd or RegulatoryCatalog.SoloParent
+        choice.Id is RegulatoryCatalog.Senior or RegulatoryCatalog.Pwd or RegulatoryCatalog.SoloParent or RegulatoryCatalog.AthleteCoach or RegulatoryCatalog.MedalOfValor
             ? RegulatoryCatalog.Find(choice.Id) : null;
 
     private static Guid DiscountId(string id) =>
@@ -111,12 +120,12 @@ internal static class FiscalDefaults
     internal static ResolvedRule LineDiscount(FiscalDefaultsVersion row, FiscalChoice choice, Guid id, Guid? authorizedItem)
     {
         var statutory = StatutoryPreset(choice);
-        return new(new MasterRecord { Id = id, Kind = "discount-groups", Code = choice.Id.ToUpperInvariant() },
+        return new(new MasterRecord { Id = id, Kind = "discount-groups", Code = choice.Code ?? choice.Id.ToUpperInvariant() },
             new MasterRevision { Revision = row.Revision, Name = choice.Label, Data = JsonSerializer.SerializeToElement(new
             {
                 category = statutory?.DiscountCategory ?? "Commercial", scope = "Line", method = "Percentage",
                 amount = statutory?.DiscountRate ?? choice.Rate!.Value, priority = 10, combination = "Exclusive",
-                taxTreatment = statutory is null ? "ReduceBase" : "VATExempt", authority = statutory?.Id,
+                taxTreatment = statutory is null ? "ReduceBase" : choice.Treatment, authority = statutory?.Id,
                 item = statutory is null ? null : authorizedItem, companyAuthorized = statutory is not null && authorizedItem.HasValue
             }) });
     }
@@ -142,7 +151,7 @@ internal static class FiscalDefaults
     private static IResult View(FiscalDefaultsVersion row)
     {
         var edits = Edits(row);
-        return Results.Ok(new { row.Revision, row.ChoiceIds, row.InvoicePaper, row.InvoiceVersion, row.PublishedAt, invoiceStyle = Style(row),
+        return Results.Ok(new { row.Revision, ChoiceIds = PublishedChoices(row).Select(choice => choice.Id).ToArray(), row.InvoicePaper, row.InvoiceVersion, row.PublishedAt, invoiceStyle = Style(row),
             choices = Catalog(edits), edits.CustomChoices, edits.ReferenceEdits, invoiceFields = TemplateRules.PdfFields });
     }
 
@@ -161,9 +170,9 @@ internal static class FiscalDefaults
         var references = input.ReferenceEdits ?? previous.ReferenceEdits;
         if (references.Length > Choices.Length || references.Any(edit => edit is null || !Choices.Any(choice => choice.Id == edit.Id) ||
             !ApiSupport.Text(edit.Label, 100) || !ApiSupport.Optional(edit.Note, 240) ||
-            edit.Rate is not null && (edit.Id != "commercial-5" || edit.Rate <= 0 || edit.Rate > 100 || decimal.Round(edit.Rate.Value, 4) != edit.Rate)) ||
+            edit.Rate is not null) ||
             references.Select(edit => edit.Id).Distinct().Count() != references.Length)
-            return ApiSupport.Invalid("referenceEdits", "Edit preset labels and notes. Only the default commercial discount rate can be changed.");
+            return ApiSupport.Invalid("referenceEdits", "Edit preset labels and notes. Statutory rates are fixed.");
         var edits = new FiscalCatalogEdits(custom, references);
         var available = Catalog(edits).ToArray();
         var selected = input.ChoiceIds;
@@ -198,7 +207,7 @@ internal static class FiscalDefaults
         choice.Id is { Length: >= 8 and <= 31 } && choice.Id.StartsWith("custom-", StringComparison.Ordinal) &&
         choice.Id.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-') &&
         ApiSupport.Text(choice.Label, 100) && ApiSupport.Optional(choice.Note, 240) &&
-        choice.Source is null && choice.Rate is >= 0 and <= 100 && decimal.Round(choice.Rate.Value, 4) == choice.Rate &&
+        choice.Source is null && choice.Code is null && choice.Rate is >= 0 and <= 100 && decimal.Round(choice.Rate.Value, 4) == choice.Rate &&
         (choice.Group switch
         {
             "VAT" => choice.Classification is "VATable" or "VATExempt" or "ZeroRated" or "NonVAT" or "Other" &&
