@@ -24,6 +24,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             "warehouseReference", "Warehouse references and partial fulfillment settings belong to Sales Orders.");
         Need(type == "CreditMemo" || input.AdjustmentKind is null && input.AdjustmentReason is null,
             "adjustmentReason", "Adjustment fields belong to Credit Memos.");
+        Need(type == "SalesInvoice" || input.Lines!.All(line => line.VatCode is null), "vatCode", "Predefined VAT codes apply to Sales Invoices.");
         var fixedWithholding = input.CreditableVatWithholding || input.Lines!.Any(line => line.WhtRate.HasValue);
         Need(type == "SalesInvoice" || !fixedWithholding && input.Cwt is null && input.StatutoryIdentity is null && input.Lines!.All(line => !line.ExcludeFromCwt),
             "invoice", "Use CWT and statutory ID and signature on a Sales Invoice.");
@@ -122,11 +123,13 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             var requestedCustomer = input.CustomerId ?? source?.CustomerId ?? external?.CustomerId;
             Need(requestedCustomer.HasValue, "customerId", "Choose a customer.");
             var requestedCurrency = input.Currency ?? source?.Currency ?? external?.Currency;
+            Need(external?.Marketplace is null || input.Lines!.All(line => line.VatCode is null),
+                "vatCode", "Keep the original VAT code for marketplace settlements.");
             var financial = await calculation.Resolve(subscriber, companyId, new MasterData.PreviewInput(type, input.Date, requestedCurrency,
                 requestedCustomer, input.PriceListId, external?.Marketplace?.Inputs(input) ?? input.Lines!.Select(x => new PreviewLine(x.ItemId, x.UnitId, x.Quantity, x.UnitPrice,
                     x.TaxGroupId, x.DiscountGroupIds, x.Eligibility, x.VatPricing ??
                         (source?.Lines.SingleOrDefault(line => line.Id == x.SourceLineId)?.Terms is { } terms && terms.TryGetProperty("inclusive", out var inclusive)
-                            ? inclusive.GetBoolean() ? "Inclusive" : "Exclusive" : external?.Lines.SingleOrDefault(line => line.Key == x.ExternalLineKey)?.VatPricing))).ToArray(), input.DocumentDiscountIds), ct, input.PaymentTermId,
+                            ? inclusive.GetBoolean() ? "Inclusive" : "Exclusive" : external?.Lines.SingleOrDefault(line => line.Key == x.ExternalLineKey)?.VatPricing), x.VatCode)).ToArray(), input.DocumentDiscountIds), ct, input.PaymentTermId,
                 useDefaultPaymentTerm: input.SalePayment != "Cash", canAuthorizeDiscount: canAuthorizeDiscount);
             external?.Marketplace?.Verify(input, financial);
             var person = financial.Customer!;

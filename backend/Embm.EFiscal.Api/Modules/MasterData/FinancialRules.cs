@@ -17,6 +17,7 @@ internal sealed class EffectiveRules(EfiscalDbContext db, IQueryable<MasterRecor
     private readonly Dictionary<Guid, ResolvedRule> cache = [];
     private Dictionary<Guid, FiscalChoice>? publishedLineDiscounts;
     private FiscalDefaultsVersion? publishedDefaults;
+    private List<ResolvedRule>? predefinedTaxRules;
 
     public async Task<ResolvedRule> Find(Guid id, string kind, string field, CancellationToken ct)
     {
@@ -33,6 +34,40 @@ internal sealed class EffectiveRules(EfiscalDbContext db, IQueryable<MasterRecor
         }
         Need(match.Record.Kind == kind, field, "Choose a rule of the applicable type.");
         return match;
+    }
+
+    public async Task<TaxTreatment> TaxForCode(string code, Guid? preferredId, MasterRecord item, MasterRecord? group,
+        EligibilityProof? eligibility, string seller, string? pricing, CancellationToken ct)
+    {
+        var classification = code switch
+        {
+            "VAT" => "VATable", "ZRT" => "ZeroRated", "EXT" => "VATExempt", "NVT" => "NonVAT",
+            _ => throw new MasterValidation("vatCode", "Choose VAT, ZRT, EXT or NVT.")
+        };
+        if (predefinedTaxRules is null)
+        {
+            predefinedTaxRules = [];
+            foreach (var record in await scope.Where(x => x.Kind == "tax-groups").OrderBy(x => x.Code).ToArrayAsync(ct))
+            {
+                var revision = await MasterRegistry.EffectiveRevision(db, record, date, ct);
+                if (revision is not null) predefinedTaxRules.Add(new(record, revision));
+            }
+        }
+        var matching = predefinedTaxRules.Where(rule => rule.Data.Str("classification") == classification &&
+            (rule.Data.Ref("category") is null || rule.Data.Ref("category") == item.Data.Ref("category")) &&
+            (rule.Data.Ref("customerGroup") is null || rule.Data.Ref("customerGroup") == group?.Id))
+            .OrderByDescending(rule => rule.Record.Id == preferredId)
+            .ThenByDescending(rule => rule.Data.Ref("category").HasValue)
+            .ThenByDescending(rule => rule.Data.Ref("customerGroup").HasValue)
+            .ThenByDescending(rule => rule.Data.Str("treatment") == (pricing ?? "Exclusive"))
+            .ThenBy(rule => rule.Record.Code, StringComparer.Ordinal).ToArray();
+        MasterValidation? failure = null;
+        foreach (var rule in matching)
+        {
+            try { return FinancialRules.Tax(rule, item, group, eligibility, date, seller); }
+            catch (MasterValidation error) { failure ??= error; }
+        }
+        throw failure ?? new MasterValidation("vatCode", $"No applicable authorized {code} tax rule is configured for this item and customer on the selected date.");
     }
 
     public async Task<ResolvedRule[]> Discounts(Guid[] ids, CancellationToken ct, bool allowPublished = false, Guid? authorizedItem = null)

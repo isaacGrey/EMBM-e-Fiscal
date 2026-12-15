@@ -149,6 +149,13 @@
   gap: .35rem;
 }
 .doc-column-headings, .doc-entry .doc-line { min-inline-size: 67rem; padding-inline: .65rem; }
+.doc-grid-with-cwt .doc-line-grid {
+  grid-template-columns: minmax(10rem, 2fr) 3.9rem minmax(5rem, .7fr) minmax(5.5rem, .8fr)
+    minmax(7rem, 1fr) minmax(8rem, 1.05fr) minmax(7rem, 1fr) minmax(7rem, 1fr) minmax(6rem, .85fr) minmax(6.8rem, .92fr);
+}
+.doc-grid-with-cwt :is(.doc-column-headings, .doc-line) { min-inline-size: 73.5rem; }
+.doc-cwt-amount { text-align: right; font-variant-numeric: tabular-nums; }
+output.doc-cwt-amount { font-size: .83rem; }
 .doc-column-headings { padding-block: .4rem; background: var(--action-surface); color: var(--desk-accent); font-size: .76rem; font-weight: 650; }
 .doc-entry .doc-line { padding-block: .35rem; gap: .2rem; }
 .doc-entry .doc-line-grid :is(input, select, button) { font-size: .83rem; min-height: 2.125rem; }

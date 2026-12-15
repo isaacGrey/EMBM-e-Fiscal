@@ -51,9 +51,18 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
                 var item = (await Get(scope, line.ItemId, "items", "item", ct))!;
                 var quantity = FinancialRules.Quantity(line.Quantity);
                 var selectedTax = line.TaxGroupId ?? item.Data.Ref("taxGroup") ?? customer?.Data.Ref("taxGroup") ?? group?.Data.Ref("taxGroup");
-                Need(selectedTax.HasValue, "taxGroup", "Select a VAT code or configure an applicable default.");
-                var taxRule = await rules.Find(selectedTax!.Value, "tax-groups", "taxGroup", ct);
-                var tax = FinancialRules.Tax(taxRule, item, group, line.Eligibility, input.Date, taxpayer);
+                TaxTreatment tax;
+                if (line.VatCode is not null)
+                {
+                    Need(input.Purpose == "SalesInvoice" && line.TaxGroupId is null, "vatCode", "Select one predefined VAT code or a tax group.");
+                    tax = await rules.TaxForCode(line.VatCode, selectedTax, item, group, line.Eligibility, taxpayer, line.VatPricing, ct);
+                }
+                else
+                {
+                    Need(selectedTax.HasValue, "taxGroup", "Select a VAT code or configure an applicable default.");
+                    var taxRule = await rules.Find(selectedTax!.Value, "tax-groups", "taxGroup", ct);
+                    tax = FinancialRules.Tax(taxRule, item, group, line.Eligibility, input.Date, taxpayer);
+                }
                 var pricing = line.VatPricing ?? (tax.Classification == "VATable" ? item.Data.Str("vatPricing") : null);
                 Need(pricing is null or "Inclusive" or "Exclusive", "vatPricing", "Choose VAT inclusive or VAT exclusive pricing.");
                 Need(pricing != "Inclusive" || tax.Classification == "VATable", "vatPricing", "Inclusive VAT requires a VATable line.");

@@ -110,7 +110,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     ? customerCurrency ? customerCurrency + ' · Customer default' : 'Customer default' : 'PHP · Default'
   const firstLine = lines[0]
   const replaceEmptyLine = lines.length === 1 && !firstLine.itemId && firstLine.quantity === '1.00' && !firstLine.unitPrice &&
-    !firstLine.unitId && !firstLine.taxGroupId && !firstLine.description && firstLine.discountGroupIds === null &&
+    !firstLine.unitId && !firstLine.taxGroupId && !firstLine.vatCodeSelection && !firstLine.whtRate && !firstLine.description && firstLine.discountGroupIds === null &&
     !firstLine.accountId && !firstLine.projectId && !firstLine.departmentId && !firstLine.locationId && !firstLine.eligibility.category &&
     !Object.keys(firstLine.custom).length
   const amountOnly = credit && header.adjustmentKind === 'PriceAdjustment'
@@ -300,7 +300,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         itemId: line.itemId || '00000000-0000-0000-0000-000000000000', unitId: optional(line.unitId),
         quantity: amountOnly ? null : optional(decimalEntry(line.quantity.trim())),
         unitPrice: credit ? null : optional(decimalEntry(line.unitPrice.trim())),
-        taxGroupId: credit ? null : optional(line.taxGroupId), vatPricing: !credit && sourcing === "direct" ? optional(line.vatPricing ?? "") : null, discountGroupIds: credit ? null : line.discountGroupIds,
+        taxGroupId: credit ? null : optional(line.taxGroupId), vatCode: type === 'SalesInvoice' ? optional(line.vatCodeSelection ?? '') : null, vatPricing: !credit && sourcing === "direct" ? optional(line.vatPricing ?? "") : null, discountGroupIds: credit ? null : line.discountGroupIds,
         eligibility: !credit && line.eligibility.category ? { ...line.eligibility, quantity: optional(line.eligibility.quantity) } : null,
         sourceLineId: optional(line.sourceLineId), externalLineKey: optional(line.externalLineKey),
         whtRate: type === 'SalesInvoice' && line.whtRate ? Number(line.whtRate) : null,
@@ -519,13 +519,15 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   <span className="doc-note">{lines.length} {lines.length === 1 ? 'line' : 'lines'}</span>
                 </div>
               </div>
-              <div className="doc-grid-scroll" role="region" aria-label="Transaction line grid" tabIndex={0}>
+              <div className={creditableVatWithholding && type === 'SalesInvoice' ? 'doc-grid-scroll doc-grid-with-cwt' : 'doc-grid-scroll'} role="region" aria-label="Transaction line grid" tabIndex={0}>
               <div className="doc-line-grid doc-column-headings" aria-hidden="true">
                 <span>Item or Service</span><span>Qty</span>
                 <span>UOM</span><span>Unit Price</span><span>Discount</span><span>VAT Inclusive/Exclusive</span><span>VAT Code</span><span>WHT</span>
+                {type === 'SalesInvoice' && creditableVatWithholding && <span className="doc-cwt-amount">CWT (5%)</span>}
                 <span>Amount{review ? ' (' + review.currency + ')' : ''}</span>
               </div>
-              {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} calculated={review?.lines.find(result => result.position === index + 1)} type={type} master={master} menu={menu.data}
+              {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} calculated={review?.lines.find(result => result.position === index + 1)} type={type} master={master} menu={menu.data} showCwt={type === 'SalesInvoice' && creditableVatWithholding}
+                fixedVatLocked={!!external.data?.marketplace}
                 linked={sourcing !== 'direct'} insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined}
                 source={line.sourceLineId ? linked.data?.lines.find(x => x.id === line.sourceLineId) :
                   credit && line.externalLineKey ? externalCreditLine(line.externalLineKey) : undefined} amountOnly={amountOnly}

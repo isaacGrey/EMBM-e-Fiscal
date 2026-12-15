@@ -17,7 +17,7 @@ public sealed partial class IdentityTenantTests
         using var owner = await BillingBuyer();
         var company = await PaidCompany(owner, "FIXED-WHT");
         var invoice = Input(company, "SalesInvoice");
-        var line = invoice.Lines![0] with { UnitPrice = "112", VatPricing = "Inclusive" };
+        var line = invoice.Lines![0] with { UnitPrice = "112", VatPricing = "Inclusive", TaxGroupId = null, VatCode = "VAT" };
         var selected = invoice with
         {
             Lines = [line with { WhtRate = 0.5m }, line with { WhtRate = 2m }, line],
@@ -28,6 +28,10 @@ public sealed partial class IdentityTenantTests
         Assert.Equal("2.5", totals.GetProperty("incomeWithholding").GetString());
         Assert.Equal("15", totals.GetProperty("vatWithholding").GetString());
         Assert.Equal("318.5", totals.GetProperty("amountDue").GetString());
+        foreach (var entry in preview.GetProperty("lines").EnumerateArray())
+            Assert.Equal("5", entry.GetProperty("vatWithholding").GetString());
+        await Expect(Mutate(owner, company.Path + "/SalesInvoice/preview",
+            selected with { Lines = [line with { VatCode = "INVALID" }] }), HttpStatusCode.BadRequest);
         await Expect(Mutate(owner, company.Path + "/SalesInvoice/preview",
             selected with { Lines = [line with { WhtRate = 3m }] }), HttpStatusCode.BadRequest);
     }

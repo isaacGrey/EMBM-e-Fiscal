@@ -6,7 +6,7 @@ import { EditorField, Reference } from './master-fields'
 
 export type Eligibility = { category: string; quantity: string; identityChecked: boolean; exclusiveUse: boolean; itemCovered: boolean; supportingEvidenceChecked: boolean; competingPromotion: boolean; programRequirementsChecked?: boolean; authorizedItemId?: string }
 export type LineDraft = {
-  key: number; itemId: string; unitId: string; quantity: string; unitPrice: string; taxGroupId: string; vatPricing?: string; discountGroupIds: string[] | null; whtRate?: string
+  key: number; itemId: string; unitId: string; quantity: string; unitPrice: string; taxGroupId: string; vatCodeSelection?: string; vatPricing?: string; discountGroupIds: string[] | null; whtRate?: string
   sourceLineId: string; externalLineKey: string; adjustmentAmount: string; description: string
   projectId: string; departmentId: string; locationId: string; accountId: string; custom: MasterFields; eligibility: Eligibility
 }
@@ -55,12 +55,14 @@ export function DiscountSelections({ id, label, base, values, change, presets }:
   </div>
 }
 
-export function DocumentLineFields({ line, index, type, master, menu, source, linked, amountOnly, calculated, change, remove, insert }: {
+export function DocumentLineFields({ line, index, type, master, menu, source, linked, amountOnly, calculated, showCwt, fixedVatLocked, change, remove, insert }: {
   line: LineDraft; index: number; type: DocumentType; master: string; menu?: MasterMenu; source?: SourceLine
-  linked: boolean; amountOnly: boolean; calculated?: DocumentLine; change: (value: Partial<LineDraft>) => void; remove?: () => void; insert?: () => void
+  linked: boolean; amountOnly: boolean; calculated?: DocumentLine; showCwt?: boolean; fixedVatLocked?: boolean; change: (value: Partial<LineDraft>) => void; remove?: () => void; insert?: () => void
 }) {
   const id = 'document-line-' + line.key
   const credit = type === 'CreditMemo'
+  const fixedVat = type === 'SalesInvoice'
+  const vatCode = line.vatCodeSelection || ({ VATable: 'VAT', ZeroRated: 'ZRT', VATExempt: 'EXT', NonVAT: 'NVT' } as Record<string, string>)[calculated?.terms?.classification ?? ''] || ''
   const discounts = line.discountGroupIds
   const multiple = discounts !== null && discounts.length > 1
   const presets = (menu?.lineDiscountPresets ?? []).map(preset => ({
@@ -89,7 +91,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
         {source ? <span className="doc-line-value" title={source.description}>{source.itemCode} · {source.description}</span>
           : credit ? <span className="doc-line-value">Original invoice line</span> :
           <Reference base={master} kind="items" id={id + '-item'} label={'Item for line ' + (index + 1)}
-            value={line.itemId} onChange={itemId => change({ itemId, unitId: '', vatPricing: '',
+            value={line.itemId} onChange={itemId => change({ itemId, unitId: '', vatPricing: '', ...(fixedVat ? { taxGroupId: '', vatCodeSelection: '' } : {}),
               ...(statutoryPreset ? { eligibility: { ...blankLine(line.key).eligibility, category: statutoryPreset.eligibilityCategory! } } : {}) })} required disabled={linked} />}
       </div>
       {amountOnly ? <span className="doc-line-value" aria-label="Quantity does not change">—</span> : <Field id={id + '-qty'} label="Quantity">
@@ -121,11 +123,18 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
               ? 'Default · ' + (calculated.terms.inclusive ? 'Inclusive' : 'Exclusive')
               : linked ? 'From source' : 'Use default'}</option>
             <option value="Exclusive">VAT exclusive</option>
-            <option value="Inclusive">VAT inclusive</option>
+            <option value="Inclusive" disabled={fixedVat && !!vatCode && vatCode !== 'VAT'}>VAT inclusive</option>
           </Select>
         </Field>
-        <Reference base={master} kind="tax-groups" id={id + '-tax'} label={'VAT code for line ' + (index + 1)}
-          value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Default VAT code" vatPrefix />
+        {fixedVat ? <Field id={id + '-tax'} label={'VAT code for line ' + (index + 1)}>
+          <Select id={id + '-tax'} value={vatCode} disabled={fixedVatLocked}
+            onChange={event => change({ vatCodeSelection: event.target.value, taxGroupId: '',
+              ...(event.target.value !== 'VAT' && !linked ? { vatPricing: 'Exclusive' } : {}) })}>
+            <option value="" disabled>Select VAT code</option>
+            {['VAT', 'ZRT', 'EXT', 'NVT'].map(code => <option key={code} value={code}>{code}</option>)}
+          </Select>
+        </Field> : <Reference base={master} kind="tax-groups" id={id + '-tax'} label={'VAT code for line ' + (index + 1)}
+          value={line.taxGroupId} onChange={taxGroupId => change({ taxGroupId })} emptyLabel="Default VAT code" vatPrefix />}
         {type === 'SalesInvoice' ? <Field id={id + '-ewt'} label={'WHT for line ' + (index + 1)}>
           <Select id={id + '-ewt'} value={line.whtRate ?? ''} onChange={event => change({ whtRate: event.target.value })}>
             <option value="">None</option>
@@ -133,6 +142,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           </Select>
         </Field> : <span className="doc-line-value">At invoicing</span>}
       </>}
+      {showCwt && <output className="doc-cwt-amount" aria-label={'CWT amount for line ' + (index + 1)}>{calculated ? transactionNumber(calculated.vatWithholding) : '—'}</output>}
       <div className="doc-line-total">
         {amountOnly ? <Field id={id + '-amount'} label={'Credit amount for line ' + (index + 1)}>
           <Input id={id + '-amount'} value={line.adjustmentAmount} onChange={event => change({ adjustmentAmount: event.target.value })}
