@@ -786,3 +786,7 @@ Direct statutory discounts now show one shared buyer ID field in transaction ent
 Selecting WC158 fills the tax base from the authoritative PHP invoice preview, which sums covered lines after discounts and before VAT. Line coverage and invoice amount changes refresh the base. Applying withholding still requires buyer confirmation and a supporting reference, and commitment validates the base against current covered sales.
 
 The Release API and production frontend builds passed. Three PostgreSQL invoice tests passed, including a preview with one covered and one excluded discounted line. Edge verified automatic base calculation, line exclusion, quantity changes, and withholding totals in the local app. No migration is required.
+
+## Sales Invoice receipt acknowledgment amount
+
+The Sales Invoice PDF prints the total amount due under the receipt acknowledgment wherever that acknowledgment appears. The checkbox stays blank. The local VAT-inclusive Laptop preview shows PHP 49,553.57 in both places after WC158 withholding. Edge opened the preview, and a previously issued PDF retained its original hash.

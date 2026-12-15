@@ -348,7 +348,7 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             {
                 y += 8;
                 Block("[ ] Received the amount of", x + 4, width * .42);
-                Block("___________________", x + 14, width * .40);
+                Block(PrintMoney(document, document.AmountDue), x + 14, width * .40);
             }
             if (parties.Seller.VatStatus == "NonVAT" || ExemptInvoice)
             {
