@@ -2770,6 +2770,12 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.Property<Guid>("SecurityStamp")
                         .HasColumnType("uuid");
 
+                    b.Property<long?>("VendorMfaLastStep")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("VendorMfaSecret")
+                        .HasColumnType("text");
+
                     b.HasKey("UserId");
 
                     b.HasIndex("NormalizedEmail")

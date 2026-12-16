@@ -46,6 +46,7 @@ export function IdentitySignIn({ kind }: { kind: 'client' | 'vendor' }) {
     void action.run(async () => {
       await api('/auth/' + (vendor ? 'vendor/' : '') + 'login', 'POST', {
         email: form.get('email'), password: form.get('password'), rememberMe: form.has('remember'),
+        ...(vendor ? { mfaCode: form.get('mfaCode') } : {}),
       })
       queryClient.clear()
       const next = params.get('return')
@@ -58,6 +59,7 @@ export function IdentitySignIn({ kind }: { kind: 'client' | 'vendor' }) {
     <form onSubmit={submit}><fieldset disabled={action.busy}>
       <Field id="sign-in-email" label={vendor ? 'Administrator email' : 'Email address'}><Input id="sign-in-email" name="email" type="email" maxLength={254} autoComplete="username" required /></Field>
       <Field id="sign-in-password" label="Password"><PasswordInput id="sign-in-password" name="password" nameForToggle="password" autoComplete="current-password" maxLength={128} required /></Field>
+      {vendor && <Field id="sign-in-mfa" label="Authenticator code"><Input id="sign-in-mfa" name="mfaCode" inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></Field>}
       {!vendor && <label className="acknowledgement"><input type="checkbox" name="remember" /> Remember Me</label>}
       {action.error && <ErrorState>{action.error}</ErrorState>}
       <Button type="submit">{action.busy ? 'Signing in…' : 'Sign In'} <ArrowRight size={16} /></Button>

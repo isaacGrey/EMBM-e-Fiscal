@@ -14,7 +14,7 @@ public sealed record RegisterRequest(string Email, string FullName, string Mobil
 public sealed record EmailRequest(string Email);
 public sealed record TokenRequest(string Token);
 public sealed record ResetRequest(string Token, string Password, string Confirmation);
-public sealed record LoginRequest(string Email, string Password, bool RememberMe);
+public sealed record LoginRequest(string Email, string Password, bool RememberMe, string? MfaCode = null);
 public sealed record ProfileRequest(string FullName, string Mobile);
 public sealed record PasswordRequest(string CurrentPassword, string Password, string Confirmation);
 
@@ -45,7 +45,7 @@ public static partial class IdentityEndpoints
             Login(input, IdentityKind.Customer, http, db, hasher, ct)).AllowAnonymous().RequireRateLimiting("identity");
         auth.MapPost("/vendor/login", async (LoginRequest input, HttpContext http, IWebHostEnvironment env, IConfiguration config,
             EfiscalDbContext db, IPasswordHasher<User> hasher, CancellationToken ct) =>
-            !env.IsDevelopment() || !config.GetValue<bool>("Identity:EnableLocalVendorLogin")
+            !(env.IsDevelopment() ? config.GetValue<bool>("Identity:EnableLocalVendorLogin") : config.GetValue<bool>("Identity:EnableProductionVendorMfa"))
                 ? ApiSupport.Problem(403, "Vendor sign-in requires configured MFA")
                 : await Login(input, IdentityKind.Vendor, http, db, hasher, ct)).AllowAnonymous().RequireRateLimiting("identity");
         var localRegulator = RegulatorAccess.Enabled(app.Environment, app.Configuration);
@@ -191,7 +191,10 @@ public static partial class IdentityEndpoints
             identity.LockedUntil > now ||
             identity.User.Status is IdentityStatus.Disabled or IdentityStatus.Suspended) return LoginFailed();
         var password = hasher.VerifyHashedPassword(identity.User, identity.PasswordHash, input.Password);
-        if (password == PasswordVerificationResult.Failed)
+        var requiresMfa = kind == IdentityKind.Vendor && !development;
+        var mfaStep = password != PasswordVerificationResult.Failed && requiresMfa
+            ? VendorMfa.Verify(http.RequestServices, identity, input.MfaCode, now) : null;
+        if (password == PasswordVerificationResult.Failed || requiresMfa && mfaStep is null)
         {
             identity.FailedAttempts = identity.LockedUntil is not null && identity.LockedUntil <= now ? 1 : identity.FailedAttempts + 1;
             identity.LockedUntil = identity.FailedAttempts >= 5 ? now.AddMinutes(15) : null;
@@ -201,6 +204,7 @@ public static partial class IdentityEndpoints
             return LoginFailed();
         }
         if (identity.User.Status != IdentityStatus.Verified) return ApiSupport.Problem(403, "Verify your email before signing in");
+        if (mfaStep.HasValue) identity.VendorMfaLastStep = mfaStep.Value;
         identity.FailedAttempts = 0;
         identity.LockedUntil = null;
         if (password == PasswordVerificationResult.SuccessRehashNeeded)
@@ -216,7 +220,7 @@ public static partial class IdentityEndpoints
             ? await Modules.Tenants.CompanyActivity.AddIdentityEvents(db, http, identity.UserId, "UserSignedIn", ct) : null;
         var session = await IdentitySecurity.IssueSessionAsync(db, identity, remember, workspace, ct);
         await transaction.CommitAsync(ct);
-        await IdentitySecurity.SetCookieAsync(http, identity, session, remember);
+        await IdentitySecurity.SetCookieAsync(http, identity, session, remember, mfaStep.HasValue);
         return Results.NoContent();
     }
 

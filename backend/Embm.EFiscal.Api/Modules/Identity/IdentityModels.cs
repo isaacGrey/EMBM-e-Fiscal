@@ -26,6 +26,8 @@ public sealed class UserIdentity
     public Guid SecurityStamp { get; set; } = Guid.NewGuid();
     public int FailedAttempts { get; set; }
     public DateTimeOffset? LockedUntil { get; set; }
+    public string? VendorMfaSecret { get; set; }
+    public long? VendorMfaLastStep { get; set; }
 }
 public sealed class Registration
 {

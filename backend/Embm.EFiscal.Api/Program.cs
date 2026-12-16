@@ -139,6 +139,11 @@ builder.Services.AddDbContext<EfiscalDbContext>(options =>
 });
 
 var app = builder.Build();
+if (args.Length > 0 && args[0] == "--enroll-platform-admin")
+{
+    await VendorMfa.EnrollAsync(app, args);
+    return;
+}
 if (args.Length > 0 && args[0] is ("--provision-dev" or "--bootstrap-local-vendor" or "--grant-local-access-admin" or
     "--grant-local-regulator-admin" or "--grant-local-billing-admin" or "--grant-local-onboarding-admin" or
     "--grant-local-fiscal-defaults-admin" or "--grant-local-official-email-admin" or "--import-rdos"))

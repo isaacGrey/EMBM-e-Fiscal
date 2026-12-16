@@ -51,11 +51,12 @@ internal static class IdentitySecurity
         return session;
     }
 
-    public static async Task SetCookieAsync(HttpContext http, UserIdentity identity, UserSession session, bool remember)
+    public static async Task SetCookieAsync(HttpContext http, UserIdentity identity, UserSession session, bool remember, bool vendorMfa)
     {
         var claims = new[] { new Claim(ClaimTypes.NameIdentifier, identity.UserId.ToString()),
             new Claim("sid", session.Id.ToString()), new Claim("identity_kind", identity.User.Kind.ToString()) };
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(vendorMfa ? [.. claims, new Claim("amr", "mfa")] : claims,
+            CookieAuthenticationDefaults.AuthenticationScheme));
         await http.SignInAsync(principal, new AuthenticationProperties { IsPersistent = remember, ExpiresUtc = session.ExpiresAt, AllowRefresh = false });
     }
 
@@ -73,6 +74,8 @@ internal static class IdentitySecurity
             var development = environment.IsDevelopment();
             var configuration = http.RequestServices.GetRequiredService<IConfiguration>();
             var vendorEnabled = development && configuration.GetValue<bool>("Identity:EnableLocalVendorLogin");
+            var vendorMfa = !development && configuration.GetValue<bool>("Identity:EnableProductionVendorMfa") &&
+                context.Principal?.HasClaim("amr", "mfa") == true;
             var regulatorEnabled = RegulatorAccess.Enabled(environment, configuration);
             var valid = await (from session in db.Sessions
                                join identity in db.UserIdentities on session.UserId equals identity.UserId
@@ -80,7 +83,8 @@ internal static class IdentitySecurity
                                    && session.SecurityStamp == identity.SecurityStamp && identity.User.Status == IdentityStatus.Verified
                                    && identity.User.Kind == kind
                                    && (development || !identity.User.DevelopmentFixture)
-                                   && (identity.User.Kind == IdentityKind.Customer || identity.User.Kind == IdentityKind.Vendor && vendorEnabled ||
+                                   && (identity.User.Kind == IdentityKind.Customer ||
+                                       identity.User.Kind == IdentityKind.Vendor && (vendorEnabled || vendorMfa && identity.VendorMfaSecret != null) ||
                                        identity.User.Kind == IdentityKind.Regulator && identity.User.DevelopmentFixture && regulatorEnabled)
                                select session.Id).AnyAsync(http.RequestAborted);
             if (valid) return;

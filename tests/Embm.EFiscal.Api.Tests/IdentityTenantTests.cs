@@ -7,6 +7,7 @@ using Embm.EFiscal.Api.Modules.Documents;
 using Embm.EFiscal.Api.Modules.Identity;
 using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -396,6 +397,32 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         await Expect(Mutate(isolated, companyPath + "/configuration/sender/test", new { }), HttpStatusCode.NotFound);
         await Expect(Mutate(isolated, companyPath + "/documents/SalesInvoice/" + Guid.NewGuid() + "/resend", new { }), HttpStatusCode.NotFound);
         Assert.Null(typeof(Program).Assembly.GetType("Embm.EFiscal.Api.Infrastructure.PreviewAuthenticationHandler"));
+    }
+
+    [PostgresFact]
+    public async Task ProductionVendorRequiresPasswordAndFreshAuthenticatorCode()
+    {
+        using var production = Host("Production").WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["Identity:EnableProductionVendorMfa"] = "true" })));
+        using var browser = production.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        var key = System.Security.Cryptography.RandomNumberGenerator.GetBytes(20);
+        var email = Email("production-vendor");
+        var admin = NewIdentity(email);
+        admin.Kind = IdentityKind.Vendor;
+        admin.DevelopmentFixture = false;
+        var protector = production.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("VendorMfa.v1", admin.Id.ToString("N"));
+        admin.Identity.VendorMfaSecret = protector.Protect(Convert.ToBase64String(key));
+        await Db(async db => { db.Users.Add(admin); await db.SaveChangesAsync(); });
+
+        await Expect(Mutate(browser, "/api/auth/vendor/login", new { email, password = _password }), HttpStatusCode.Unauthorized);
+        var code = VendorMfa.Code(key, DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30);
+        await Expect(Mutate(browser, "/api/auth/vendor/login", new { email, password = "wrong-password", mfaCode = code }), HttpStatusCode.Unauthorized);
+        await Expect(Mutate(browser, "/api/auth/vendor/login", new { email, password = _password, mfaCode = code }), HttpStatusCode.NoContent);
+        Assert.Equal("Vendor", (await Json(browser, "/api/auth/me")).GetProperty("kind").GetString());
+        using var replay = production.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        await Expect(Mutate(replay, "/api/auth/vendor/login", new { email, password = _password, mfaCode = code }), HttpStatusCode.Unauthorized);
+        await Expect(replay.GetAsync("/api/auth/me"), HttpStatusCode.Unauthorized);
     }
 
     [PostgresFact]
