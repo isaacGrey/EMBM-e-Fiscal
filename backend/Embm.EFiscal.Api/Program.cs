@@ -13,6 +13,7 @@ using Embm.EFiscal.Api.Modules.Platform;
 using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -153,6 +154,8 @@ if (args.Length > 0 && args[0] is ("--provision-dev" or "--bootstrap-local-vendo
 }
 
 app.UseExceptionHandler();
+if (app.Configuration.GetValue<bool>("Hosting:TrustLoopbackHttpsProxy"))
+    app.UseForwardedHeaders(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedProto, ForwardLimit = 1 });
 app.UseStatusCodePages();
 app.Use(async (http, next) =>
 {
