@@ -423,6 +423,23 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         using var replay = production.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         await Expect(Mutate(replay, "/api/auth/vendor/login", new { email, password = _password, mfaCode = code }), HttpStatusCode.Unauthorized);
         await Expect(replay.GetAsync("/api/auth/me"), HttpStatusCode.Unauthorized);
+
+        var resetStamp = Guid.NewGuid();
+        await Db(db => db.UserIdentities.Where(x => x.UserId == admin.Id).ExecuteUpdateAsync(update => update
+            .SetProperty(x => x.VendorMfaSecret, (string?)null)
+            .SetProperty(x => x.VendorMfaLastStep, (long?)null)
+            .SetProperty(x => x.SecurityStamp, resetStamp)));
+        await Expect(browser.GetAsync("/api/auth/me"), HttpStatusCode.Unauthorized);
+
+        var replacement = System.Security.Cryptography.RandomNumberGenerator.GetBytes(20);
+        var replacementStep = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30;
+        await Db(db => VendorMfa.ReenrollAsync(db, production.Services, admin.Id, resetStamp, replacement, replacementStep - 1));
+        await Db(db => Assert.ThrowsAsync<InvalidOperationException>(() =>
+            VendorMfa.ReenrollAsync(db, production.Services, admin.Id, resetStamp, key, replacementStep)));
+        await Expect(Mutate(replay, "/api/auth/vendor/login", new {
+            email, password = _password, mfaCode = VendorMfa.Code(replacement, replacementStep)
+        }), HttpStatusCode.NoContent);
+        Assert.Equal("Vendor", (await Json(replay, "/api/auth/me")).GetProperty("kind").GetString());
     }
 
     [PostgresFact]

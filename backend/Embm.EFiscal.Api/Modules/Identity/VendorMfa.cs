@@ -66,19 +66,29 @@ internal static class VendorMfa
         var db = services.GetRequiredService<EfiscalDbContext>();
         var email = args[1].Trim();
         var normalized = ApiSupport.NormalizeEmail(email);
-        if (await db.UserIdentities.AnyAsync(x => x.NormalizedEmail == normalized))
-            throw new InvalidOperationException("The administrator email is already registered.");
+        var existing = await db.UserIdentities.AsNoTracking().Include(x => x.User)
+            .SingleOrDefaultAsync(x => x.NormalizedEmail == normalized);
+        var hasher = services.GetRequiredService<IPasswordHasher<User>>();
+        if (existing is not null)
+        {
+            if (!CanReenroll(existing))
+                throw new InvalidOperationException("This account is already registered. An operator must reset its authenticator before re-enrollment.");
+            var currentPassword = ReadHidden("Current eFiscal administrator password: ");
+            if (hasher.VerifyHashedPassword(existing.User, existing.PasswordHash, currentPassword) == PasswordVerificationResult.Failed)
+                throw new InvalidOperationException("The administrator password is incorrect.");
+
+            var (replacement, replacementStep) = ReadAuthenticator();
+            await ReenrollAsync(db, services, existing.UserId, existing.SecurityStamp, replacement, replacementStep);
+            Console.WriteLine("Platform administrator re-enrolled. Use the next authenticator code to sign in.");
+            return;
+        }
 
         var password = ReadHidden("New administrator password: ");
         if (!IdentitySecurity.ValidPassword(password) || password != ReadHidden("Confirm password: "))
             throw new InvalidOperationException("Use a matching password of 12 to 128 characters.");
-        var secret = RandomNumberGenerator.GetBytes(20);
-        Console.WriteLine("Add a time-based account in your authenticator and enter this setup key:");
-        Console.WriteLine(Base32(secret));
-        var step = Match(secret, ReadHidden("Authenticator code: "), DateTimeOffset.UtcNow, null);
-        if (step is null) throw new InvalidOperationException("The code was invalid or expired. Run enrollment again.");
+        var (secret, step) = ReadAuthenticator();
 
-        var user = IdentitySecurity.CreateUser(services.GetRequiredService<IPasswordHasher<User>>(),
+        var user = IdentitySecurity.CreateUser(hasher,
             email, "Platform Administrator", "", password, verified: true);
         user.Kind = IdentityKind.Vendor;
         user.Identity.VendorMfaSecret = Protector(services, user.Id).Protect(Convert.ToBase64String(secret));
@@ -90,6 +100,36 @@ internal static class VendorMfa
         db.Audit("PlatformAdministratorEnrolled", user.Id);
         await db.SaveChangesAsync();
         Console.WriteLine("Platform administrator enrolled. Use the next authenticator code to sign in.");
+    }
+
+    internal static async Task ReenrollAsync(EfiscalDbContext db, IServiceProvider services, Guid userId,
+        Guid expectedStamp, byte[] secret, long step)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var identity = await IdentitySecurity.LockAsync(db, userId, CancellationToken.None);
+        if (identity is null || identity.SecurityStamp != expectedStamp || !CanReenroll(identity))
+            throw new InvalidOperationException("The account changed during enrollment. Run the command again.");
+        identity.VendorMfaSecret = Protector(services, userId).Protect(Convert.ToBase64String(secret));
+        identity.VendorMfaLastStep = step;
+        identity.SecurityStamp = Guid.NewGuid();
+        identity.FailedAttempts = 0;
+        identity.LockedUntil = null;
+        db.Audit("PlatformAdministratorMfaReenrolled", userId);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+    }
+
+    private static bool CanReenroll(UserIdentity identity) => identity.VendorMfaSecret is null &&
+        identity.User is { Kind: IdentityKind.Vendor, Status: IdentityStatus.Verified, DevelopmentFixture: false };
+
+    private static (byte[] Secret, long Step) ReadAuthenticator()
+    {
+        var secret = RandomNumberGenerator.GetBytes(20);
+        Console.WriteLine("Add a time-based account in your authenticator and enter this setup key:");
+        Console.WriteLine(Base32(secret));
+        var step = Match(secret, ReadHidden("Authenticator code: "), DateTimeOffset.UtcNow, null);
+        return step.HasValue ? (secret, step.Value) :
+            throw new InvalidOperationException("The code was invalid or expired. Run enrollment again.");
     }
 
     private static string ReadHidden(string prompt)
