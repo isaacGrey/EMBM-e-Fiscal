@@ -4,7 +4,7 @@ import { FileBarChart, Download, Printer } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, apiBlob, errorMessage, manilaDate } from '@/lib/account-api'
-import { documentPath, type DocumentType } from '@/lib/document-api'
+import { documentPath, transactionNumber, type DocumentType } from '@/lib/document-api'
 import { Reference } from './master-fields'
 import { ReportBuilder } from './company-reports'
 import './company-reports.css'
@@ -13,13 +13,13 @@ const reportChoices = [
   ['sales-register', 'Sales Register'], ['sales-summary', 'Sales Summary'], ['sales-customer', 'Sales by Customer'],
   ['sales-item', 'Sales by Item'], ['order-register', 'Sales Order Register'], ['memo-register', 'Credit Memo Register'],
   ['vat-summary', 'VAT Sales Summary'], ['discount-summary', 'Discount Summary'],
+  ['activity-register', 'Sales and Credit Memo Detail'],
 ] as const
 type Branch = { id: string; name: string }
 type Drill = { kind: 'customer' | 'item' | 'month'; id: string | null; currency: string; month: string | null }
 type ReportRow = { values: string[]; id?: string; type?: DocumentType; filter?: Drill }
 type ReportPage = { title: string; page: number; hasMore: boolean; columns: { key: string; label: string; numeric: boolean }[]
   items: ReportRow[]; grandTotals: ReportRow[]; includesCreditMemos: boolean }
-const amount = new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const date = (value: Date) => value.toISOString().slice(0, 10)
 const isoDate = (value: string) => new Date(value + 'T00:00:00Z')
 
@@ -59,6 +59,11 @@ export function AccountingReports({ base, branch, branches = [], grants, reconci
   const [page, setPage] = useState(1)
   const [exportError, setExportError] = useState('')
   const request = drill || report
+  const signedCredits = new URLSearchParams(request).get('report') === 'activity-register'
+  const amount = (value: string) => {
+    const formatted = transactionNumber(value)
+    return signedCredits && formatted.startsWith('-') ? '(' + formatted.slice(1) + ')' : formatted
+  }
   const endpoint = base + '/reports/accounting?'
   const results = useQuery({ queryKey: ['accounting-report', base, request, page], enabled: !!request, retry: false,
     queryFn: () => api<ReportPage>(endpoint + request + '&page=' + page) })
@@ -151,7 +156,7 @@ export function AccountingReports({ base, branch, branches = [], grants, reconci
                   return <td key={column.key} className={column.numeric ? 'report-number' : undefined}>
                     {target && column.key === 'number' ? <Link className="text-link" to={target}>{value}</Link>
                       : row.filter && cell === 0 ? <button type="button" className="text-link" onClick={open}>{value}</button>
-                        : column.numeric ? amount.format(Number(value)) : value}
+                        : column.numeric ? amount(value) : value}
                   </td>
                 })}
               </tr>
@@ -159,7 +164,7 @@ export function AccountingReports({ base, branch, branches = [], grants, reconci
             <tfoot>{results.data.grandTotals.map((row, index) => <tr key={index}>{row.values.map((value, cell) => {
               const numeric = results.data.columns[cell].numeric
               return cell === 0 ? <th key={cell} scope="row">{value}</th> :
-                <td key={cell} className={numeric ? 'report-number' : undefined}>{numeric ? amount.format(Number(value)) : value}</td>
+                <td key={cell} className={numeric ? 'report-number' : undefined}>{numeric ? amount(value) : value}</td>
             })}</tr>)}</tfoot>
           </Table>
         </div> : <p>No transactions match the selected filters.</p>}

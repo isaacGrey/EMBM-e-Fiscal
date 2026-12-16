@@ -141,6 +141,46 @@ public sealed partial class IdentityTenantTests
     }
 
     [PostgresFact]
+    public async Task SalesOrderAppliesManualDiscountsBuiltInVatAndWithholding()
+    {
+        using var owner = await BillingBuyer();
+        var company = await PaidCompany(owner, "ORDER-WHT");
+        var order = Input(company, "SalesOrder");
+        var line = order.Lines![0] with { TaxGroupId = null, DiscountGroupIds = [] };
+        var selected = order with
+        {
+            CreditableVatWithholding = true,
+            Lines = [line with { VatPricing = "Inclusive", UnitPrice = "112", WhtRate = 2m, ManualDiscount = new("Percentage", "10") },
+                line with { VatPricing = "Exclusive", VatCode = "VAT", UnitPrice = "100", ManualDiscount = new("Fixed", "15") }]
+        };
+        var before = await Balance(owner, company.Subscriber);
+        var preview = await DocPreview(owner, company, "SalesOrder", selected);
+        var totals = preview.GetProperty("totals");
+        Assert.Equal("175", totals.GetProperty("vatableSales").GetString());
+        Assert.Equal("1.8", totals.GetProperty("incomeWithholding").GetString());
+        Assert.Equal("8.75", totals.GetProperty("vatWithholding").GetString());
+        Assert.Equal("185.45", totals.GetProperty("amountDue").GetString());
+        var saved = await CommitDocument(owner, company, "SalesOrder", selected, preview);
+        Assert.Equal(before, await Balance(owner, company.Subscriber));
+        var savedSource = await Json(owner, company.Path + "/SalesOrder/" + saved.GetProperty("id").GetGuid() + "/source-lines");
+        var savedLine = savedSource.GetProperty("lines")[0];
+        Assert.Equal("VAT", savedLine.GetProperty("vatCodeSelection").GetString());
+        Assert.Equal("10", savedLine.GetProperty("manualDiscount").GetProperty("value").GetString());
+        Assert.Equal("1.8", savedLine.GetProperty("incomeWithholding").GetString());
+
+        using var invalid = await Mutate(owner, company.Path + "/SalesOrder/preview", order with
+        {
+            Lines = [line with { VatPricing = "Inclusive", VatCode = "EXT" },
+                line with { VatCode = "VAT", ManualDiscount = new("Percentage", "101") }]
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var problem = System.Text.Json.JsonDocument.Parse(await invalid.Content.ReadAsStringAsync());
+        var errors = problem.RootElement.GetProperty("errors");
+        Assert.True(errors.TryGetProperty("lines[0].vatPricing", out _));
+        Assert.True(errors.TryGetProperty("lines[1].manualDiscount", out _));
+    }
+
+    [PostgresFact]
     public async Task BuyerConfirmedWithholdingUsesOnlyCoveredLines()
     {
         using var owner = await BillingBuyer();

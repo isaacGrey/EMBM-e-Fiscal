@@ -73,6 +73,7 @@ internal record MasterInput(string? Code, string? Name, bool Active, int? Revisi
 internal sealed class MasterValidation(string field, string message) : Exception(message)
 {
     public string Field { get; } = field;
+    public Dictionary<string, string[]>? Errors { get; init; }
 }
 
 internal static class MasterModel

@@ -27,6 +27,17 @@ const leaveWarning = 'Leave this form? Uncommitted document inputs will be lost.
 export const mayChangeDocumentContext = () => window.dispatchEvent(new Event('efiscal-document-context', { cancelable: true }))
 const emptyHeader = { remarks: '', adjustmentReason: '', adjustmentKind: 'Return', requestedDeliveryDate: '', shippingAddress: '',
   salesperson: '', purchaseOrderReference: '', externalReference: '', warehouseReference: '' }
+const decimalPattern = /^\d+(?:\.\d{1,8})?$/
+
+function lineErrorMessages(error: unknown) {
+  if (!(error instanceof ApiError)) return []
+  return Object.entries(error.fields).flatMap(([field, messages]) => {
+    const row = /^lines\[(\d+)\]/.exec(field)
+    if (row) return messages.map(message => `Line ${Number(row[1]) + 1} · ${message}`)
+    return ['lines', 'quantity', 'amount', 'description', 'dimensions', 'vatPricing', 'vatCode', 'vatBasis',
+      'withholding', 'documentDiscounts', 'statutoryIdentity'].includes(field) ? messages : []
+  })
+}
 
 export function DocumentForm({ base, master, type, options, branch, canManageCompany, source, externalKey, historicalReference, onCommitted }: {
   base: string; master: string; type: DocumentType; options: DocumentOptions; branch?: string; source: string; externalKey: string; historicalReference: string
@@ -70,7 +81,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const [personalizing, setPersonalizing] = useState(false)
   const [emailBody, setEmailBody] = useState<string | null>(null)
   const [recipient, setRecipient] = useState('')
-  const [calculation, setCalculation] = useState<{ body: string; result: DocumentPreview } | { body: string; error: string }>()
+  const [calculation, setCalculation] = useState<{ body: string; result: DocumentPreview } | { body: string; failure: unknown }>()
   const [recipientOptions, setRecipientOptions] = useState<{ customer: string; source: string; addresses: string[] }>()
   const [email, setEmail] = useState<EmailPreview>()
   const [pdf, setPdf] = useState('')
@@ -78,6 +89,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const [actionLineErrors, setActionLineErrors] = useState<string[]>([])
   const [uncertain, setUncertain] = useState(false)
   const operation = useRef('')
   const attempted = useRef<DocumentPreview>(null)
@@ -110,7 +122,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     ? customerCurrency ? customerCurrency + ' · Customer default' : 'Customer default' : 'PHP · Default'
   const firstLine = lines[0]
   const replaceEmptyLine = lines.length === 1 && !firstLine.itemId && firstLine.quantity === '1.00' && !firstLine.unitPrice &&
-    !firstLine.unitId && !firstLine.taxGroupId && !firstLine.vatCodeSelection && !firstLine.vatBasis && !firstLine.whtRate && !firstLine.description && firstLine.discountGroupIds === null &&
+    !firstLine.unitId && !firstLine.taxGroupId && !firstLine.vatCodeSelection && !firstLine.vatBasis && !firstLine.whtRate && !firstLine.description &&
+    !firstLine.manualDiscount && !firstLine.discountGroupIds?.length &&
     !firstLine.accountId && !firstLine.projectId && !firstLine.departmentId && !firstLine.locationId && !firstLine.eligibility.category &&
     !Object.keys(firstLine.custom).length
   const amountOnly = credit && header.adjustmentKind === 'PriceAdjustment'
@@ -161,7 +174,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       quantity: amountOnly ? '' : decimalEntry(line.remainingQuantity),
       adjustmentAmount: amountOnly ? decimalEntry(line.remainingAmount) : '',
       unitPrice: decimalEntry(line.unitPrice), taxGroupId: line.taxGroupId ?? '', vatPricing: line.vatPricing ?? '',
-      discountGroupIds: line.lineDiscountIds ?? null,
+      vatCodeSelection: line.vatCodeSelection ?? '', vatBasis: line.vatBasis ?? '',
+      discountGroupIds: line.lineDiscountIds ?? null, manualDiscount: line.manualDiscount,
     }
   }
 
@@ -213,6 +227,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
 
   function modify() {
     setDirty(true); setEmail(undefined); setPdf(''); setError('')
+    setActionLineErrors([])
     operation.current = ''
   }
   function changeSource(value: string) {
@@ -286,7 +301,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       documentDiscountIds: !credit ? discounts : null, recipient: order ? null : optional(recipient),
       emailTemplateId: order ? null : optional(emailTemplate),
       emailBody: order ? null : emailBody,
-      creditableVatWithholding: type === 'SalesInvoice' && creditableVatWithholding,
+      creditableVatWithholding: !credit && creditableVatWithholding,
       attestedStatutoryIdNumber: compactCategory ? compactId.trim() : null,
       statutoryIdentity: type !== 'SalesInvoice' ? null : compactCategory
         ? compactSignature.length ? { category: compactCategory, idNumber: compactId.trim(), signature: compactSignature } : null
@@ -300,26 +315,68 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         itemId: line.itemId || '00000000-0000-0000-0000-000000000000', unitId: optional(line.unitId),
         quantity: amountOnly ? null : optional(decimalEntry(line.quantity.trim())),
         unitPrice: credit ? null : optional(decimalEntry(line.unitPrice.trim())),
-        taxGroupId: credit ? null : optional(line.taxGroupId), vatCode: type === 'SalesInvoice' ? optional(line.vatCodeSelection ?? '') : null,
-        vatBasis: type === 'SalesInvoice' && ['ZRT', 'EXT'].includes(line.vatCodeSelection ?? '') ? optional(line.vatBasis ?? '') : null, vatPricing: !credit && sourcing === "direct" ? optional(line.vatPricing ?? "") : null, discountGroupIds: credit ? null : line.discountGroupIds,
+        taxGroupId: credit ? null : optional(line.taxGroupId), vatCode: credit ? null : optional(line.vatCodeSelection ?? ''),
+        vatBasis: !credit && ['ZRT', 'EXT'].includes(line.vatCodeSelection ?? '') ? optional(line.vatBasis ?? '') : null,
+        vatPricing: !credit && sourcing === 'direct' ? optional(line.vatPricing ?? '') : null, discountGroupIds: credit ? null : line.discountGroupIds,
+        manualDiscount: !credit && line.manualDiscount ? { ...line.manualDiscount, value: decimalEntry(line.manualDiscount.value.trim()) } : null,
         eligibility: !credit && line.eligibility.category ? { ...line.eligibility, quantity: optional(line.eligibility.quantity) } : null,
         sourceLineId: optional(line.sourceLineId), externalLineKey: optional(line.externalLineKey),
-        whtRate: type === 'SalesInvoice' && line.whtRate ? Number(line.whtRate) : null,
+        whtRate: !credit && line.whtRate ? Number(line.whtRate) : null,
         adjustmentAmount: amountOnly ? optional(decimalEntry(line.adjustmentAmount.trim())) : null, description: optional(line.description),
         projectId: optional(line.projectId), departmentId: optional(line.departmentId), locationId: optional(line.locationId),
         accountId: optional(line.accountId), custom: line.custom,
       })),
     }
   }
-  const canPrice = lines.length > 0 && lines.every(line => !!line.itemId && !!(amountOnly ? line.adjustmentAmount.trim() : line.quantity.trim())) &&
+  const inputErrors = lines.flatMap((line, index) => {
+    const messages: string[] = []
+    const row = `Line ${index + 1} · `
+    const quantity = decimalEntry((amountOnly ? line.adjustmentAmount : line.quantity).trim())
+    const price = decimalEntry(line.unitPrice.trim())
+    if (!line.itemId && (enteredCustomer || lines.length > 1)) messages.push(row + 'Select an item or service.')
+    if (!decimalPattern.test(quantity) || Number(quantity) <= 0)
+      messages.push(row + (amountOnly ? 'Enter a credit amount greater than zero.' : 'Enter a quantity greater than zero.'))
+    if (!credit && price && !decimalPattern.test(price)) messages.push(row + 'Enter a non-negative unit price.')
+    if (!credit && sourcing === 'direct' && line.vatPricing === 'Exclusive' && !line.vatCodeSelection && !line.taxGroupId)
+      messages.push(row + 'Select 12%, ZRT, EXT or NVT.')
+    if (line.manualDiscount) {
+      const value = decimalEntry(line.manualDiscount.value.trim())
+      const percent = line.manualDiscount.method === 'Percentage'
+      if (!decimalPattern.test(value) || percent && Number(value) > 100)
+        messages.push(row + (percent ? 'Enter a discount from 0% to 100%.' : 'Enter a non-negative discount amount.'))
+    }
+    return messages
+  })
+  const basisErrors = type === 'SalesInvoice' ? lines.flatMap((line, index) => {
+    if (line.vatBasis?.trim()) return []
+    const proof = line.eligibility
+    if (line.vatCodeSelection === 'ZRT' && !(proof.category === 'DirectExport' && proof.itemCovered && proof.supportingEvidenceChecked))
+      return [`Line ${index + 1} · Enter the zero-rating basis.`]
+    if (line.vatCodeSelection === 'EXT' && !(proof.category === 'CoveredPublication' && proof.itemCovered && proof.supportingEvidenceChecked))
+      return [`Line ${index + 1} · Enter the VAT exemption basis.`]
+    return []
+  }) : []
+  const canPrice = lines.length > 0 && lines.every(line => !!line.itemId) && !inputErrors.length &&
     !!branchId && !!date && (!compactCategory || !!compactId.trim()) && (!requireClass || !!chosenClass) && (!credit || !!header.adjustmentReason.trim()) &&
     (sourcing === 'direct' ? !!customerId : sourcing === 'internal' ? !!linked.data : !!external.data && !external.data.financialReview)
   const payload = input()
   const canReview = canPrice
   const body = canReview ? JSON.stringify(payload) : ''
   const review = calculation?.body === body && 'result' in calculation ? calculation.result : undefined
-  const calculationError = calculation?.body === body && 'error' in calculation ? calculation.error : ''
-  const calculating = !!body && !review && !calculationError
+  const calculationFailed = calculation?.body === body && 'failure' in calculation
+  const failure = calculationFailed ? calculation.failure : undefined
+  const previewLineErrors = lineErrorMessages(failure)
+  const gridErrors = [...new Set([...inputErrors, ...basisErrors,
+    ...(compactCategory && !compactId.trim() ? ['Enter the discount ID number for the selected statutory discount.'] : []),
+    ...previewLineErrors, ...actionLineErrors])]
+  const calculationError = calculationFailed && !previewLineErrors.length ? errorMessage(failure) : ''
+  const calculating = !!body && !review && !calculationFailed
+  const showCwht = creditableVatWithholding || credit
+  function showFailure(failure: unknown) {
+    const messages = lineErrorMessages(failure)
+    if (messages.length) { setActionLineErrors(messages); setTab('items') }
+    else setError(errorMessage(failure))
+  }
   const recipientSource = sourceId || (sourcing === 'external' ? sourceKey : '')
   const authorizedRecipients = recipientOptions?.customer === selectedCustomer && recipientOptions.source === recipientSource
     ? recipientOptions.addresses : []
@@ -341,14 +398,14 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         setCalculation({ body, result })
         setRecipientOptions({ customer: selectedCustomer, source: recipientSource, addresses: result.recipients })
       } catch (failure) {
-        if (!cancelled) setCalculation({ body, error: errorMessage(failure) })
+        if (!cancelled) setCalculation({ body, failure })
       }
     }, 240)
     return () => { cancelled = true; window.clearTimeout(timer) }
   }, [body, calculate, recipientSource, selectedCustomer])
 
   async function preview(kind: 'totals' | 'pdf' | 'email') {
-    setBusy(kind); setError('')
+    setBusy(kind); setError(''); setActionLineErrors([])
     try {
       if (kind === 'totals') {
         const result = await calculate(body)
@@ -359,7 +416,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         const bytes = await apiBlob(path + '/pdf-preview', 'POST', payload)
         setPdf(URL.createObjectURL(bytes))
       } else setEmail(await api<EmailPreview>(path + '/email-preview', 'POST', payload))
-    } catch (failure) { setError(errorMessage(failure)) }
+    } catch (failure) { showFailure(failure) }
     finally { setBusy('') }
   }
   async function done(doc: DocumentReceipt) {
@@ -382,20 +439,20 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       if (!(failure instanceof ApiError) || failure.status >= 500) {
         try { await recover() }
         catch { setUncertain(true); setError('Commitment status is uncertain. Check the result or retry with the same operation key.') }
-      } else setError(errorMessage(failure))
+      } else showFailure(failure)
     } finally { setBusy('') }
   }
 
   const billingCharge = review ? review.billingChargePhp : options.billingChargePhp
   const missingCredits = !!review && (review.availableCredits ?? 0) < review.credits
-  const canPost = (result: DocumentPreview) => options.canCommit && result.seriesConfigured && !result.permitBlock &&
+  const canPost = (result: DocumentPreview) => options.canCommit && !basisErrors.length && result.seriesConfigured && !result.permitBlock &&
     (order || result.senderConfigured && result.recipientReady && (result.availableCredits ?? 0) >= result.credits)
   const label = procedureName(type)
   const DocumentIcon = order ? ClipboardList : credit ? FileMinus2 : ReceiptText
   const SaveIcon = order ? Check : Send
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || uncertain || !canReview || !options.canCommit) return
+    if (busy || uncertain || !canReview || basisErrors.length || !options.canCommit) return
     const result = review ?? await preview('totals')
     if (!result || !canPost(result)) return
     if (order) await commit(result)
@@ -461,8 +518,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   <Reference base={master} id="doc-class" label="Class" kind="dimensions" dimensionType="Class"
                     value={classId} required={requireClass} emptyLabel={requireClass ? 'Select a Class' : 'Optional'}
                     onChange={value => { modify(); setClassId(value) }} />}
-                {type === 'SalesInvoice' && <label className="doc-check doc-cwt-toggle"><input type="checkbox" checked={creditableVatWithholding}
-                  onChange={event => { modify(); setCreditableVatWithholding(event.target.checked) }} /> CWT (5%)</label>}
+                {!credit && !external.data?.marketplace && <label className="doc-check doc-cwt-toggle"><input type="checkbox" checked={creditableVatWithholding}
+                  onChange={event => { modify(); setCreditableVatWithholding(event.target.checked) }} /> CWHT (5%)</label>}
                 </div>
             </div>
             {(credit || selectedNumber || (openSources && !!pick.data?.length)) && <div className="doc-source-header">
@@ -520,14 +577,20 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   <span className="doc-note">{lines.length} {lines.length === 1 ? 'line' : 'lines'}</span>
                 </div>
               </div>
-              <div className={creditableVatWithholding && type === 'SalesInvoice' ? 'doc-grid-scroll doc-grid-with-cwt' : 'doc-grid-scroll'} role="region" aria-label="Transaction line grid" tabIndex={0}>
+              <div id="doc-line-errors" aria-live="polite">
+                {gridErrors.length > 0 && <ul className="doc-line-errors" aria-label="Line item errors">
+                  {gridErrors.map(message => <li key={message}>{message}</li>)}
+                </ul>}
+              </div>
+              <div className={showCwht ? 'doc-grid-scroll doc-grid-with-cwt' : 'doc-grid-scroll'} role="region" aria-label="Transaction line grid"
+                aria-describedby={gridErrors.length ? 'doc-line-errors' : undefined} tabIndex={0}>
               <div className="doc-line-grid doc-column-headings" aria-hidden="true">
                 <span>Item or Service</span><span>Qty</span>
-                <span>UOM</span><span>Unit Price</span><span>Discount</span><span>VAT Inclusive/Exclusive</span><span>VAT Code</span><span>WHT</span>
-                {type === 'SalesInvoice' && creditableVatWithholding && <span className="doc-cwt-amount">CWT (5%)</span>}
+                <span>UOM</span><span>Unit Price</span><span>Discount Preset</span><span>Discount Rate / Amount</span><span>VAT Inclusive/Exclusive</span><span>VAT Code</span><span>WHT</span>
+                {showCwht && <span className="doc-cwt-amount">{credit ? 'CWHT' : 'CWHT (5%)'}</span>}
                 <span>Amount{review ? ' (' + review.currency + ')' : ''}</span>
               </div>
-              {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} calculated={review?.lines.find(result => result.position === index + 1)} type={type} master={master} menu={menu.data} showCwt={type === 'SalesInvoice' && creditableVatWithholding}
+              {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} calculated={review?.lines.find(result => result.position === index + 1)} type={type} master={master} menu={menu.data} showCwt={showCwht}
                 fixedVatLocked={!!external.data?.marketplace}
                 linked={sourcing !== 'direct'} insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined}
                 source={line.sourceLineId ? linked.data?.lines.find(x => x.id === line.sourceLineId) :
@@ -681,13 +744,15 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               {busy === 'commit' ? 'Posting transaction…' : calculating ? 'Calculating totals…' : review ? <>
                 <strong>{review.currency} {transactionNumber(review.totals.amountDue)}</strong>
                 <span>{order ? 'Order total' : 'Net amount due'}</span>
-                {!canPost(review) && <a className="text-link" href="#doc-review-title">Review requirements</a>}
-              </> : <span>{error || calculationError ? <a className="text-link" href="#doc-review-title">Review requirements</a> :
+                {!canPost(review) && (gridErrors.length ? <a className="text-link" href="#doc-line-errors" onClick={() => setTab('items')}>Review line items</a> :
+                  <a className="text-link" href="#doc-review-title">Review requirements</a>)}
+              </> : <span>{gridErrors.length ? <a className="text-link" href="#doc-line-errors" onClick={() => setTab('items')}>Review line items</a> :
+                error || calculationError ? <a className="text-link" href="#doc-review-title">Review requirements</a> :
                 requireClass && !chosenClass ? 'Select a Class for this branch.' : credit ? 'Select an invoice and add lines to credit.' : 'Select a customer and enter at least one line.'}</span>}
             </div>
             <div className="doc-actions">
               {!order && <Button type="button" variant="light" disabled={!canReview} onClick={() => void preview('pdf')}>Preview PDF</Button>}
-              {options.canCommit && <Button type="submit" disabled={!canReview || !!review && !canPost(review)}>
+              {options.canCommit && <Button type="submit" disabled={!canReview || !!basisErrors.length || !!review && !canPost(review)}>
                 <SaveIcon size={16} aria-hidden="true" /> {label}
               </Button>}
             </div>

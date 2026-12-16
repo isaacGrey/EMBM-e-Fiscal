@@ -24,9 +24,11 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             "warehouseReference", "Warehouse references and partial fulfillment settings belong to Sales Orders.");
         Need(type == "CreditMemo" || input.AdjustmentKind is null && input.AdjustmentReason is null,
             "adjustmentReason", "Adjustment fields belong to Credit Memos.");
-        Need(type == "SalesInvoice" || input.Lines!.All(line => line.VatCode is null), "vatCode", "Predefined VAT codes apply to Sales Invoices.");
+        Need(type != "CreditMemo" || input.Lines!.All(line => line.VatCode is null && line.ManualDiscount is null),
+            "lines", "Credit Memos use the VAT code and discount on the original invoice line.");
         var fixedWithholding = input.CreditableVatWithholding || input.Lines!.Any(line => line.WhtRate.HasValue);
-        Need(type == "SalesInvoice" || !fixedWithholding && input.Cwt is null && input.StatutoryIdentity is null && input.Lines!.All(line => !line.ExcludeFromCwt),
+        Need(type != "CreditMemo" || !fixedWithholding, "withholding", "Credit Memos reverse the original invoice's withholding.");
+        Need(type == "SalesInvoice" || input.Cwt is null && input.StatutoryIdentity is null && input.Lines!.All(line => !line.ExcludeFromCwt),
             "invoice", "Use CWT and statutory ID and signature on a Sales Invoice.");
         input = InvoiceFiscalDetails.AttestStatutoryId(input, type, canAuthorizeDiscount);
         Need(input.SalePayment is null || type == "SalesInvoice" && input.SalePayment is "Cash" or "Charge",
@@ -129,8 +131,9 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
                 requestedCustomer, input.PriceListId, external?.Marketplace?.Inputs(input) ?? input.Lines!.Select(x => new PreviewLine(x.ItemId, x.UnitId, x.Quantity, x.UnitPrice,
                     x.TaxGroupId, x.DiscountGroupIds, x.Eligibility, x.VatPricing ??
                         (source?.Lines.SingleOrDefault(line => line.Id == x.SourceLineId)?.Terms is { } terms && terms.TryGetProperty("inclusive", out var inclusive)
-                            ? inclusive.GetBoolean() ? "Inclusive" : "Exclusive" : external?.Lines.SingleOrDefault(line => line.Key == x.ExternalLineKey)?.VatPricing), x.VatCode, x.VatBasis)).ToArray(), input.DocumentDiscountIds), ct, input.PaymentTermId,
-                useDefaultPaymentTerm: input.SalePayment != "Cash", canAuthorizeDiscount: canAuthorizeDiscount, requireVatBasis: committing);
+                            ? inclusive.GetBoolean() ? "Inclusive" : "Exclusive" : external?.Lines.SingleOrDefault(line => line.Key == x.ExternalLineKey)?.VatPricing),
+                    x.VatCode, x.VatBasis, x.ManualDiscount)).ToArray(), input.DocumentDiscountIds), ct, input.PaymentTermId,
+                useDefaultPaymentTerm: input.SalePayment != "Cash", canAuthorizeDiscount: canAuthorizeDiscount, requireVatBasis: committing && type == "SalesInvoice");
             external?.Marketplace?.Verify(input, financial);
             var person = financial.Customer!;
             customer = new(person.Code, person.Data.Str("registeredName") ?? person.Name, person.Data.Str("tradeName"), person.Data.Str("tin"),

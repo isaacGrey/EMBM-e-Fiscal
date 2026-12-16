@@ -21,7 +21,7 @@ internal sealed record MarketplaceInvoiceTerms(Guid ConnectorVersionId, int Mapp
             var unitPrice = shipping ? Components.CustomerShipping : ProductUnitPrice;
             Need((line.ExternalLineKey == ProductLine || shipping) &&
                 (line.UnitPrice is null || MasterSchema.DecimalText(line.UnitPrice, out var supplied) && supplied == unitPrice) &&
-                line.TaxGroupId is null && line.VatPricing is null && line.DiscountGroupIds is null or { Length: 0 } && line.Eligibility is null,
+                line.TaxGroupId is null && line.VatPricing is null && line.DiscountGroupIds is null or { Length: 0 } && line.Eligibility is null && line.ManualDiscount is null,
                 "lines", "Keep the mapped marketplace prices, tax treatment, and seller-funded discount.");
             return new PreviewLine(line.ItemId, line.UnitId, line.Quantity, Money(unitPrice), null,
                 shipping ? [] : [SellerDiscountGroupId], null);

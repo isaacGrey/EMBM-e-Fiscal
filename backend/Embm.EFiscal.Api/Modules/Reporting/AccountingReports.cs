@@ -110,28 +110,39 @@ internal static partial class CompanyReports
         var index = page ?? 1;
         var size = export is null ? 25 : 1000;
         var offset = export is null ? (index - 1) * size : 0;
-        var values = report == "sales-item" ? ItemValues(docs, db, item) : SaleValues(docs);
-        var totals = await Summarize(values.GroupBy(x => x.Currency)).OrderBy(x => x.Key).ToArrayAsync(ct);
+        var salesRegister = report == "sales-register";
+        var signedCredits = report == "activity-register";
         Report rows;
         Row[] grandTotals;
         if (report.EndsWith("-register", StringComparison.Ordinal))
         {
-            var columns = Columns.Where(x => x.Key is "date" or "number" or "customer" or "branch" or "currency" or "discount" or "vat" or "total" or "amountDue" ||
-                x.Key == "type" && report == "activity-register").ToArray();
-            rows = await Details(docs, db, columns, offset, size + 1, ct);
-            var registerTotals = await docs.GroupBy(x => x.Currency).OrderBy(g => g.Key).Select(g => new
+            var columns = Columns.Where(x => x.Key is "date" or "number" or "customer" or "branch" or "currency" or "discount" or "vat" or "total" ||
+                x.Key == "type" && signedCredits || x.Key == "amountDue" && !salesRegister).ToList();
+            if (salesRegister)
             {
-                Currency = g.Key, Discount = g.Sum(x => x.CommercialDiscount + x.StatutoryDiscount),
-                Vat = g.Sum(x => x.Vat), Total = g.Sum(x => x.Total), Due = g.Sum(x => x.AmountDue)
+                columns.Insert(columns.FindIndex(x => x.Key == "discount"), ("grossVatInclusive", "Gross Sales VAT Inclusive", true));
+                columns[^1] = ("netSales", "Net Sales Amount", true);
+            }
+            rows = await Details(docs, db, [..columns], offset, size + 1, ct, salesRegister, signedCredits);
+            var registerTotals = await ReportDocuments(docs, salesRegister).GroupBy(x => x.Document.Currency).OrderBy(g => g.Key).Select(g => new
+            {
+                Currency = g.Key, Gross = g.Sum(x => x.GrossVatInclusive),
+                Discount = g.Sum(x => (signedCredits && x.Document.Type == "CreditMemo" ? -1m : 1m) * (x.Document.CommercialDiscount + x.Document.StatutoryDiscount)),
+                Vat = g.Sum(x => signedCredits && x.Document.Type == "CreditMemo" ? -x.Document.Vat : x.Document.Vat),
+                Total = g.Sum(x => signedCredits && x.Document.Type == "CreditMemo" ? -x.Document.Total : x.Document.Total),
+                Due = g.Sum(x => signedCredits && x.Document.Type == "CreditMemo" ? -x.Document.AmountDue : x.Document.AmountDue)
             }).ToArrayAsync(ct);
             grandTotals = registerTotals.Select(x => new Row(columns.Select(column => column.Key switch
             {
                 "date" => "Grand total", "currency" => x.Currency, "discount" => Money(x.Discount), "vat" => Money(x.Vat),
+                "grossVatInclusive" => Money(x.Gross), "netSales" => Money(x.Total - x.Vat),
                 "total" => Money(x.Total), "amountDue" => Money(x.Due), _ => ""
             }).ToArray())).ToArray();
         }
         else
         {
+            var values = report == "sales-item" ? ItemValues(docs, db, item) : SaleValues(docs);
+            var totals = await Summarize(values.GroupBy(x => x.Currency)).OrderBy(x => x.Key).ToArrayAsync(ct);
             var grouping = report switch { "sales-customer" => "Customer", "sales-item" => "Item", _ => "Month" };
             var byReference = grouping != "Month";
             var grouped = await Summarize(values.GroupBy(x => new
@@ -162,13 +173,14 @@ internal static partial class CompanyReports
             var companyName = await db.Companies.Where(x => x.SubscriberId == subscriber && x.Id == company)
                 .Select(x => x.RegisteredName).SingleAsync(ct);
             file = Results.File(AccountingReportPdf.Render(title, companyName, $"{Iso(from)} to {Iso(through)}", labels, data,
-                rows.Columns.Select(x => x.Numeric).ToArray()), "application/pdf", report + ".pdf");
+                rows.Columns.Select(x => x.Numeric).ToArray(), signedCredits), "application/pdf", report + ".pdf");
         }
         else
         {
             var indices = rows.Columns.Select((column, i) => (column, i)).Where(x => x.column.Numeric).Select(x => x.i).ToHashSet();
             var money = indices.Where(i => rows.Columns[i].Key != "quantity").ToHashSet();
-            file = Results.File(MasterSpreadsheet.Write([labels, ..data], "xlsx", title, indices, decimalColumns: money),
+            file = Results.File(MasterSpreadsheet.Write([labels, ..data], "xlsx", title, indices, decimalColumns: money,
+                accountingNegatives: signedCredits),
                 MasterSpreadsheet.ExcelMediaType, report + ".xlsx");
         }
         db.SecurityAudits.Add(new Modules.Identity.SecurityAudit

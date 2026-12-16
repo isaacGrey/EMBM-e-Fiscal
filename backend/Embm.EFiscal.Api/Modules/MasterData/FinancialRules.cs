@@ -66,7 +66,7 @@ internal static class FinancialRules
             "ZRT" => (new Guid("20d5e28a-cc18-4ea8-820d-7a2300000002"), "ZeroRated", "Zero-rated", 0m),
             "EXT" => (new Guid("20d5e28a-cc18-4ea8-820d-7a2300000003"), "VATExempt", "VAT-exempt", 0m),
             "NVT" => (new Guid("20d5e28a-cc18-4ea8-820d-7a2300000004"), "NonVAT", "Non-VAT", 0m),
-            _ => throw new MasterValidation("vatCode", "Choose VAT, ZRT, EXT or NVT.")
+            _ => throw new MasterValidation("vatCode", "Choose 12%, ZRT, EXT or NVT.")
         };
         Need(seller is "VAT" or "NonVAT", "vatCode", "Configure the seller's VAT registration status.");
         Need(code is not ("VAT" or "ZRT") || seller == "VAT", "vatCode",
@@ -147,6 +147,19 @@ internal static class FinancialRules
         }
         var amount = Discount(rule, line.Remaining, precision, line.Tax.Rounding);
         line.Discounts.Add(new(selected.Snapshot(), rule.Str("combination")!, amount, line.Remaining, "Line"));
+        line.Remaining -= amount;
+    }
+
+    public static void ApplyManualLine(CalculationLine line, ManualLineDiscount discount, int precision)
+    {
+        Need(discount.Method is "Percentage" or "Fixed", "manualDiscount", "Choose a percentage or fixed discount amount.");
+        Need(MasterSchema.DecimalText(discount.Value, out var value) && value >= 0 &&
+            (discount.Method == "Percentage" ? value <= 100 : value <= line.Remaining), "manualDiscount",
+            discount.Method == "Percentage" ? "Enter a discount from 0% to 100%." : "Enter a discount between zero and the line amount.");
+        var amount = FinancialMath.Discount(line.Remaining, value, discount.Method!, null, precision, line.Tax.Rounding);
+        var snapshot = new RuleSnapshot(Guid.Empty, "REGULAR", "Regular Discount", 1, null, null,
+            new { method = discount.Method, amount = MasterSchema.Money(value) });
+        line.Discounts.Add(new(snapshot, "Stackable", amount, line.Remaining, "Line"));
         line.Remaining -= amount;
     }
 

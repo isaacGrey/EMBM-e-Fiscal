@@ -133,26 +133,45 @@ internal static partial class CompanyReports
     private sealed record DrillFilter(string Kind, Guid? Id, string Currency, string? Month);
     private sealed record Row(string[] Values, Guid? Id = null, string? Type = null, DrillFilter? Filter = null);
     private sealed record Report((string Key, string Label, bool Numeric)[] Columns, Row[] Rows);
+    private sealed class ReportDocument
+    {
+        public required FiscalDocument Document { get; init; }
+        public decimal GrossVatInclusive { get; init; }
+    }
+
+    private static IQueryable<ReportDocument> ReportDocuments(IQueryable<FiscalDocument> docs, bool includeGrossVat) =>
+        docs.Select(x => new ReportDocument
+        {
+            Document = x,
+            GrossVatInclusive = includeGrossVat ? x.Lines.Sum(line =>
+                line.Terms.GetProperty("classification").GetString() == "VATable" &&
+                !line.Terms.GetProperty("inclusive").GetBoolean()
+                    ? line.Gross + Math.Round(line.Gross * 0.12m, x.Precision) : line.Gross) : 0m
+        });
 
     private static async Task<Report> Details(IQueryable<FiscalDocument> docs, EfiscalDbContext db,
-        (string Key, string Label, bool Numeric)[] columns, int skip, int take, CancellationToken ct)
+        (string Key, string Label, bool Numeric)[] columns, int skip, int take, CancellationToken ct,
+        bool includeGrossVat = false, bool signedCredits = false)
     {
-        var items = await docs.OrderByDescending(x => x.Date).ThenByDescending(x => x.CommittedAt).ThenBy(x => x.Id)
-            .Skip(skip).Take(take).Select(x => new
+        var items = await ReportDocuments(docs.OrderByDescending(x => x.Date).ThenByDescending(x => x.CommittedAt).ThenBy(x => x.Id)
+            .Skip(skip).Take(take), includeGrossVat).Select(x => new
             {
-                document = x,
-                branch = db.Branches.Where(b => b.SubscriberId == x.SubscriberId && b.CompanyId == x.CompanyId && b.Id == x.BranchId)
+                x.Document, x.GrossVatInclusive,
+                branch = db.Branches.Where(b => b.SubscriberId == x.Document.SubscriberId && b.CompanyId == x.Document.CompanyId && b.Id == x.Document.BranchId)
                     .Select(b => b.Name).FirstOrDefault()
             }).ToArrayAsync(ct);
         return new Report(columns, items.Select(item =>
         {
-            var x = item.document;
+            var x = item.Document;
+            var sign = signedCredits && x.Type == "CreditMemo" ? -1m : 1m;
             return new Row(columns.Select(col => col.Key switch
             {
                 "date" => Iso(x.Date), "type" => TypeLabel(x.Type), "number" => x.Number, "customer" => x.CustomerName,
                 "branch" => item.branch ?? "", "currency" => x.Currency, "gross" => Money(x.GrossSales),
-                "discount" => Money(x.CommercialDiscount + x.StatutoryDiscount), "vat" => Money(x.Vat),
-                "withholding" => Money(x.VatWithholding + x.IncomeWithholding), "total" => Money(x.Total), "amountDue" => Money(x.AmountDue),
+                "grossVatInclusive" => Money(sign * item.GrossVatInclusive),
+                "discount" => Money(sign * (x.CommercialDiscount + x.StatutoryDiscount)), "vat" => Money(sign * x.Vat),
+                "netSales" => Money(sign * (x.Total - x.Vat)),
+                "withholding" => Money(x.VatWithholding + x.IncomeWithholding), "total" => Money(sign * x.Total), "amountDue" => Money(sign * x.AmountDue),
                 "credits" => x.Credits.ToString(CultureInfo.InvariantCulture),
                 _ => throw new InvalidOperationException()
             }).ToArray(), x.Id, x.Type);

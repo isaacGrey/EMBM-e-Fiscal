@@ -116,7 +116,7 @@ internal static partial class MasterSpreadsheet
     public const string ExcelMediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
     public static byte[] Write(IReadOnlyList<string[]> table, string format, string sheetName = "Master data", IReadOnlySet<int>? numericColumns = null,
-        bool textTemplate = false, IReadOnlySet<int>? decimalColumns = null)
+        bool textTemplate = false, IReadOnlySet<int>? decimalColumns = null, bool accountingNegatives = false)
     {
         if (format == "csv")
         {
@@ -149,7 +149,7 @@ internal static partial class MasterSpreadsheet
                     <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
                     <cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
                     <xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
-                    <xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>
+                    <xf numFmtId="{(accountingNegatives ? 39 : 2)}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>
                     <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>
                     """);
             using var sheet = zip.CreateEntry("xl/worksheets/sheet1.xml").Open();

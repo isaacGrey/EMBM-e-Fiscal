@@ -43,6 +43,7 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
             ? customer?.Data.Ref("paymentTerm") ?? group?.Data.Ref("paymentTerm") : null), "payment-terms", "paymentTerm", ct);
         var rules = new EffectiveRules(db, scope, input.Date);
         List<CalculationLine> resolved = [];
+        Dictionary<string, string[]> lineErrors = [];
         for (var index = 0; index < input.Lines!.Length; index++)
         {
             try
@@ -52,10 +53,12 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
                 var quantity = FinancialRules.Quantity(line.Quantity);
                 var selectedTax = line.TaxGroupId ?? item.Data.Ref("taxGroup") ?? customer?.Data.Ref("taxGroup") ?? group?.Data.Ref("taxGroup");
                 TaxTreatment tax;
-                if (line.VatCode is not null || input.Purpose == "SalesInvoice" && !selectedTax.HasValue)
+                var nativeVat = input.Purpose is "SalesInvoice" or "SalesOrder";
+                var vatCode = line.VatCode ?? (nativeVat && line.TaxGroupId is null && line.VatPricing == "Inclusive" ? "VAT" : null);
+                if (vatCode is not null || nativeVat && !selectedTax.HasValue)
                 {
-                    Need(input.Purpose == "SalesInvoice" && line.TaxGroupId is null, "vatCode", "Select one predefined VAT code or a tax group.");
-                    tax = FinancialRules.BuiltInVat(line.VatCode ?? (taxpayer == "NonVAT" ? "NVT" : "VAT"),
+                    Need(nativeVat && line.TaxGroupId is null, "vatCode", "Select one predefined VAT code or a tax group.");
+                    tax = FinancialRules.BuiltInVat(vatCode ?? (taxpayer == "NonVAT" ? "NVT" : "VAT"),
                         taxpayer, input.Date, item.Data.Str("itemType") ?? "", line.Eligibility, line.VatBasis, requireVatBasis);
                 }
                 else
@@ -66,7 +69,7 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
                 }
                 var pricing = line.VatPricing ?? (tax.Classification == "VATable" ? item.Data.Str("vatPricing") : null);
                 Need(pricing is null or "Inclusive" or "Exclusive", "vatPricing", "Choose VAT inclusive or VAT exclusive pricing.");
-                Need(pricing != "Inclusive" || tax.Classification == "VATable", "vatPricing", "Inclusive VAT requires a VATable line.");
+                Need(pricing != "Inclusive" || tax.Classification == "VATable", "vatPricing", "VAT inclusive requires the 12% VAT code.");
                 if (pricing is not null) tax = tax with { Inclusive = pricing == "Inclusive" };
                 decimal manual = 0;
                 Need(line.UnitPrice is null || (DecimalText(line.UnitPrice, out manual) && manual >= 0), "unitPrice",
@@ -77,14 +80,24 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
                 Need(raw <= 1_000_000_000_000_000m, "quantity", "The line exceeds the supported amount.");
                 var calculated = new CalculationLine(item, price, tax, quantity, FinancialMath.Round(raw, currency.Precision, tax.Rounding));
                 var inherited = item.Data.Ref("discountGroup") ?? group?.Data.Ref("discountGroup");
-                var discountIds = line.DiscountGroupIds ?? (inherited is Guid defaultId ? [defaultId] : []);
+                var discountIds = line.DiscountGroupIds ?? (line.ManualDiscount is null && inherited is Guid defaultId ? [defaultId] : []);
+                if (line.ManualDiscount is { } manualDiscount)
+                {
+                    Need(nativeVat && discountIds.Length == 0, "manualDiscount", "Select Regular Discount to enter a manual line discount.");
+                    FinancialRules.ApplyManualLine(calculated, manualDiscount, currency.Precision);
+                }
                 foreach (var discount in await rules.Discounts(discountIds, ct,
                     allowPublished: line.DiscountGroupIds is not null && input.Purpose is ("SalesOrder" or "SalesInvoice"),
                     authorizedItem: canAuthorizeDiscount && line.Eligibility?.AuthorizedItemId == item.Id ? item.Id : null))
                     FinancialRules.ApplyLine(calculated, discount, line.Eligibility, customer, group, input.Date, currency.Precision);
                 resolved.Add(calculated);
             }
-            catch (MasterValidation error) { throw new MasterValidation($"lines[{index}].{error.Field}", error.Message); }
+            catch (MasterValidation error) { lineErrors.Add($"lines[{index}].{error.Field}", [error.Message]); }
+        }
+        if (lineErrors.Count > 0)
+        {
+            var first = lineErrors.First();
+            throw new MasterValidation(first.Key, first.Value[0]) { Errors = lineErrors };
         }
         foreach (var discount in await rules.Discounts(input.DocumentDiscountIds ?? [], ct))
             FinancialRules.ApplyDocument(resolved, discount, customer, group, currency.Precision);

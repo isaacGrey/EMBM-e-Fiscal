@@ -27,6 +27,7 @@ export type DocumentLine = {
   incomeWithholding: string; vatWithholding: string
   netSales?: string
   terms: { originalTerms?: DocumentLine['terms']; classification?: string; inclusive?: boolean
+    discounts?: { scope: string; rule: { code: string; name?: string; terms?: { method?: string; amount?: string } } }[]
     rule?: { code: string; version: number; terms?: { rounding?: string } } } | null
 }
 export type DocumentPreview = {
@@ -55,6 +56,9 @@ export type SourceLine = {
   usedQuantity: string; usedAmount: string; remainingAmount: string; unitPrice: string; quantity: string
   taxGroupId?: string | null; lineDiscountIds?: string[] | null; eligibleForCredit?: boolean
   vatPricing?: string | null; vatCode?: string | null; discount?: string
+  vatCodeSelection?: string | null; vatBasis?: string | null
+  manualDiscount?: { method: 'Percentage' | 'Fixed'; value: string } | null
+  incomeWithholding?: string; vatWithholding?: string
 }
 export type DocumentSourceChoice = {
   id: string; number: string; date: string; reference?: string | null; currency: string; status: string

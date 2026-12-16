@@ -115,25 +115,25 @@ internal static class InvoiceFiscalDetails
 
     public static FixedWithholdingSnapshot ApplyFixedWithholding(FiscalDocument doc, DocumentLineInput[] inputs, bool creditableVatWithholding)
     {
-        Need(doc.Currency == "PHP", "withholding", "Use withholding on a PHP invoice.");
-        Need(inputs.Length == doc.Lines.Count, "withholding", "Withholding selections must match the invoice lines.");
+        Need(doc.Currency == "PHP", "withholding", "Use withholding on PHP transactions.");
+        Need(inputs.Length == doc.Lines.Count, "withholding", "Withholding selections must match the transaction lines.");
         Need(!inputs.Any(x => x.WhtRate.HasValue) || doc.IncomeWithholding == 0m, "withholding",
             "Line WHT cannot be combined with an existing income withholding calculation.");
         Need(!creditableVatWithholding || doc.VatWithholding == 0m && doc.VatableSales > 0m, "withholding",
-            "CWT (5%) requires VATable sales without an existing VAT withholding calculation.");
+            "CWHT (5%) requires VATable sales without an existing VAT withholding calculation.");
         var results = new List<FixedWithholdingLine>();
         for (var i = 0; i < inputs.Length; i++)
         {
             var line = doc.Lines[i];
             var rate = inputs[i].WhtRate;
-            Need(rate is null or 0.5m or 1m or 2m or 5m or 10m or 15m, "withholding",
+            Need(rate is null or 0.5m or 1m or 2m or 5m or 10m or 15m, $"lines[{i}].whtRate",
                 "Choose one of the fixed WHT rates: 0.5%, 1%, 2%, 5%, 10% or 15%.");
             var whtBase = rate.HasValue ? line.Total - line.Vat : 0m;
             var vatBase = creditableVatWithholding ? line.VatableSales : 0m;
             var wht = FinancialMath.Round(whtBase * (rate ?? 0m) / 100m, doc.Precision);
             var vat = FinancialMath.Round(vatBase * 0.05m, doc.Precision);
             Need(line.IncomeWithholding + line.VatWithholding + wht + vat <= line.Total,
-                "withholding", "Withholding exceeds the line total.");
+                $"lines[{i}].withholding", "Withholding exceeds the line total.");
             line.IncomeWithholding += wht;
             line.VatWithholding += vat;
             if (rate.HasValue || creditableVatWithholding && vatBase > 0m)

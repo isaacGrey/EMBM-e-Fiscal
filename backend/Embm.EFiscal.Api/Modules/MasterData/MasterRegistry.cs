@@ -44,6 +44,11 @@ internal sealed partial class MasterRegistry(EfiscalDbContext db)
         }
         if (definition.Key == "tax-groups" && !values.ContainsKey("treatment"))
             values["treatment"] = row?.Data.Str("treatment") ?? "Exclusive";
+        if (definition.Key == "discount-groups")
+        {
+            values.TryAdd("priority", row?.Data.Num("priority") ?? 10m);
+            values.TryAdd("combination", row?.Data.Str("combination") ?? "Exclusive");
+        }
         var normalized = JsonSerializer.SerializeToElement(values, Json);
         await ValidateRelations(subscriber, company, definition, normalized, row?.Id, ct);
         if (definition.Key == "customers")

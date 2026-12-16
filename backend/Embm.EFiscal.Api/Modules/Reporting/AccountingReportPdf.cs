@@ -7,7 +7,8 @@ namespace Embm.EFiscal.Api.Modules.Reporting;
 
 internal static class AccountingReportPdf
 {
-    internal static byte[] Render(string title, string company, string period, string[] headers, string[][] rows, bool[] numeric)
+    internal static byte[] Render(string title, string company, string period, string[] headers, string[][] rows, bool[] numeric,
+        bool accountingNegatives = false)
     {
         DocumentPdf.EnsureFonts();
         using var pdf = new PdfDocument();
@@ -32,7 +33,8 @@ internal static class AccountingReportPdf
             canvas.DrawString(Fit(company, width, body, canvas), body, XBrushes.Black, new XPoint(margin, 64));
             canvas.DrawString(period, body, XBrushes.Black, new XPoint(margin, 79));
             canvas.DrawString($"Page {pageIndex + 1} of {sections.Length}", body, XBrushes.Black, new XPoint(margin, page.Height.Point - 24));
-            var weights = numeric.Select((number, i) => number ? 1d : headers[i] is "Customer" or "Item" ? 1.85 : 1.25).ToArray();
+            var weights = numeric.Select((number, i) => number ? Math.Max(1d, (canvas.MeasureString(headers[i], bold).Width + 9) / 66)
+                : headers[i] is "Customer" or "Item" ? 1.85 : 1.25).ToArray();
             var unit = width / weights.Sum();
             double y = 94;
             DrawRow(headers, bold, header: true);
@@ -46,7 +48,9 @@ internal static class AccountingReportPdf
                 for (var column = 0; column < values.Length; column++)
                 {
                     var cell = weights[column] * unit;
-                    var value = Fit(values[column], cell - 8, font, canvas);
+                    var content = values[column];
+                    if (!header && accountingNegatives && numeric[column] && content.StartsWith('-')) content = "(" + content[1..] + ")";
+                    var value = Fit(content, cell - 8, font, canvas);
                     canvas.DrawString(value, font, header ? accent : XBrushes.Black, new XRect(x + 4, y, cell - 8, line),
                         numeric[column] ? XStringFormats.CenterRight : XStringFormats.CenterLeft);
                     x += cell;

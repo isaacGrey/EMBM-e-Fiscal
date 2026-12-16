@@ -244,6 +244,7 @@ internal static class MasterEndpoints
     }
 
     private static IResult Invalid(MasterValidation error) =>
+        error.Errors is { } errors ? Results.ValidationProblem(errors) :
         error.Field == "revision" ? ApiSupport.Problem(409, error.Message) : ApiSupport.Invalid(error.Field, error.Message);
 
     private static object ToRow(MasterRecord x, MasterDefinition definition) => new { x.Id, x.Code, x.Name, x.Active, x.Revision, x.UpdatedAt,

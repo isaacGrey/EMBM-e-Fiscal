@@ -184,8 +184,9 @@ async function createCompany(client: Page, code: string, name: string, screensho
   } finally { await context.close() }
   await client.reload()
   await showWorkspaceNavigation(client)
-  await client.getByLabel('Company File', { exact: true }).selectOption({ label: code + ' · ' + name })
-  await expect(client.getByRole('heading', { name, exact: true })).toBeVisible()
+  const picker = client.getByLabel('Company File', { exact: true })
+  if (await picker.isVisible()) await picker.selectOption({ label: code + ' · ' + name })
+  await expect(client.getByText(name, { exact: true }).first()).toBeVisible()
 }
 
 test.describe('PostgreSQL identity and onboarding', () => {
@@ -592,7 +593,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await chooseSearchOption(page, 'Customer', customer)
     await chooseSearchOption(page, 'Item for line 1', item)
     await page.getByLabel('Quantity for line 1', { exact: true }).fill('2')
-    await chooseSearchOption(page, 'Discount for line 1', discount)
+    await chooseSearchOption(page, 'Discount preset for line 1', discount)
     await page.getByText('Line options', { exact: true }).click()
     await page.getByText('Statutory eligibility', { exact: true }).click()
     await page.getByLabel('Eligibility scenario').selectOption(category)
@@ -666,6 +667,100 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await capture(page, info.project.name + '-' + status.toLowerCase() + '-permit-invoice')
     if (process.env.EFISCAL_SCREENSHOTS)
       await writeFile(join(process.env.EFISCAL_SCREENSHOTS, info.project.name + '-' + status.toLowerCase() + '-permit-invoice.pdf'), bytes)
+  })
+
+  test('Sales Order grid shows discount rates, VAT choices, withholding and live errors', async ({ page }, info) => {
+    const name = 'Synthetic Order Entry ' + suffix()
+    await register(page, 'order-grid-' + suffix() + '@example.test', randomUUID(), 'b2b')
+    await page.getByRole('button', { name: 'Continue to checkout' }).click()
+    await page.getByRole('button', { name: 'Simulate successful payment' }).click()
+    await page.getByRole('link', { name: 'Open client workspace' }).click()
+    await createCompany(page, 'GRID', name)
+    const { active } = await (await page.request.get('/api/workspace')).json()
+    const company = '/api/workspace/' + active.subscriberId + '/companies/' + active.companyId
+    const token = (await (await page.request.get('/api/auth/csrf')).json()).token
+    async function mutate(path: string, data: object, method = 'POST') {
+      const response = await page.request.fetch(company + path, { method, data, headers: { 'X-EFiscal-CSRF': token } })
+      expect(response.ok(), await response.text()).toBeTruthy()
+      return response.json()
+    }
+    const master = async (kind: string, code: string, data: object) => (await mutate('/master-data/' + kind,
+      { code, name: code, active: true, data })).id as string
+    const unit = await master('units', 'EA', { symbol: 'ea' })
+    const item = await master('items', 'GRID-ITEM', { itemType: 'Goods', unit, price: '112' })
+    const customer = await master('customers', 'GRID-BUYER', { classification: 'Corporate', email: 'grid-buyer@example.test' })
+    await master('discount-groups', 'GRID-DISCOUNT', { category: 'Commercial', method: 'Percentage', amount: '5',
+      scope: 'Line', taxTreatment: 'ReduceBase', effectiveFrom: '2026-01-01' })
+    await page.goto('/portal/client/master-data/discount-groups')
+    await page.getByRole('button', { name: 'New Discount Group', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByLabel('Calculation priority')).toHaveCount(0)
+    await expect(dialog.getByLabel('Combination rule')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    await page.goto('/portal/client/documents/SalesOrder/new')
+    await chooseSearchOption(page, 'Customer', customer)
+    await chooseSearchOption(page, 'Item for line 1', item)
+    const preset = 'Discount preset for line 1'
+    const rate = page.getByLabel('Discount rate for line 1', { exact: true })
+    await page.getByRole('button', { name: preset }).click()
+    const presets = page.getByRole('listbox', { name: preset + ' results' })
+    for (const label of ['Regular Discount', 'No Discount', 'SC', 'PWD', 'NAAC', 'MOV', 'SP'])
+      await expect(presets.getByRole('option', { name: label, exact: true })).toBeVisible()
+    await presets.getByRole('option', { name: 'SC', exact: true }).click()
+    await expect(rate).toHaveText('20%')
+    await expect(page.getByLabel('Line item errors')).toContainText('Enter the discount ID number')
+    await chooseSearchOption(page, preset, { label: 'Regular Discount' })
+    await rate.fill('101')
+    const pricing = page.getByLabel('VAT pricing for line 1')
+    const code = page.getByLabel('VAT code for line 1')
+    await pricing.selectOption('Exclusive')
+    const errors = page.getByLabel('Line item errors')
+    await expect(errors).toContainText('Enter a discount from 0% to 100%.')
+    await expect(errors).toContainText('Select 12%, ZRT, EXT or NVT.')
+    await expect(code.locator('option')).toHaveText(['Select VAT code', '12%', 'ZRT', 'EXT', 'NVT'])
+    await pricing.selectOption('Inclusive')
+    await expect(code).toHaveValue('VAT')
+    await expect(code).toBeDisabled()
+    await rate.fill('10')
+    await expect(page.getByLabel('Amount for line 1')).toHaveText('100.80')
+    await page.getByLabel('Discount type for line 1').selectOption('Fixed')
+    await rate.fill('11.2')
+    await page.getByLabel('WHT for line 1').selectOption('2')
+    await page.getByRole('checkbox', { name: 'CWHT (5%)' }).check()
+    await expect(page.getByLabel('CWHT amount for line 1')).toHaveText('4.50')
+    await expect(page.getByLabel('Financial totals')).toContainText('94.5')
+    await expect(errors).toHaveCount(0)
+    await capture(page, info.project.name + '-sales-order-line-items')
+
+    await mutate('/configuration/sender', { expectedRevision: 0, profile: { senderName: 'Grid QA', senderEmail: 'grid@example.test',
+      provider: 'platform', cc: [], bcc: [] } }, 'PUT')
+    const options = await (await page.request.get(company + '/documents/SalesInvoice/options')).json()
+    const date = await page.getByLabel('Document date', { exact: true }).inputValue()
+    async function commit(type: string, document: object) {
+      const path = '/documents/' + type
+      const { confirmation } = await mutate(path + '/preview', document)
+      return mutate(path + '/commit', { key: randomUUID(), confirmation, document })
+    }
+    const transaction = { action: 'CommitAndSend', date, branchId: options.branches[0].id, customerId: customer }
+    const invoice = await commit('SalesInvoice', { ...transaction,
+      lines: [{ itemId: item, quantity: '1', vatPricing: 'Inclusive', vatCode: 'VAT', manualDiscount: { method: 'Percentage', value: '10' } }] })
+    const source = await (await page.request.get(company + '/documents/SalesInvoice/' + invoice.id + '/source-lines')).json()
+    const memo = await commit('CreditMemo', { ...transaction, sourceDocumentId: invoice.id, adjustmentKind: 'Return', adjustmentReason: 'Synthetic return',
+      lines: [{ itemId: item, quantity: '1', sourceLineId: source.lines[0].id }] })
+
+    page.once('dialog', prompt => void prompt.accept())
+    await page.goto('/portal/client/reports')
+    await page.getByRole('button', { name: 'Run report' }).click()
+    const sales = page.getByRole('region', { name: 'Sales Register results' })
+    await expect(sales.getByRole('columnheader')).toHaveText(['Document date', 'Number', 'Customer', 'Branch', 'Currency',
+      'Gross Sales VAT Inclusive', 'Discounts', 'VAT', 'Net Sales Amount'])
+    await expect(sales.getByRole('row').filter({ hasText: invoice.number }).getByRole('cell', { name: '112.00', exact: true })).toBeVisible()
+    await page.getByLabel('Report', { exact: true }).selectOption('activity-register')
+    await page.getByRole('button', { name: 'Run report' }).click()
+    await expect(page.getByRole('region', { name: 'Sales and Credit Memo Detail results' }).getByRole('row').filter({ hasText: memo.number }))
+      .toContainText('(100.80)')
   })
 
   test('invited company administrator commits a Sales Order, issues an invoice and credits a return', async ({ page: owner, browser }, info) => {
@@ -788,7 +883,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByLabel('VAT pricing for line 1').selectOption('Inclusive')
     await expect(page.getByLabel('Amount for line 1')).toHaveText('300.00')
     await page.getByLabel('VAT pricing for line 1').selectOption('Exclusive')
-    await chooseSearchOption(page, 'Discount for line 1', discount)
+    await chooseSearchOption(page, 'Discount preset for line 1', discount)
     await page.getByRole('tab', { name: 'Terms & references' }).click()
     await page.getByRole('checkbox', { name: 'Allow partial invoicing' }).check()
     await expect(page.getByRole('heading', { name: 'Calculated document totals' })).toBeVisible()
@@ -814,8 +909,8 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByRole('tab', { name: 'Items' }).click()
     await page.getByRole('button', { name: 'Add SERVICE from source' }).click()
     await page.getByLabel('Quantity for line 1', { exact: true }).fill('2')
-    await expect(page.getByLabel('Discount for line 1', { exact: true })).toHaveAttribute('data-selected-value', discount)
-    await expect(page.getByLabel('VAT code for line 1', { exact: true })).toHaveAttribute('data-selected-value', taxGroup)
+    await expect(page.getByLabel('Discount preset for line 1', { exact: true })).toHaveAttribute('data-selected-value', discount)
+    await expect(page.getByLabel('VAT code for line 1', { exact: true })).toHaveValue('VAT')
     await expect(page.getByLabel('Unit price override for line 1', { exact: true })).toHaveValue('100.00')
     await expect(page.getByLabel('Financial totals')).toContainText('212.8')
     await expect(page.getByText('Recipient · synthetic-buyer@example.test', { exact: true })).toBeVisible()
@@ -938,13 +1033,11 @@ test.describe('PostgreSQL identity and onboarding', () => {
     const directBusinessDate = await page.getByLabel('Document date', { exact: true }).inputValue()
     await chooseSearchOption(page, 'Customer', customer)
     await chooseSearchOption(page, 'Item for line 1', item)
-    const lineDiscount = page.getByLabel('Discount for line 1', { exact: true })
-    await lineDiscount.selectOption(discount)
+    await chooseSearchOption(page, 'Discount preset for line 1', discount)
     await page.getByRole('button', { name: 'Calculate totals' }).click()
     await expect(page.getByLabel('Amount for line 1', { exact: true })).toHaveText('106.40')
-    await expect(page.getByLabel('Applied commercial discount for line 1', { exact: true })).toHaveText('Discount 5.00')
-    await lineDiscount.selectOption({ label: 'Default discount' })
-    await expect(page.getByLabel('Amount for line 1', { exact: true })).toHaveText('—')
+    await expect(page.getByLabel('Discount rate for line 1', { exact: true })).toHaveText('5%')
+    await chooseSearchOption(page, 'Discount preset for line 1', { label: 'No Discount' })
     await page.getByRole('button', { name: 'Calculate totals' }).click()
     await expect(page.getByLabel('Financial totals')).toContainText('112')
     await page.getByRole('button', { name: 'Save & Send', exact: true }).click()

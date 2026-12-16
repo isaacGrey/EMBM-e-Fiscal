@@ -256,6 +256,13 @@ internal static partial class DocumentEndpoints
             {
                 var allocations = used.GetValueOrDefault(x.Id);
                 var quantity = type == "SalesOrder" ? allocations.Quantity / x.BaseFactor : allocations.Quantity;
+                var hasTaxRule = x.Terms.ValueKind == JsonValueKind.Object && x.Terms.TryGetProperty("rule", out _);
+                var taxRule = hasTaxRule ? x.Terms.GetProperty("rule") : default;
+                var builtIn = hasTaxRule && taxRule.TryGetProperty("terms", out var taxTerms) && taxTerms.Flag("builtIn");
+                var discounts = x.Terms.Array("discounts").Where(discount => discount.Str("scope") == "Line" && discount.TryGetProperty("rule", out _))
+                    .Select(discount => discount.GetProperty("rule")).ToArray();
+                var manual = discounts.FirstOrDefault(rule => rule.Str("code") == "REGULAR" && rule.Ref("id") == Guid.Empty);
+                var manualTerms = manual.ValueKind == JsonValueKind.Object ? manual.GetProperty("terms") : default;
                 return new { x.Id, x.ItemId, x.ItemCode, x.Description, x.UnitId, x.UnitCode, quantity = Money(x.Quantity),
                     usedQuantity = Money(quantity), remainingQuantity = Money(x.Quantity - quantity), total = Money(x.Total),
                     usedAmount = Money(allocations.Amount), remainingAmount = Money(type == "SalesInvoice" ? x.Total - allocations.Amount :
@@ -263,22 +270,24 @@ internal static partial class DocumentEndpoints
                     eligibleForCredit = x.StatutoryDiscount == 0,
                     vatPricing = x.Terms.ValueKind == JsonValueKind.Object && x.Terms.TryGetProperty("inclusive", out var inclusive)
                         ? inclusive.GetBoolean() ? "Inclusive" : "Exclusive" : null,
-                    vatCode = x.Terms.ValueKind == JsonValueKind.Object && x.Terms.TryGetProperty("rule", out var rule)
-                        ? rule.Str("code") : x.Terms.Str("taxCode"),
+                    vatCode = hasTaxRule ? taxRule.Str("code") : x.Terms.Str("taxCode"),
+                    vatCodeSelection = builtIn ? taxRule.Str("code") : null,
+                    vatBasis = builtIn ? taxRule.GetProperty("terms").Str("vatBasis") : null,
                     discount = Money(x.CommercialDiscount + x.StatutoryDiscount),
+                    incomeWithholding = Money(x.IncomeWithholding), vatWithholding = Money(x.VatWithholding),
                     unitPrice = Money(x.UnitPrice),
-                    taxGroupId = type == "SalesOrder" && x.Terms.ValueKind == JsonValueKind.Object
-                        && x.Terms.TryGetProperty("rule", out var taxRule) ? taxRule.Ref("id") : null,
-                    lineDiscountIds = type == "SalesOrder" ? x.Terms.Array("discounts")
-                        .Where(discount => discount.Str("scope") == "Line")
-                        .Select(discount => discount.TryGetProperty("rule", out var discountRule) ? discountRule.Ref("id") : null)
-                        .OfType<Guid>().Distinct().ToArray() : null };
+                    taxGroupId = type == "SalesOrder" && !builtIn ? taxRule.Ref("id") : null,
+                    manualDiscount = type == "SalesOrder" && manualTerms.ValueKind == JsonValueKind.Object
+                        ? new ManualLineDiscount(manualTerms.Str("method"), manualTerms.Str("amount")) : null,
+                    lineDiscountIds = type == "SalesOrder" ? discounts.Select(discount => discount.Ref("id"))
+                        .OfType<Guid>().Where(id => id != Guid.Empty).Distinct().ToArray() : null };
             }) });
         }
         catch (MasterValidation) { return TenantAccess.Missing(); }
     }
 
     private static IResult Invalid(MasterValidation error) =>
+        error.Errors is { } errors ? Results.ValidationProblem(errors) :
         error.Field == "revision" ? ApiSupport.Problem(409, error.Message) : ApiSupport.Invalid(error.Field, error.Message);
 }
 

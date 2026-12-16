@@ -804,3 +804,11 @@ The Sales Invoice PDF separates the statutory discount from the gross VAT breakd
 Native Sales Invoice lines with income or VAT withholding are eligible for linked returns and price adjustments. The calculator allocates withholding from the remaining source balances and reverses the exact balance on the final credit. PostgreSQL tests verified partial and final commitment, both withholding amounts, and rejection of an excess credit. Edge verified the source picker and net-credit preview against an existing withheld invoice. No migration is required.
 
 Withholding reversals still require a verified AccountingSuite provider mapping and posted readback. Historical source evidence and CWT-only adjustments are outside this change.
+
+## Sales registers and transaction line entry
+
+The Sales Register shows gross sales including VAT before discounts, then discounts, VAT and Net Sales Amount. Net Sales Amount uses the discounted amount excluding VAT. Sales and Credit Memo Detail subtracts Credit Memos from displayed totals. The browser, PDF and Excel show negative credit amounts in parentheses. Excel retains numeric values.
+
+Sales Order and Sales Invoice line items show the discount preset beside its rate or amount. Regular Discount accepts a percentage or fixed line amount, and new rows start with No Discount. Discount Group entry hides calculation priority and combination rule. Existing rule versions retain their calculation behavior. VAT-inclusive entry selects 12%, and VAT-exclusive entry offers 12%, ZRT, EXT and NVT. Line errors appear above the grid as entries change. Sales Orders now calculate WHT and CWHT with the existing fixed-withholding logic.
+
+The .NET Release and production frontend builds passed. Ten focused calculation and PostgreSQL tests passed, including mixed pricing, Sales Order withholding, signed report totals and numeric Excel adjustments. The focused desktop and mobile workflows exercised discount entry, VAT selection, live validation, Sales Order withholding, the Sales Register columns and negative Credit Memos. No migration is required.

@@ -27,6 +27,7 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
   const presets = discountReferences.filter(rule => rule.verificationStatus === 'VerifiedScope' && rule.discountCategory)
   const fields = definition.fields.filter(field =>
     field.key !== 'treatment' && (definition.key !== 'items' || values.itemType !== 'Services' || !['inventoryAccount', 'costAccount', 'barcode'].includes(field.key)) &&
+    (definition.key !== 'discount-groups' || !['priority', 'combination'].includes(field.key)) &&
     (field.key !== 'tradeName' || values.classification !== 'Individual' || !!values.tradeName) &&
     (field.key !== 'evidence' || values.category !== 'Commercial' || !!values.evidence) &&
     (field.key !== 'maximum' || values.method !== 'Fixed' || !!values.maximum))
@@ -71,7 +72,7 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
       setName(customChoice.label)
       setActive(false)
       setValues({ effectiveFrom: manilaDate(), category: customChoice.classification, method: 'Percentage',
-        amount: String(customChoice.rate), scope: customChoice.treatment, priority: '10', combination: 'Exclusive',
+        amount: String(customChoice.rate), scope: customChoice.treatment,
         taxTreatment: 'ReduceBase', companyAuthorized: false, evidence: customChoice.note ?? '' })
       return
     }
@@ -83,7 +84,7 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     setActive(false)
     setValues({
       effectiveFrom: manilaDate(), category: rule.discountCategory, method: 'Percentage', amount: String(rule.discountRate),
-      scope: 'Line', priority: '10', combination: 'Exclusive', taxTreatment: ['AthleteCoach', 'MedalOfValor'].includes(rule.discountCategory) ? 'ReduceBase' : 'VATExempt',
+      scope: 'Line', taxTreatment: ['AthleteCoach', 'MedalOfValor'].includes(rule.discountCategory) ? 'ReduceBase' : 'VATExempt',
       authority: rule.id, companyAuthorized: false, evidence: publishedChoice?.note ?? '',
     })
   }
@@ -94,6 +95,10 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     try {
       const data = { ...values }
       if (definition.key === 'customers') delete data.discountGroup
+      if (definition.key === 'discount-groups') {
+        delete data.priority
+        delete data.combination
+      }
       if (definition.key === 'items' && data.itemType === 'Services') {
         delete data.inventoryAccount
         delete data.costAccount

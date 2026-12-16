@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using System.Net;
+using System.Xml.Linq;
 using Xunit;
 
 namespace Embm.EFiscal.Api.Tests;
@@ -64,7 +66,22 @@ public sealed partial class IdentityTenantTests
             var path = reports + "/accounting" + period + "&report=" + report;
             var payload = await Json(owner, path);
             Assert.NotEmpty(payload.GetProperty("items").EnumerateArray());
-            Assert.Single(payload.GetProperty("grandTotals").EnumerateArray());
+            var total = Assert.Single(payload.GetProperty("grandTotals").EnumerateArray());
+            if (report == "sales-register")
+            {
+                Assert.Equal(new[] { "date", "number", "customer", "branch", "currency", "grossVatInclusive", "discount", "vat", "netSales" },
+                    payload.GetProperty("columns").EnumerateArray().Select(column => column.GetProperty("key").GetString()));
+                var sale = Assert.Single(payload.GetProperty("items").EnumerateArray()).GetProperty("values");
+                Assert.Equal("112", sale[5].GetString());
+                Assert.Equal("100", sale[8].GetString());
+                Assert.Equal("100", total.GetProperty("values")[8].GetString());
+            }
+            else if (report == "activity-register")
+            {
+                var credit = Assert.Single(payload.GetProperty("items").EnumerateArray(), item => item.GetProperty("type").GetString() == "CreditMemo");
+                Assert.Equal(new[] { "0", "-3", "-28", "-28" }, credit.GetProperty("values").EnumerateArray().Skip(6).Select(cell => cell.GetString()));
+                Assert.Equal("84", total.GetProperty("values")[8].GetString());
+            }
             await Expect(vendor.GetAsync(path + "&export=pdf"), HttpStatusCode.Forbidden);
         }
         var reportPath = reports + "/accounting" + period + "&report=sales-register";
@@ -77,6 +94,27 @@ public sealed partial class IdentityTenantTests
         Assert.Contains(audit, entry => entry.GetProperty("description").GetString() == "Viewed Sales Invoice SI-000001");
         var exports = (await Json(owner, reports + "/audit" + period + "&q=sales-register")).GetProperty("items").EnumerateArray();
         Assert.Contains(exports, entry => entry.GetProperty("description").GetString()!.StartsWith("Exported Sales Register for "));
+
+        var discounted = invoice with
+        {
+            Lines = [invoice.Lines![0] with { UnitPrice = "112", VatPricing = "Inclusive", ManualDiscount = new("Percentage", "10") },
+                invoice.Lines[0] with { UnitPrice = "100", VatPricing = "Exclusive", ManualDiscount = new("Fixed", "15") }]
+        };
+        var discountedInvoice = await CommitDocument(owner, fixture, "SalesInvoice", discounted, await DocPreview(owner, fixture, "SalesInvoice", discounted));
+        var register = await Json(owner, reportPath);
+        var discountedRow = Assert.Single(register.GetProperty("items").EnumerateArray(), item => item.GetProperty("id").GetGuid() == discountedInvoice.GetProperty("id").GetGuid());
+        Assert.Equal(new[] { "224", "26.2", "21", "175" }, discountedRow.GetProperty("values").EnumerateArray().Skip(5).Select(x => x.GetString()));
+        Assert.Equal("336", register.GetProperty("grandTotals")[0].GetProperty("values")[5].GetString());
+
+        var detailPath = reports + "/accounting" + period + "&report=activity-register";
+        using var adjustmentExcel = await owner.GetAsync(detailPath + "&export=xlsx");
+        Assert.Equal(HttpStatusCode.OK, adjustmentExcel.StatusCode);
+        using var workbook = new ZipArchive(await adjustmentExcel.Content.ReadAsStreamAsync());
+        XNamespace sheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var cells = XDocument.Load(workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open()).Descendants(sheet + "c");
+        Assert.Contains(cells, cell => (string?)cell.Attribute("s") == "2" && (string?)cell.Element(sheet + "v") == "-28");
+        var styles = XDocument.Load(workbook.GetEntry("xl/styles.xml")!.Open());
+        Assert.Equal("39", (string?)styles.Root!.Element(sheet + "cellXfs")!.Elements().ElementAt(2).Attribute("numFmtId"));
 
         var vendorPath = "/api/vendor/monitoring/activity?days=7";
         var activity = await Json(vendor, vendorPath);
