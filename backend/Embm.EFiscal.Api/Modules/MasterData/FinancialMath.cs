@@ -75,12 +75,13 @@ internal static class FinancialMath
         var regularDiscount = statutory - exemptDiscount;
         var net = Round(unroundedNet, precision, tax.Rounding) - regularDiscount;
         var taxable = tax.Classification == "VATable" ? net : 0;
-        // RR 13-2020 section 5 adds back VAT on the selling price before the NAAC discount.
-        var athleteDiscount = line.Discounts.Where(x => x.Scope == "Statutory" && x.Rule.Authority == RegulatoryCatalog.AthleteCoach)
+        // NAAC and MOV retain the VAT on the selling price before the statutory discount.
+        var discountWithVatRetained = line.Discounts.Where(x => x.Scope == "Statutory" &&
+            x.Rule.Authority is RegulatoryCatalog.AthleteCoach or RegulatoryCatalog.MedalOfValor)
             .Sum(x => x.Amount);
-        var vatBase = tax.Classification == "VATable" ? taxable + athleteDiscount : 0m;
+        var vatBase = tax.Classification == "VATable" ? taxable + discountWithVatRetained : 0m;
         var exempt = (tax.Classification == "VATExempt" ? net : 0) + line.StatutoryBase - exemptDiscount;
-        var vat = tax.Inclusive && regularDiscount == athleteDiscount ? quote - net - athleteDiscount
+        var vat = tax.Inclusive && regularDiscount == discountWithVatRetained ? quote - net - discountWithVatRetained
             : Round(vatBase * vatRate, precision, tax.Rounding);
         var total = net + vat + line.StatutoryBase - exemptDiscount;
         var income = Withholding(tax, "CreditableWithholding", net + line.StatutoryBase - exemptDiscount, total, precision);

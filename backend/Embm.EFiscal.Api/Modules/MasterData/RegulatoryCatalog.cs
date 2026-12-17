@@ -49,7 +49,7 @@ internal static class RegulatoryCatalog
             "Confirm PNSTM ID and booklet, covered goods or services and actual exclusive use. Apply 20% to the VAT-exclusive price and retain applicable VAT on the price before this discount.", 20, "AthleteCoach"),
         new(MedalOfValor, "Medal of Valor awardee or qualified dependent", "Philippine Congress",
             "https://www.lawphil.net/statutes/repacts/ra2001/ra_9049_2001.html", new(2024, 4, 27), "RA-9049/RR-7-2024", "VerifiedScope",
-            "Limited to the statutory 20% discount on an already non-VAT sale of covered goods or services. Verify awardee or beneficiary status.", 20, "MedalOfValor"),
+            "Verify awardee or beneficiary status and covered goods or services. Apply 20% to the VAT-exclusive price and retain applicable VAT on the price before the discount.", 20, "MedalOfValor"),
         new("PH-WITHHOLDING", "Philippine withholding reference", "Bureau of Internal Revenue",
             "https://bir-cdn.bir.gov.ph/BIR/pdf/RR%20No.%2024-2025.pdf", new(2025, 11, 1), "RR-24-2025", "ReferenceOnly",
             "Payer, payment type, threshold, rate and base require a separately verified scenario.")

@@ -195,8 +195,8 @@ internal static class FinancialRules
             $"Discount {discountCode} has an unsupported rate or tax treatment. Review its configuration in Discount groups.");
         Need(authority.Id is not (RegulatoryCatalog.Senior or RegulatoryCatalog.Pwd or RegulatoryCatalog.SoloParent) ||
             line.Item.Data.Str("itemType") == "Goods", "discounts", $"Discount {discountCode} applies to eligible goods, not services.");
-        Need(authority.Id != RegulatoryCatalog.MedalOfValor || line.Tax.Classification == "NonVAT",
-            "discounts", $"Discount {discountCode} requires a Non-VAT tax treatment.");
+        Need(authority.Id != RegulatoryCatalog.MedalOfValor || line.Tax.Classification is "VATable" or "NonVAT",
+            "discounts", $"Discount {discountCode} requires a VATable or Non-VAT tax treatment.");
         Need(customer?.Data.Str("classification") == "Individual", "eligibility",
             $"Discount {discountCode} requires an Individual customer. Check the customer classification in Master Data, or select a different discount.");
         Need(proof is not null && proof.Category == category, "eligibility",

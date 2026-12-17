@@ -275,6 +275,43 @@ public sealed partial class IdentityTenantTests
     }
 
     [PostgresFact]
+    public async Task MedalOfValorPresetRetainsOriginalVatInSalesOrdersAndInvoices()
+    {
+        using var owner = await BillingBuyer();
+        var company = await PaidCompany(owner, "MOV-VAT");
+        var master = MasterPath(company.Subscriber, company.Company);
+        var customer = await Add(owner, master, "customers", "MOV-BUYER", new
+        {
+            classification = "Individual", email = "eligible@example.test"
+        });
+        var item = await Add(owner, master, "items", "MOV-MEDICINE", new
+        {
+            itemType = "Goods", unit = company.Unit, price = "11200"
+        });
+        var preset = (await Json(owner, master)).GetProperty("lineDiscountPresets").EnumerateArray()
+            .Single(x => x.GetProperty("code").GetString() == "MOV").GetProperty("transactionId").GetGuid();
+
+        foreach (var type in new[] { "SalesOrder", "SalesInvoice" })
+        foreach (var (pricing, unitPrice) in new[] { ("Inclusive", "11200"), ("Exclusive", "10000") })
+        {
+            var input = Input(company, type) with
+            {
+                CustomerId = customer,
+                AttestedStatutoryIdNumber = "SYNTHETIC-MOV-ID",
+                Lines = [new(item, company.Unit, "10", unitPrice, null, [preset], null, VatPricing: pricing, VatCode: "VAT")]
+            };
+            var preview = await DocPreview(owner, company, type, input);
+            var totals = preview.GetProperty("totals");
+            Assert.Equal("20000", totals.GetProperty("statutoryDiscount").GetString());
+            Assert.Equal("80000", totals.GetProperty("vatableSales").GetString());
+            Assert.Equal("0", totals.GetProperty("vatExemptSales").GetString());
+            Assert.Equal("12000", totals.GetProperty("vat").GetString());
+            Assert.Equal("92000", totals.GetProperty("amountDue").GetString());
+            Assert.Equal("92000", preview.GetProperty("lines")[0].GetProperty("total").GetString());
+        }
+    }
+
+    [PostgresFact]
     public async Task CompanyFiscalOptionsCannotBeReadOrAppliedOutsideTheirCompany()
     {
         using var owner = await BillingBuyer();

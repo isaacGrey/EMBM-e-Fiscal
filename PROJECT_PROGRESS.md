@@ -797,7 +797,13 @@ The Sales Order and Sales Invoice discount pickers show codes for company discou
 
 ## Statutory discount comparison
 
-The Sales Invoice PDF separates the statutory discount from the gross VAT breakdown. NAAC retains VAT on the pre-discount amount under RR 13-2020 section 5. On the workbook's PHP 100,000 VAT-exclusive input, invoice previews returned PHP 80,000 for SC and PWD, PHP 90,000 for Solo Parent, and PHP 92,000 for NAAC. The NAAC PDF showed PHP 12,000 VAT and PHP 20,000 discount. The existing verified non-VAT scope for MOV remains in force pending verification of the VAT computation in the workbook. Twelve financial arithmetic tests passed, and Edge verified the five statutory discount choices. No migration is required.
+The Sales Invoice PDF separates the statutory discount from the gross VAT breakdown. NAAC retains VAT on the pre-discount amount under RR 13-2020 section 5. On the workbook's PHP 100,000 VAT-exclusive input, invoice previews returned PHP 80,000 for SC and PWD, PHP 90,000 for Solo Parent, and PHP 92,000 for NAAC. The NAAC PDF showed PHP 12,000 VAT and PHP 20,000 discount. Twelve financial arithmetic tests passed, and Edge verified the five statutory discount choices. No migration is required.
+
+### Medal of Valor VAT calculation
+
+Sales Orders and Sales Invoices apply the MOV discount to the VAT-exclusive price and retain the original VAT on VATable lines. The existing Non-VAT option and eligibility checks still apply. The workbook example returns PHP 20,000 in statutory discount, PHP 80,000 in net sales, PHP 12,000 in VAT and PHP 92,000 due with either inclusive or exclusive price entry.
+
+Seventeen focused Release tests passed, including PostgreSQL previews for both document types and pricing modes. Edge verified the 20% preset, 12% VAT code and PHP 92,000 line amount in both local document forms. No migration is required.
 
 ## Linked Credit Memos with withholding
 

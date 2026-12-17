@@ -202,14 +202,16 @@ public sealed partial class IdentityTenantTests
 public sealed class FinancialMathTests
 {
     [Theory]
-    [InlineData("SeniorCitizen", RegulatoryCatalog.Senior, "VATable", "VATExempt", 20, 80000, true)]
-    [InlineData("PWD", RegulatoryCatalog.Pwd, "VATable", "VATExempt", 20, 80000, false)]
-    [InlineData("AthleteCoach", RegulatoryCatalog.AthleteCoach, "VATable", "ReduceBase", 20, 92000, true)]
-    [InlineData("AthleteCoach", RegulatoryCatalog.AthleteCoach, "VATable", "ReduceBase", 20, 92000, false)]
-    [InlineData("SoloParent", RegulatoryCatalog.SoloParent, "VATable", "VATExempt", 10, 90000, true)]
-    [InlineData("MedalOfValor", RegulatoryCatalog.MedalOfValor, "NonVAT", "ReduceBase", 20, 80000, false)]
+    [InlineData("SeniorCitizen", RegulatoryCatalog.Senior, "VATable", "VATExempt", 20, 0, 80000, true)]
+    [InlineData("PWD", RegulatoryCatalog.Pwd, "VATable", "VATExempt", 20, 0, 80000, false)]
+    [InlineData("AthleteCoach", RegulatoryCatalog.AthleteCoach, "VATable", "ReduceBase", 20, 12000, 92000, true)]
+    [InlineData("AthleteCoach", RegulatoryCatalog.AthleteCoach, "VATable", "ReduceBase", 20, 12000, 92000, false)]
+    [InlineData("SoloParent", RegulatoryCatalog.SoloParent, "VATable", "VATExempt", 10, 0, 90000, true)]
+    [InlineData("MedalOfValor", RegulatoryCatalog.MedalOfValor, "VATable", "ReduceBase", 20, 12000, 92000, true)]
+    [InlineData("MedalOfValor", RegulatoryCatalog.MedalOfValor, "VATable", "ReduceBase", 20, 12000, 92000, false)]
+    [InlineData("MedalOfValor", RegulatoryCatalog.MedalOfValor, "NonVAT", "ReduceBase", 20, 0, 80000, false)]
     public void StatutoryProgramsRequireSeparateEvidenceAndKeepTheirOwnVatTreatment(string category, string authority,
-        string classification, string taxTreatment, int rate, int total, bool inclusive)
+        string classification, string taxTreatment, int rate, int vat, int total, bool inclusive)
     {
         var item = new MasterRecord { Name = "Synthetic covered goods", Data = JsonSerializer.SerializeToElement(new { itemType = "Goods" }) };
         var customer = new MasterRecord { Data = JsonSerializer.SerializeToElement(new { classification = "Individual" }) };
@@ -232,7 +234,7 @@ public sealed class FinancialMathTests
         FinancialRules.ApplyLine(line, selected, eligibility with { ProgramRequirementsChecked = true }, customer, null, date, 2);
         var actual = FinancialMath.Tax(line, 2);
         Assert.Equal(total, actual.InvoiceTotal);
-        Assert.Equal(category == "AthleteCoach" ? 12000m : 0m, actual.Vat);
+        Assert.Equal(vat, actual.Vat);
         Assert.Equal(rate * 1000m, Assert.Single(line.Discounts).Amount);
     }
 
