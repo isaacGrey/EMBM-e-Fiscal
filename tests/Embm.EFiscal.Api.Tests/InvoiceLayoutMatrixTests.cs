@@ -20,6 +20,10 @@ public sealed partial class IdentityTenantTests
         using var admin = await ConnectorVendor(TenantEndpoints.OnboardClients);
         await Expect(Mutate(admin, $"/api/vendor/onboarding/{nonVat.Subscriber}/companies/{nonVat.Company}/taxpayer",
             new TaxpayerInput("000000000", "NonVAT", "001", today.AddDays(-1), null, null), HttpMethod.Put), HttpStatusCode.NoContent);
+        var permit = new InvoicePermitInput(0, "PRACTICE-ONLY-PTI", today, today, today.AddDays(30),
+            "SI-", 6, 1, 99, null, null, null, ConfigureNumbering: true);
+        await Expect(Mutate(admin, $"/api/vendor/onboarding/{vat.Subscriber}/companies/{vat.Company}/invoice-permit",
+            permit, HttpMethod.Put), HttpStatusCode.OK);
         var percentage = await Add(nonVatOwner, MasterPath(nonVat.Subscriber, nonVat.Company), "tax-groups", "PERCENTAGE", new
         {
             classification = "NonVAT", treatment = "Exclusive", rounding = "HalfAway", effectiveFrom = "2026-01-01",
@@ -73,6 +77,11 @@ public sealed partial class IdentityTenantTests
             var bytes = await response.Content.ReadAsByteArrayAsync();
             using var pdf = PdfReader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import);
             Assert.Equal(1, pdf.PageCount);
+            using var illustrated = await Mutate(vatOwner,
+                vat.Path + "/template-preview/SalesInvoice?includeFiscalExamples=true&variant=" + example.Name);
+            Assert.Equal(HttpStatusCode.OK, illustrated.StatusCode);
+            using var illustration = PdfReader.Open(await illustrated.Content.ReadAsStreamAsync(), PdfDocumentOpenMode.Import);
+            Assert.Equal(1, illustration.PageCount);
             if (Environment.GetEnvironmentVariable("EFISCAL_LAYOUT_MATRIX_OUTPUT") is { Length: > 0 } output)
             {
                 Directory.CreateDirectory(output);

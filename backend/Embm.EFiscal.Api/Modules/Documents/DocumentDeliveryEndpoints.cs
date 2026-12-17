@@ -53,7 +53,7 @@ internal static partial class DocumentEndpoints
         }, ct);
     }
 
-    private static async Task<IResult> PreviewLayout(Guid subscriber, Guid company, string type, string? variant, HttpContext http,
+    private static async Task<IResult> PreviewLayout(Guid subscriber, Guid company, string type, string? variant, bool? includeFiscalExamples, HttpContext http,
         EfiscalDbContext db, DocumentPdf renderer, CancellationToken ct)
     {
         if (type is not ("SalesInvoice" or "CreditMemo") ||
@@ -65,9 +65,19 @@ internal static partial class DocumentEndpoints
             var published = await FiscalDefaults.Current(db, ct);
             layout = FiscalDefaults.Style(published).Layout(published.InvoicePaper, access.Company.Logo);
         }
-        return ValidInvoiceVariant(variant) && (variant is null || type == "SalesInvoice")
-            ? SampleLayout(renderer, layout, type, variant)
-            : ApiSupport.Invalid("variant", "Choose a supported Sales Invoice format.");
+        if (!ValidInvoiceVariant(variant) || variant is not null && type != "SalesInvoice")
+            return ApiSupport.Invalid("variant", "Choose a supported Sales Invoice format.");
+        InvoicePermitStamp? practicePermit = null;
+        if (includeFiscalExamples == true)
+        {
+            if (type != "SalesInvoice" || !access.Grant.Subscriber.DevelopmentFixture ||
+                !http.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment())
+                return TenantAccess.Missing();
+            practicePermit = (await InvoicePermits.Current(db, subscriber, company, ct))?.Snapshot();
+            if (practicePermit is null)
+                return ApiSupport.Invalid("invoicePermit", "Configure a sample company invoice permit for the practice preview.");
+        }
+        return SampleLayout(renderer, layout, type, variant, practicePermit);
     }
 
     internal record PlatformInvoicePreview(string? Paper, InvoiceTemplateStyle? Style = null, string? Variant = null);
@@ -83,7 +93,7 @@ internal static partial class DocumentEndpoints
 
     private static bool ValidInvoiceVariant(string? variant) => variant is null or "B1" or "B2" or "B3" or "B4" or "B5";
 
-    private static IResult SampleLayout(DocumentPdf renderer, PdfLayout layout, string type, string? variant)
+    private static IResult SampleLayout(DocumentPdf renderer, PdfLayout layout, string type, string? variant, InvoicePermitStamp? practicePermit = null)
     {
         var format = variant ?? "B1";
         var seller = new PartySnapshot("SAMPLE", "Harbor Supply · Sample", null, "000000000", null, "Fictional company address", null, null, null,
@@ -107,21 +117,41 @@ internal static partial class DocumentEndpoints
         }
         List<FiscalDocumentLine> lines = [line];
         if (format == "B5")
-        {
             line.Terms = Freeze(new { rule = new { terms = new { subjectToPercentageTax = true } } });
+        if (format == "B5" || practicePermit is not null && format == "B1")
+        {
             lines.Add(new FiscalDocumentLine { Position = 2, ItemCode = "EXEMPT", Description = "Sample exempt sale", Quantity = 1,
                 UnitCode = "EA", UnitPrice = 60m, Gross = 60m, ExemptSales = 60m, Total = 60m });
         }
-        var sample = new FiscalDocument { Type = type, Number = type == "SalesInvoice" ? "SI-000001" : "CM-000001",
-            Date = new(2026, 1, 15), DueDate = new(2026, 1, 30), ExchangeRate = 1,
-            Total = lines.Sum(x => x.Total), AmountDue = lines.Sum(x => x.Total), GrossSales = lines.Sum(x => x.Gross),
+        if (practicePermit is not null)
+        {
+            var qualified = lines[^1];
+            var reduction = qualified.Gross * .20m - qualified.CommercialDiscount;
+            qualified.Description = "Sample statutory discount sale";
+            qualified.StatutoryDiscount = qualified.Gross * .20m;
+            qualified.CommercialDiscount = 0m;
+            qualified.Total -= reduction;
+            if (qualified.ExemptSales > 0m) qualified.ExemptSales -= reduction;
+            if (qualified.NonVatSales > 0m) qualified.NonVatSales -= reduction;
+            if (qualified.ZeroRatedSales > 0m) qualified.ZeroRatedSales -= reduction;
+            line.IncomeWithholding = 2m;
+        }
+        var date = practicePermit?.ValidFrom ?? new DateOnly(2026, 1, 15);
+        var number = practicePermit is null ? type == "SalesInvoice" ? "SI-000001" : "CM-000001"
+            : practicePermit.Prefix + practicePermit.FirstSerial.ToString("D" + practicePermit.Digits, CultureInfo.InvariantCulture);
+        var sample = new FiscalDocument { Type = type, Number = number,
+            Date = date, DueDate = practicePermit is null ? date.AddDays(15) : date, ExchangeRate = 1,
+            Total = lines.Sum(x => x.Total), AmountDue = lines.Sum(x => x.Total - x.IncomeWithholding), GrossSales = lines.Sum(x => x.Gross),
             VatableSales = line.VatableSales, Vat = line.Vat, ZeroRatedSales = line.ZeroRatedSales,
             ExemptSales = lines.Sum(x => x.ExemptSales), NonVatSales = line.NonVatSales, CommercialDiscount = line.CommercialDiscount,
+            StatutoryDiscount = lines.Sum(x => x.StatutoryDiscount), IncomeWithholding = line.IncomeWithholding,
             Lines = lines,
             Snapshot = new FiscalDocumentSnapshot {
                 Parties = Freeze(new DocumentParties(seller, buyer, "HQ", "Sample branch", "Fictional location")),
                 Header = Freeze(new DocumentHeader(null, type == "CreditMemo" ? "Sample adjustment" : null, null, null, null, null, null, null,
-                    null, type == "CreditMemo" ? "SI-SAMPLE" : null, null, null, new { }))
+                    null, type == "CreditMemo" ? "SI-SAMPLE" : null, null, null, new { },
+                    StatutoryIdentity: practicePermit is null ? null : new("PWD", "PRACTICE-PWD-ID", null),
+                    InvoicePermit: practicePermit, SalePayment: practicePermit is null ? null : "Cash"))
             }
         };
         return PdfResult(renderer, sample, layout, type);

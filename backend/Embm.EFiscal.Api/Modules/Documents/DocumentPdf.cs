@@ -296,15 +296,21 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
 
         private void DrawAnnexItems(double x, double width)
         {
+            var vatAmounts = parties.Seller.VatStatus == "VAT" && !ExemptInvoice && !ZeroRatedInvoice;
             double[] proportions = [.46, .14, .18, .22];
-            string[] headers = ["Item Description /\nNature of Service", "Quantity", "Unit Cost /\nPrice", "Amount"];
+            string[] headers = ["Item Description /\nNature of Service", "Quantity", "Unit Cost /\nPrice",
+                vatAmounts ? "Amount\nIncl. VAT" : "Amount"];
             AnnexRow(x, width, proportions, headers, headerRow: true);
             foreach (var line in document.Lines.OrderBy(x => x.Position))
             {
                 var description = line.ItemCode + " · " + line.Description;
                 var discount = line.CommercialDiscount + line.StatutoryDiscount;
-                if (discount != 0) description += "\nDiscount " + PrintMoney(document, discount);
+                if (line.CommercialDiscount != 0) description += "\nDiscount " + PrintMoney(document, line.CommercialDiscount);
+                if (line.StatutoryDiscount != 0) description += "\nStatutory discount " + PrintMoney(document, line.StatutoryDiscount);
+                if (vatAmounts && line.Vat != 0) description += "\nVAT included in amount: " + PrintMoney(document, line.Vat);
                 var price = preview || header.ExactPdfUnitPrice ? document.Currency + " " + Money(line.UnitPrice) : PrintMoney(document, line.UnitPrice);
+                if (vatAmounts && line.Vat != 0)
+                    price += line.Terms.Flag("inclusive") ? "\nIncl. VAT" : "\nExcl. VAT";
                 AnnexRow(x, width, proportions, [description, Money(line.Quantity) + " " + line.UnitCode, price, PrintMoney(document, line.Total + discount)],
                     continueHeader: headers);
             }
@@ -323,7 +329,7 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             var percentageTaxSales = mixedNonVat ? document.Lines.Where(PercentageTaxSale).Sum(line => line.NonVatSales) : 0m;
             var discount = document.CommercialDiscount + document.StatutoryDiscount;
             var sales = document.Total + discount;
-            var statutoryBreakdown = parties.Seller.VatStatus == "VAT" && document.StatutoryDiscount > 0m;
+            var statutoryBreakdown = vat && document.StatutoryDiscount > 0m;
             var taxableBeforeStatutory = document.VatableSales;
             var exemptBeforeStatutory = document.ExemptSales;
             var zeroRatedBeforeStatutory = document.ZeroRatedSales;
