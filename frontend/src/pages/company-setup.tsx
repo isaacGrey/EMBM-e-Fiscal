@@ -65,7 +65,7 @@ export function CompanySetup({ base, details, grants, branch }: { base: string; 
       {invoice.data?.canWrite && <p>{invoice.data.canCommit
         ? (invoice.data.billingChargePhp === null ? `${invoice.data.availableCredits ?? 0} Save & Send credits available for this subscriber.`
           : 'Sales Invoices use Pay as you go.')
-        : 'Sales Invoice preview is available. Production issuance requires verified authorizations.'}</p>}
+        : 'Save & Send is unavailable for this company.'}</p>}
       <div className="access-actions">
         {invoice.data?.canWrite && <Button asChild><Link to={documentsRoot + '/SalesInvoice/new'}>New Sales Invoice</Link></Button>}
         <Link className="text-link" to={documentsRoot}>Open transaction types</Link>

@@ -832,3 +832,5 @@ The public site can host the synthetic demo on a separate API path with an isola
 ## Company SMTP verification in document previews
 
 Sales Invoice and Credit Memo previews report whether the approved company SMTP sender is verified independently of issuance eligibility. The PostgreSQL regression test covers unverified and verified senders, locally authorized PDF delivery, and a verified SMTP configuration with issuance disabled.
+
+Company Setup and transaction entry show when Save & Send is unavailable using the name of the action. A Sales Order with saving disabled shows its own status. The production frontend build verifies the updated screens.
