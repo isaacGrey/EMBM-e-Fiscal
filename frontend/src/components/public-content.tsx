@@ -3,8 +3,8 @@ import { Badge, Card } from './ui'
 import { faqs, features, integrations, steps } from '@/lib/marketing-content'
 import type { ReactNode } from 'react'
 
-export function SectionIntro({ label, title, text }: { label: string; title: string; text: string }) {
-  return <div className="section-intro"><span className="eyebrow">{label}</span><h2>{title}</h2><p>{text}</p></div>
+export function SectionIntro({ label, title, text }: { label: string; title: string; text?: string }) {
+  return <div className="section-intro"><span className="eyebrow">{label}</span><h2>{title}</h2>{text && <p>{text}</p>}</div>
 }
 
 export function PageIntro({ label, title, children }: { label: string; title: string; children: ReactNode }) {
@@ -13,10 +13,10 @@ export function PageIntro({ label, title, children }: { label: string; title: st
   </div></header>
 }
 
-export function FeatureCards() {
+export function FeatureCards({ compact = false }: { compact?: boolean }) {
   return <div className="feature-grid">{features.map(({ title, text, points, icon: Icon }) => <Card className="feature-card" key={title}>
     <span className="icon-tile"><Icon size={23} /></span><h3>{title}</h3><p>{text}</p>
-    <ul>{points.map(point => <li key={point}><Check size={15} />{point}</li>)}</ul>
+    {!compact && <ul>{points.map(point => <li key={point}><Check size={15} />{point}</li>)}</ul>}
   </Card>)}</div>
 }
 

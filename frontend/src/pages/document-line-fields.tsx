@@ -99,24 +99,24 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
     <legend>Line {index + 1}</legend>
     <div className="doc-line-grid">
       <div className="doc-item-cell">
-        {source ? <span className="doc-line-value" title={source.description}>{source.itemCode} · {source.description}</span>
-          : credit ? <span className="doc-line-value">Original invoice line</span> :
+        {source ? <span className="doc-line-value" data-field-label="Item or service" title={source.description}>{source.itemCode} · {source.description}</span>
+          : credit ? <span className="doc-line-value" data-field-label="Item or service">Original invoice line</span> :
           <Reference base={master} kind="items" id={id + '-item'} label={'Item for line ' + (index + 1)}
             value={line.itemId} onChange={itemId => change({ itemId, unitId: '', vatPricing: '', taxGroupId: '', vatCodeSelection: '', vatBasis: '',
               ...(statutoryPreset ? { eligibility: { ...blankLine(line.key).eligibility, category: statutoryPreset.eligibilityCategory! } } : {}) })} required disabled={linked} />}
       </div>
-      {amountOnly ? <span className="doc-line-value" aria-label="Quantity does not change">—</span> : <Field id={id + '-qty'} label="Quantity">
+      {amountOnly ? <span className="doc-line-value" data-field-label="Quantity" aria-label="Quantity does not change">—</span> : <Field id={id + '-qty'} label="Quantity">
         <Input id={id + '-qty'} aria-label={'Quantity for line ' + (index + 1)} value={line.quantity} onChange={event => change({ quantity: event.target.value })}
           onBlur={() => formatEntry('quantity')} inputMode="decimal" required />
       </Field>}
       {credit ? <>
-        <span className="doc-line-value">{source?.unitCode || calculated?.unitCode || '—'}</span>
-        <span className="doc-line-value">{transactionNumber(source?.unitPrice ?? calculated?.unitPrice)}</span>
-        <span className="doc-line-value">{calculatedDiscount?.name ?? calculatedDiscount?.code ?? (Number(source?.discount) > 0 ? 'Original discount' : 'No Discount')}</span>
-        <span className="doc-line-value">{rate === '—' ? transactionNumber(source?.discount) : rate}</span>
-        <span className="doc-line-value">{source?.vatPricing ?? 'Original'}</span>
-        <span className="doc-line-value">{source?.vatCode === 'VAT' ? '12%' : source?.vatCode ?? 'Original'}</span>
-        <span className="doc-line-value">{transactionNumber(calculated?.incomeWithholding ?? source?.incomeWithholding)}</span>
+        <span className="doc-line-value" data-field-label="UOM">{source?.unitCode || calculated?.unitCode || '—'}</span>
+        <span className="doc-line-value" data-field-label="Unit price">{transactionNumber(source?.unitPrice ?? calculated?.unitPrice)}</span>
+        <span className="doc-line-value" data-field-label="Discount">{calculatedDiscount?.name ?? calculatedDiscount?.code ?? (Number(source?.discount) > 0 ? 'Original discount' : 'No Discount')}</span>
+        <span className="doc-line-value" data-field-label="Discount rate or amount">{rate === '—' ? transactionNumber(source?.discount) : rate}</span>
+        <span className="doc-line-value" data-field-label="VAT pricing">{source?.vatPricing ?? 'Original'}</span>
+        <span className="doc-line-value" data-field-label="VAT code">{source?.vatCode === 'VAT' ? '12%' : source?.vatCode ?? 'Original'}</span>
+        <span className="doc-line-value" data-field-label="WHT">{transactionNumber(calculated?.incomeWithholding ?? source?.incomeWithholding)}</span>
       </> : <>
         <Reference base={master} kind="units" id={id + '-unit'} label={'Unit for line ' + (index + 1)}
           value={line.unitId} onChange={unitId => change(linked ? { unitId, unitPrice: '' } : { unitId })} emptyLabel="Base unit" />
@@ -132,14 +132,14 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
             if (value === 'regular') changeDiscounts([], line.manualDiscount ?? { method: 'Percentage', value: '' })
             else changeDiscounts(value === 'configured' ? null : !value || value === 'none' ? [] : [value])
           }} />
-        {line.manualDiscount ? <div className="doc-manual-discount">
+        {line.manualDiscount ? <div className="doc-manual-discount" data-field-label="Discount rate or amount">
           <Input aria-label={'Discount rate for line ' + (index + 1)} value={line.manualDiscount.value} inputMode="decimal" required
             onChange={event => change({ manualDiscount: { method: line.manualDiscount!.method, value: event.target.value } })} />
           <Select aria-label={'Discount type for line ' + (index + 1)} value={line.manualDiscount.method}
             onChange={event => change({ manualDiscount: { method: event.target.value === 'Fixed' ? 'Fixed' : 'Percentage', value: line.manualDiscount!.value } })}>
             <option value="Percentage">%</option><option value="Fixed">Amount</option>
           </Select>
-        </div> : <output aria-label={'Discount rate for line ' + (index + 1)} className="doc-line-value">{rate}</output>}
+        </div> : <output aria-label={'Discount rate for line ' + (index + 1)} className="doc-line-value" data-field-label="Discount rate or amount">{rate}</output>}
         <Field id={id + '-vat-pricing'} label={'VAT pricing for line ' + (index + 1)}>
           <Select id={id + '-vat-pricing'} value={line.vatPricing ?? ''} disabled={!canEditVatPricing || fixedVatLocked}
             onChange={event => {
@@ -168,8 +168,8 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           </Select>
         </Field>
       </>}
-      {showCwt && <output className="doc-cwt-amount" aria-label={'CWHT amount for line ' + (index + 1)}>{transactionNumber(calculated?.vatWithholding ?? source?.vatWithholding)}</output>}
-      <div className="doc-line-total">
+      {showCwt && <output className="doc-cwt-amount" data-field-label="CWHT" aria-label={'CWHT amount for line ' + (index + 1)}>{transactionNumber(calculated?.vatWithholding ?? source?.vatWithholding)}</output>}
+      <div className="doc-line-total" data-field-label={amountOnly ? undefined : 'Amount'}>
         {amountOnly ? <Field id={id + '-amount'} label={'Credit amount for line ' + (index + 1)}>
           <Input id={id + '-amount'} value={line.adjustmentAmount} onChange={event => change({ adjustmentAmount: event.target.value })}
             onBlur={() => formatEntry('adjustmentAmount')} inputMode="decimal" placeholder={source ? transactionNumber(source.remainingAmount) : ''} required />

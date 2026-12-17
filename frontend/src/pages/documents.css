@@ -138,7 +138,7 @@
 .access-rule p + p { margin-top: .45rem; }
 
 /* The horizontal viewport keeps all transaction columns aligned on narrow screens. */
-.doc-grid-scroll { position: relative; min-width: 0; overflow-x: auto; }
+.doc-grid-scroll { position: relative; min-width: 0; overflow-x: auto; container-type: inline-size; }
 .doc-line-grid {
   display: grid;
   grid-template-columns: minmax(10rem, 2fr) 3.9rem minmax(5rem, .7fr) minmax(5.5rem, .8fr)
@@ -159,7 +159,7 @@
 output.doc-cwt-amount { font-size: .83rem; }
 .doc-column-headings { padding-block: .4rem; background: var(--action-surface); color: var(--desk-accent); font-size: .76rem; font-weight: 650; }
 .doc-entry .doc-line { padding-block: .35rem; gap: .2rem; }
-.doc-entry .doc-line-grid :is(input, select, button) { font-size: .83rem; min-height: 2.125rem; }
+.doc-entry .doc-line-grid :is(input, select, button) { font-size: .875rem; min-height: 2.375rem; }
 .doc-entry .doc-line-grid .record-search-trigger.button { padding-inline: .42rem; }
 .doc-entry .doc-line-grid .record-search-trigger svg { width: .85rem; }
 .doc-line-grid .field > label, .doc-entry .doc-line legend {
@@ -176,6 +176,37 @@ output.doc-cwt-amount { font-size: .83rem; }
 .doc-line-amounts dt { color: var(--desk-muted); }
 .doc-line-amounts dd { margin: 0; color: var(--desk-ink); font-weight: 650; font-variant-numeric: tabular-nums; }
 .doc-line-options > summary { font-size: .78rem; color: var(--desk-muted); }
+
+@container (width < 78rem) {
+  .doc-entry :is(.doc-column-headings, .doc-grid-with-cwt .doc-column-headings) { display: none; }
+  .doc-entry .doc-grid-scroll .doc-line {
+    min-inline-size: 0; padding: .65rem .75rem .8rem; gap: .55rem;
+  }
+  .doc-entry .doc-grid-scroll .doc-line-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: start; gap: .65rem .85rem;
+  }
+  .doc-entry .doc-line legend, .doc-line-grid .field > label {
+    position: static; inline-size: auto; block-size: auto; overflow: visible; clip-path: none; white-space: normal;
+  }
+  .doc-line-grid .field > label { font-size: .78rem; line-height: 1.25; }
+  .doc-line-grid .doc-item-cell { grid-column: span 2; }
+  .doc-line-grid .doc-line-total { min-height: 2.375rem; justify-content: flex-start; }
+  .doc-line-grid [data-field-label]::before {
+    content: attr(data-field-label); display: block; margin-bottom: .25rem; color: var(--desk-muted);
+    font-size: .78rem; font-weight: 500; text-align: start;
+  }
+  .doc-line-grid .doc-line-total[data-field-label] { flex-wrap: wrap; }
+  .doc-line-grid .doc-line-total[data-field-label]::before { flex-basis: 100%; margin-bottom: 0; }
+  .doc-line-grid .doc-manual-discount::before { grid-column: 1 / -1; margin-bottom: 0; }
+}
+@container (width < 34rem) {
+  .doc-entry .doc-grid-scroll .doc-line-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+}
+@media (max-width: 480px) {
+  .doc-layout .doc-compact-header { gap: .65rem; }
+  .doc-compact-header .record-search-trigger { width: 100%; }
+}
 .doc-source-picker.dialog-content { display: grid; width: min(68rem, calc(100% - 2rem)); gap: .8rem; }
 .doc-source-picker-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .6rem; }
 .doc-source-picker-results { max-block-size: min(46vh, 26rem); overflow: auto; }

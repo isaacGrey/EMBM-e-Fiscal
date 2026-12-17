@@ -176,6 +176,9 @@ th, td { white-space: nowrap; }
 
 .section { background: white; padding-block: 80px; scroll-margin-top: 12px; }
 .section-tint { background: var(--color-porcelain); }
+.public-home .section { padding-block: clamp(36px, 5vw, 68px); }
+.home-section-links { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1.5rem; margin-top: 1.25rem; }
+.public-home .compliance-note { margin-top: .9rem; }
 .section-intro { max-width: 660px; }
 .eyebrow { display: inline-block; font-size: 11px; font-weight: 780; letter-spacing: .15em; color: #3752d2; margin-bottom: 12px; }
 .section-intro h2, .closing h2 { font-size: clamp(30px, 3.5vw, 47px); }

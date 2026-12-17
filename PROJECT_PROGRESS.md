@@ -850,3 +850,7 @@ The invoice currency and VAT code are now editable on an eFiscal order-derived i
 ## Manual signing of statutory discounts
 
 The transaction forms use line items for discount selection and show a single buyer ID input when the selected discount needs it. Sales Invoice commitment accepts a manually signed workflow without digital signature capture. The printed invoice keeps the buyer signature box, and older committed snapshots still render their stored signatures. Sales Orders and Credit Memos show no signature capture. The frontend build, fourteen focused backend tests, and Edge checks for all three transaction forms passed. No migration is required.
+
+## Homepage and transaction layout
+
+The homepage puts the connection request, product features, integrations, and FAQs first. The dedicated workflow page holds the walkthrough, and the homepage keeps the BIR transmission status visible. Sales Orders, Sales Invoices, and Credit Memos use wider controls and switch from aligned columns to labeled rows according to the space available in the workspace. The frontend build and Edge checks passed at desktop, tablet, and mobile widths.
