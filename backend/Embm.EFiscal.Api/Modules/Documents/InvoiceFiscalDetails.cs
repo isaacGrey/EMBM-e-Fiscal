@@ -167,7 +167,7 @@ internal static class InvoiceFiscalDetails
         };
     }
 
-    public static StatutoryIdentity? Statutory(FiscalDocument doc, DocumentInput input, bool committing)
+    public static StatutoryIdentity? Statutory(FiscalDocument doc, DocumentInput input)
     {
         var categories = doc.Lines
             .Where(line => line.StatutoryDiscount > 0)
@@ -175,7 +175,7 @@ internal static class InvoiceFiscalDetails
             .Distinct().ToArray();
         if (categories.Length == 0)
         {
-            Need(input.StatutoryIdentity is null, "statutoryIdentity", "Apply an eligible statutory discount before entering buyer ID and signature.");
+            Need(input.StatutoryIdentity is null, "statutoryIdentity", "Apply an eligible statutory discount before entering the buyer ID.");
             return null;
         }
         var identity = input.StatutoryIdentity;
@@ -183,14 +183,13 @@ internal static class InvoiceFiscalDetails
             "statutoryIdentity", "Select the same statutory category for the buyer ID and the discounted lines.");
         Need(ValidText(identity!.IdNumber, 80), "statutoryIdentity", "Enter the buyer's statutory or government-issued ID number.");
         var signature = identity.Signature;
-        var signatureRequired = doc.Type == "SalesInvoice" && (committing || input.AttestedStatutoryIdNumber is null);
-        Need(!signatureRequired && signature is null or { Length: 0 } ||
+        Need(signature is null or { Length: 0 } ||
             signature is { Length: > 0 and <= 24 } && signature.All(stroke => stroke is { Length: >= 2 and <= 1_200 } &&
             stroke.All(point => point is { X: >= 0 and <= 1000, Y: >= 0 and <= 300 })) &&
             signature.Sum(stroke => stroke.Length) <= 1_200 &&
             signature.Any(stroke => stroke.Any(point => point != stroke[0])),
-            "statutoryIdentity", "Capture a handwritten buyer signature.");
-        return identity with { IdNumber = identity.IdNumber!.Trim() };
+            "statutoryIdentity", "The supplied buyer signature is invalid.");
+        return identity with { IdNumber = identity.IdNumber!.Trim(), Signature = signature is { Length: > 0 } ? signature : null };
     }
 
     private static bool ValidText(string? value, int max) =>

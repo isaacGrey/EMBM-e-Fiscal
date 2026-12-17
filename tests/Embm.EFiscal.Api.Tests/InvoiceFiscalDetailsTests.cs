@@ -535,7 +535,6 @@ public sealed partial class IdentityTenantTests
         compact = compact with { AttestedStatutoryIdNumber = "QA-BUYER-ID" };
         var compactPreview = await DocPreview(owner, f, type, compact);
         Assert.Equal("20", compactPreview.GetProperty("totals").GetProperty("statutoryDiscount").GetString());
-        await Expect(Mutate(owner, basePath + "/commit", Operation(compact, compactPreview)), HttpStatusCode.BadRequest);
         var signedCompact = await DocPreview(owner, f, type, compact with { StatutoryIdentity = input.StatutoryIdentity });
         Assert.Equal(compactPreview.GetProperty("confirmation").GetString(), signedCompact.GetProperty("confirmation").GetString());
         var compactOrder = Input(f, "SalesOrder") with { Date = today, CustomerId = customer, Lines = [compactLine],
@@ -545,6 +544,9 @@ public sealed partial class IdentityTenantTests
         await Expect(Mutate(owner, basePath + "/preview", compact with { CustomerId = f.Customer }), HttpStatusCode.BadRequest);
         var before = await Balance(owner, f.Subscriber);
         var preview = await DocPreview(owner, f, type, input);
+        var unsigned = input with { StatutoryIdentity = input.StatutoryIdentity! with { Signature = [] } };
+        var unsignedPreview = await DocPreview(owner, f, type, unsigned);
+        Assert.Equal(preview.GetProperty("totals").GetRawText(), unsignedPreview.GetProperty("totals").GetRawText());
         Assert.Equal(JsonValueKind.Null, preview.GetProperty("permitBlock").ValueKind);
         Assert.Equal(payment, preview.GetProperty("salePayment").GetString());
         Assert.Equal(today.AddDays(payment == "Cash" ? 0 : 15).ToString("yyyy-MM-dd"), preview.GetProperty("dueDate").GetString());
@@ -554,7 +556,7 @@ public sealed partial class IdentityTenantTests
         Assert.Equal("20", amounts.GetProperty("statutoryDiscount").GetString());
         Assert.Equal("3.6", amounts.GetProperty("incomeWithholding").GetString());
         Assert.Equal(due, amounts.GetProperty("amountDue").GetString());
-        using var pdf = await Mutate(owner, basePath + "/pdf-preview", input);
+        using var pdf = await Mutate(owner, basePath + "/pdf-preview", unsigned);
         Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
         if (Environment.GetEnvironmentVariable("EFISCAL_PHASE6_PDF_OUTPUT") is { Length: > 0 } output)
         {
@@ -565,7 +567,7 @@ public sealed partial class IdentityTenantTests
         Assert.True(previewFile.PageCount > 0);
         Assert.Equal(before, await Balance(owner, f.Subscriber));
 
-        var posted = await CommitDocument(owner, f, type, input, preview);
+        var posted = await CommitDocument(owner, f, type, unsigned, unsignedPreview);
         var invoicePath = basePath + "/" + posted.GetProperty("id").GetGuid();
         Assert.Equal(prefix + "000020", posted.GetProperty("number").GetString());
         var record = await Json(owner, invoicePath);
@@ -582,7 +584,7 @@ public sealed partial class IdentityTenantTests
             var pinned = await db.Set<FiscalDocumentSnapshot>().Where(x => x.DocumentId == id).Select(x => x.Header).SingleAsync();
             var identity = DocumentRules.Read<DocumentHeader>(pinned).StatutoryIdentity;
             Assert.Equal("QA-BUYER-ID", identity!.IdNumber);
-            Assert.Equal(3, Assert.Single(identity.Signature!).Length);
+            Assert.Null(identity.Signature);
         });
         var exhausted = await DocPreview(owner, f, type, input);
         Assert.Contains("approved serial range", exhausted.GetProperty("permitBlock").GetString());

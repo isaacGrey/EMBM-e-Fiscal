@@ -19,7 +19,6 @@ import { blankLine, DiscountSelections, DocumentCustomFields, DocumentLineFields
 import { DocumentSourcePicker } from './document-source-picker'
 import { DocumentLineImport } from './document-line-import'
 import { CalculationDetails, DocumentTotals, LineTable } from './document-viewer'
-import { emptyStatutoryIdentity, InvoiceFiscalFields, SignaturePad, type StatutoryIdentity } from './invoice-fiscal-fields'
 
 const optional = (value: string) => value.trim() || null
 const DocumentPdfPreview = lazy(() => import('./document-pdf-preview'))
@@ -28,6 +27,7 @@ export const mayChangeDocumentContext = () => window.dispatchEvent(new Event('ef
 const emptyHeader = { remarks: '', adjustmentReason: '', adjustmentKind: 'Return', requestedDeliveryDate: '', shippingAddress: '',
   salesperson: '', purchaseOrderReference: '', externalReference: '', warehouseReference: '' }
 const orderInvoiceHeaderFields = ['remarks', 'salesperson', 'purchaseOrderReference', 'externalReference'] as const
+const buyerDiscountCategories = ['SeniorCitizen', 'PWD', 'AthleteCoach', 'MedalOfValor', 'SoloParent']
 const decimalPattern = /^\d+(?:\.\d{1,8})?$/
 
 function lineErrorMessages(error: unknown) {
@@ -60,9 +60,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const [offerSources, setOfferSources] = useState(false)
   const [branchSearch, setBranchSearch] = useState('')
   const [creditableVatWithholding, setCreditableVatWithholding] = useState(false)
-  const [statutoryIdentity, setStatutoryIdentity] = useState(emptyStatutoryIdentity)
   const [compactId, setCompactId] = useState('')
-  const [compactSignature, setCompactSignature] = useState<StatutoryIdentity['signature']>([])
   const [date, setDate] = useState(manilaDate)
   const [branchId, setBranchId] = useState(branch ?? options.branches[0]?.id ?? '')
   const numberingPath = documentsRoot + '/numbering?' + new URLSearchParams({ type, branch: branchId, date })
@@ -101,7 +99,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const statutoryPresets = menu.data?.lineDiscountPresets?.filter(x => x.transactionId && x.eligibilityCategory) ?? []
   const compactCategory = !credit && statutoryPresets.find(preset => lines.some(line =>
     line.discountGroupIds?.includes(preset.transactionId!)))?.eligibilityCategory
-  const needsReviewSignature = type === 'SalesInvoice' && !!compactCategory
+  const discountIdCategory = compactCategory || (type === 'SalesInvoice'
+    ? lines.find(line => buyerDiscountCategories.includes(line.eligibility.category))?.eligibility.category : '')
   const discountDefinition = menu.data?.definitions.find(definition => definition.key === 'discount-groups')
   const discountPresets = menu.data?.fiscalChoices.filter(choice => choice.group === 'Discount') ?? []
   const [discountPresetsOpen, setDiscountPresetsOpen] = useState(false)
@@ -262,8 +261,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     clearOrderInvoiceDefaults()
     modify(); setSourcing(value); setSourceId(''); setExternalSelection(''); seeded.current = ''; setCustomerId(enteredCustomer); setSourceSearch(''); setRecipientOptions(undefined); setRecipient('')
     setCurrency('')
-    setCreditableVatWithholding(false); setStatutoryIdentity(emptyStatutoryIdentity)
-    setCompactId(''); setCompactSignature([])
+    setCreditableVatWithholding(false)
+    setCompactId('')
     if (value === 'external' || sourcing === 'external') { setEmailBody(null); setPersonalizing(false) }
     setLines(value === 'direct' ? [blankLine(nextLine.current++)] : [])
   }
@@ -275,8 +274,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     setEmailBody(null); setPersonalizing(false)
     setCurrency(''); setPriceListId(''); setPaymentTermId(''); setSalePayment('')
     if (order) setHeader(previous => ({ ...previous, shippingAddress: '' }))
-    setCreditableVatWithholding(false); setStatutoryIdentity(emptyStatutoryIdentity)
-    setCompactId(''); setCompactSignature([])
+    setCreditableVatWithholding(false)
+    setCompactId('')
     if (sourcing !== 'direct') {
       setLines(credit ? [] : [blankLine(nextLine.current++)])
       if (!credit) setSourcing('direct')
@@ -293,8 +292,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     setSourceId(row.kind === 'Native' ? row.id : '')
     setExternalSelection(row.kind === 'Native' ? '' : row.id)
     setLines([]); setCurrency(''); setPriceListId(''); setDiscounts([])
-    setCreditableVatWithholding(false); setStatutoryIdentity(emptyStatutoryIdentity)
-    setCompactId(''); setCompactSignature([])
+    setCreditableVatWithholding(false)
+    setCompactId('')
     setTab('items')
   }
 
@@ -350,9 +349,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       emailBody: order ? null : emailBody,
       creditableVatWithholding: !credit && creditableVatWithholding,
       attestedStatutoryIdNumber: compactCategory ? compactId.trim() : null,
-      statutoryIdentity: type !== 'SalesInvoice' ? null : compactCategory
-        ? compactSignature.length ? { category: compactCategory, idNumber: compactId.trim(), signature: compactSignature } : null
-        : statutoryIdentity.category ? statutoryIdentity : null,
+      statutoryIdentity: type === 'SalesInvoice' && discountIdCategory
+        ? { category: discountIdCategory, idNumber: compactId.trim() } : null,
       remarks: optional(header.remarks), adjustmentReason: credit ? optional(header.adjustmentReason) : null,
       adjustmentKind: credit ? header.adjustmentKind : null, requestedDeliveryDate: order ? optional(header.requestedDeliveryDate) : null,
       shippingAddress: order ? optional(header.shippingAddress) : null, salesperson: optional(header.salesperson),
@@ -407,7 +405,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     return []
   }) : []
   const canPrice = lines.length > 0 && lines.every(line => !!line.itemId) && !inputErrors.length &&
-    !!branchId && !!date && (!compactCategory || !!compactId.trim()) && (!requireClass || !!chosenClass) && (!credit || !!header.adjustmentReason.trim()) &&
+    !!branchId && !!date && (!discountIdCategory || !!compactId.trim()) && (!requireClass || !!chosenClass) && (!credit || !!header.adjustmentReason.trim()) &&
     (sourcing === 'direct' ? !!customerId : sourcing === 'internal' ? !!linked.data : !!external.data && !external.data.financialReview)
   const payload = input()
   const canReview = canPrice
@@ -417,7 +415,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const failure = calculationFailed ? calculation.failure : undefined
   const previewLineErrors = lineErrorMessages(failure)
   const gridErrors = [...new Set([...inputErrors, ...basisErrors,
-    ...(compactCategory && !compactId.trim() ? ['Enter the discount ID number for the selected statutory discount.'] : []),
+    ...(discountIdCategory && !compactId.trim() ? ['Enter the discount ID number for the selected statutory discount.'] : []),
     ...previewLineErrors, ...actionLineErrors])]
   const calculationError = calculationFailed && !previewLineErrors.length ? errorMessage(failure) : ''
   const calculating = !!body && !review && !calculationFailed
@@ -654,12 +652,12 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   if (hasPreset(line.discountGroupIds) && (value.itemId !== undefined && value.itemId !== line.itemId ||
                     value.quantity !== undefined && decimalEntry(value.quantity) !== decimalEntry(line.quantity)) ||
                     value.discountGroupIds !== undefined && (hasPreset(line.discountGroupIds) || hasPreset(value.discountGroupIds))) {
-                    setCompactId(''); setCompactSignature([]); setStatutoryIdentity(emptyStatutoryIdentity)
+                    setCompactId('')
                   }
                   const category = value.eligibility?.category
-                  if (type === 'SalesInvoice' && category && category !== line.eligibility.category &&
-                    ['SeniorCitizen', 'PWD', 'AthleteCoach', 'MedalOfValor', 'SoloParent'].includes(category)) {
-                    setStatutoryIdentity(prior => prior.category === category ? prior : { ...emptyStatutoryIdentity, category })
+                  if (type === 'SalesInvoice' && category !== undefined && category !== line.eligibility.category &&
+                    (buyerDiscountCategories.includes(category) || buyerDiscountCategories.includes(line.eligibility.category))) {
+                    setCompactId('')
                   }
                   setLines(current => current.map(item => item.key === line.key ? { ...item, ...value } : item))
                 }}
@@ -668,22 +666,19 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   setLines(previous => previous.filter(x => x.key !== line.key))
                 } : undefined} />)}
               </div>
-              {type === 'SalesInvoice' && !compactCategory && statutoryIdentity.category && <div className="doc-entry-footer">
-                <InvoiceFiscalFields identity={statutoryIdentity} changeIdentity={value => { modify(); setStatutoryIdentity(value) }} />
-              </div>}
-              {compactCategory && <div className="doc-entry-footer">
+              {discountIdCategory && <div className="doc-entry-footer">
                 <Field id="doc-discount-buyer-id" label="Discount ID number">
                   <Input id="doc-discount-buyer-id" value={compactId} maxLength={80} autoComplete="off" required
-                    aria-describedby="doc-discount-buyer-id-note"
-                    onChange={event => { modify(); setCompactId(event.target.value); setCompactSignature([]) }} />
+                    aria-describedby={compactCategory ? 'doc-discount-buyer-id-note' : undefined}
+                    onChange={event => { modify(); setCompactId(event.target.value) }} />
                 </Field>
-                <p id="doc-discount-buyer-id-note" className="doc-note">
+                {compactCategory && <p id="doc-discount-buyer-id-note" className="doc-note">
                   {discountDefinition?.canWrite
                     ? compactCategory === 'SoloParent'
                       ? 'Entering the ID confirms you checked the Solo Parent ID, booklet, program requirements, and eligibility for the full quantity on each discounted line.'
                       : 'Entering the ID confirms you checked the buyer’s eligibility, supporting documents, and full quantity on each discounted line. Split partially eligible quantities into separate lines.'
                     : 'A user with Manage Discount Groups permission must verify the ID and eligibility.'}
-                </p>
+                </p>}
               </div>}
               {!lines.length && <p className="doc-entry-empty">{sourcing === 'internal' && !selectedCustomer
                 ? 'Select a customer to find source documents.' : 'Add the lines to include from the source document.'}</p>}
@@ -930,14 +925,13 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             : <div><dt>Pay as you go charge</dt><dd><Money amount={confirm.billingChargePhp} /></dd></div>}
         </dl>
         {error && <ErrorState>{error}</ErrorState>}
-        {needsReviewSignature && <SignaturePad value={compactSignature} change={signature => { modify(); setCompactSignature(signature) }} />}
         {pdf && <Suspense fallback={<LoadingState label="Loading PDF preview…" />}>
           <DocumentPdfPreview key={pdf} url={pdf} />
         </Suspense>}
         <div className="doc-actions">
           {!pdf && <Button type="button" variant="ghost" disabled={!!busy} onClick={() => void preview('pdf')}>Preview PDF</Button>}
           <Button type="button" variant="light" onClick={() => setConfirm(undefined)}>Cancel</Button>
-          <Button type="button" disabled={!!busy || (needsReviewSignature && compactSignature.length === 0)} onClick={() => void commit(confirm)}>Confirm Save &amp; Send</Button>
+          <Button type="button" disabled={!!busy} onClick={() => void commit(confirm)}>Confirm Save &amp; Send</Button>
         </div>
       </DialogContent>
     </Dialog>}

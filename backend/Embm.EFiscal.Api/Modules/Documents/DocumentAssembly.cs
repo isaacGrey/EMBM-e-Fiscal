@@ -29,7 +29,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
         var fixedWithholding = input.CreditableVatWithholding || input.Lines!.Any(line => line.WhtRate.HasValue);
         Need(type != "CreditMemo" || !fixedWithholding, "withholding", "Credit Memos reverse the original invoice's withholding.");
         Need(type == "SalesInvoice" || input.Cwt is null && input.StatutoryIdentity is null && input.Lines!.All(line => !line.ExcludeFromCwt),
-            "invoice", "Use CWT and statutory ID and signature on a Sales Invoice.");
+            "invoice", "Use the invoice withholding and buyer ID fields on a Sales Invoice.");
         input = InvoiceFiscalDetails.AttestStatutoryId(input, type, canAuthorizeDiscount);
         Need(input.SalePayment is null || type == "SalesInvoice" && input.SalePayment is "Cash" or "Charge",
             "salePayment", "Choose Cash Sales or Charge Sales on an invoice.");
@@ -212,7 +212,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             Accumulate(document);
         }
         var identity = type == "SalesInvoice" || input.AttestedStatutoryIdNumber is not null
-            ? InvoiceFiscalDetails.Statutory(document, input, committing) : null;
+            ? InvoiceFiscalDetails.Statutory(document, input) : null;
         var templates = await settings.Templates(subscriber, companyId, type, input, company.Logo, ct);
         var allowed = SalesOrder(type) ? [] : type == "CreditMemo" && source is not null ? Read<DeliveryStamp>(source.Snapshot.Delivery).AuthorizedRecipients
             : await Recipients(subscriber, companyId, document.CustomerId, ct);
