@@ -866,3 +866,9 @@ A successful sign-in replaces earlier sessions for that account. Session validat
 The BIR Portal has monthly revenue and company comparison charts, a company-level revenue report and an Excel export where grants allow it. The report uses committed Sales Invoices and Credit Memos, groups amounts by currency and rechecks the effective RDO, company and branch for each record. Development uses fictional regulator identities. The next production regulator checkpoint is official enrollment and formal authorization.
 
 Focused PostgreSQL tests verified session replacement, grant and RDO scoping, revocation, numeric Excel export and the Super Admin link in onboarding emails. The production frontend build and desktop and mobile Playwright checks passed. The full PostgreSQL run passed 114 tests and skipped the optional separate company-storage provisioning test. Focused reruns verified the final onboarding URL and workbook changes.
+
+## Sales document preview and email regression
+
+The invoice layout matrix calculates current-date VAT, non-VAT, VAT-exempt, zero-rated and mixed non-VAT sales from separate synthetic company fixtures. It checks a 5% line discount, each sales bucket, the amount due, Cash and Charge selections, the saved customer recipient and the generated PDF and email preview. The test verifies that previews preserve credits. Related PostgreSQL tests covered Sales Order allocation, linked Credit Memo calculations and SMTP submission with an issued PDF through the isolated test transport.
+
+A production check used the existing practice company's Sales Order and customer to preview Sales Order totals and Cash and Charge invoices. The invoice email preview resolved the saved customer address. Production rendered all five sample variants. The check made no document commitments and did not send mail.
