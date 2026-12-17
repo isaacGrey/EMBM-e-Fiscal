@@ -65,7 +65,7 @@ function RegulatorRecords({ initialRdo, userId }: { initialRdo: string; userId: 
   const [busy, setBusy] = useState(false)
   const districts = [...new Set([rdoFilter, ...(grants.data?.items.map(item => item.rdoCode) ?? [])].filter(Boolean))].sort()
   const queryName = companySearch.trim().toLocaleLowerCase()
-  const eligible = grants.data?.items.filter(item => (!rdoFilter || item.rdoCode === rdoFilter) &&
+  const eligible = grants.data?.items.filter(item => item.rdoCode === rdoFilter &&
     (!queryName || (item.companyName + ' ' + (item.branchName ?? '')).toLocaleLowerCase().includes(queryName))) ?? []
   const grant = eligible.find(item => item.id === grantId) ?? eligible[0]
   const category = selectedCategory && grant?.categories.includes(selectedCategory) ? selectedCategory : grant?.categories[0]
@@ -127,18 +127,16 @@ function RegulatorRecords({ initialRdo, userId }: { initialRdo: string; userId: 
       <div className="connect-grid">
         <Field id="regulator-rdo-filter" label="Filter companies by RDO"><Select id="regulator-rdo-filter" value={rdoFilter}
           onChange={event => { setRdoFilter(event.target.value); setSearch(undefined); setError('') }}>
-          <option value="">All assigned RDOs</option>
+          <option value="" disabled>Choose an assigned RDO</option>
           {districts.map(rdo => <option key={rdo} value={rdo}>RDO {rdo}</option>)}
         </Select></Field>
         <Field id="regulator-company-search" label="Find a client company"><Input id="regulator-company-search" type="search"
-          value={companySearch} onChange={event => { setCompanySearch(event.target.value); setSearch(undefined); setError('') }} /></Field>
+          value={companySearch} disabled={!rdoFilter} onChange={event => { setCompanySearch(event.target.value); setSearch(undefined); setError('') }} /></Field>
       </div>
-      {rdoFilter && <div className="connect-actions">
-        <Button variant="light" type="button" onClick={() => { setRdoFilter(''); setSearch(undefined); setError('') }}>Show all assigned RDOs</Button>
-      </div>}
       {error && <ErrorState>{error}</ErrorState>}
       {grants.isPending ? <LoadingState label="Loading active grants" /> : grants.isError ? <ErrorState>{errorMessage(grants.error)}</ErrorState> :
-        !grant ? <EmptyState title={companySearch ? 'No matching client companies' : rdoFilter ? 'No active grants for this RDO' : 'No active grants'}>
+        !rdoFilter && districts.length ? <EmptyState title="Choose an assigned RDO">Select the district to see its authorized companies.</EmptyState> :
+        !grant ? <EmptyState title={!grants.data.items.length ? 'No active grants' : queryName ? 'No matching client companies' : 'No active grants for this RDO'}>
           A vendor administrator can assign a company to your regulator account.
         </EmptyState> :
         <form key={grant.id} className="connect-stack" onSubmit={submit}>

@@ -3,9 +3,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, Building2, FileText, LayoutDashboard, LockKeyhole, Settings, ShieldCheck, Users, Wallet } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Brand } from '@/components/brand'
-import { Badge, Button, Card, Dialog, DialogContent, DialogTrigger, EmptyState, ErrorState, Field, Input, LoadingState } from '@/components/ui'
+import { Badge, Button, Card, Dialog, DialogContent, DialogTrigger, EmptyState, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui'
 import { WorkspacePreview } from '@/components/workspace-preview'
-import { api, errorMessage } from '@/lib/account-api'
+import { api, errorMessage, type RdoReference } from '@/lib/account-api'
 import { healthQuery } from '@/lib/platform'
 
 export const portals = {
@@ -28,20 +28,25 @@ export const birAvailability = {
 
 export function BirSignIn() {
   const enabled = useQuery(birAvailability).data?.enabled === true
+  const rdos = useQuery({ queryKey: ['connection-request', 'rdos'],
+    queryFn: () => api<RdoReference[]>('/connection-requests/rdos'), enabled, retry: false })
+  const canSignIn = enabled && !!rdos.data?.length
   const navigate = useNavigate()
   const cache = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!enabled) return
+    if (!canSignIn) return
     const form = new FormData(event.currentTarget)
+    const rdo = form.get('rdo')
+    if (!rdos.data?.some(office => office.code === rdo)) return
     setBusy(true)
     setError('')
     try {
       await api('/auth/bir/login', 'POST', { email: form.get('email'), password: form.get('password') })
       cache.clear()
-      navigate('/portal/bir', { replace: true, state: { rdo: form.get('rdo') } })
+      navigate('/portal/bir', { replace: true, state: { rdo } })
     } catch (failure) { setError(errorMessage(failure)) }
     finally { setBusy(false) }
   }
@@ -57,9 +62,16 @@ export function BirSignIn() {
             <Input id="bir-user" name="email" type="email" disabled={!enabled} autoComplete="username" required maxLength={254} />
           </Field>
           <Field id="bir-password" label="Password"><Input id="bir-password" name="password" disabled={!enabled} type="password" autoComplete="current-password" required maxLength={128} /></Field>
-          <Field id="bir-rdo" label="Requested RDO context (optional)"><Input id="bir-rdo" name="rdo" inputMode="numeric" placeholder="Registered RDO code" pattern="[0-9]{3}[A-Z]?" maxLength={4} /></Field>
+          <Field id="bir-rdo" label="Revenue District Office (RDO)">
+            <Select id="bir-rdo" name="rdo" defaultValue="" disabled={!canSignIn} required>
+              <option value="" disabled>Choose an RDO</option>
+              {rdos.data?.map(office => <option key={office.code} value={office.code}>{office.code} Â· {office.name}</option>)}
+            </Select>
+          </Field>
+          {enabled && rdos.isError && <ErrorState>{errorMessage(rdos.error)}</ErrorState>}
+          {enabled && rdos.data?.length === 0 && <ErrorState>No active RDOs are configured.</ErrorState>}
           {error && <ErrorState>{error}</ErrorState>}
-          <Button type="submit" disabled={!enabled}>{busy ? 'Signing in…' : 'Sign In'} <LockKeyhole size={15} /></Button>
+          <Button type="submit" disabled={!canSignIn}>{busy ? 'Signing in…' : 'Sign In'} <LockKeyhole size={15} /></Button>
         </fieldset></form>
         <p className="access-footnote">An RDO request never grants access. An authorized identity provider will enforce regulator permissions and multi-factor authentication.</p>
       </Card>

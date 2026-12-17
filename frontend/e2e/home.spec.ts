@@ -115,8 +115,14 @@ test('privileged previews expose no records and government sign-in remains gated
   await page.getByRole('link', { name: 'Sign In' }).click()
   const localFixture = process.env.EFISCAL_LOCAL_BIR === '1'
   await expect(page.getByLabel(localFixture ? 'Synthetic regulator email' : 'Authorized government email or user ID')).toBeVisible()
-  await page.getByLabel('Requested RDO context (optional)').fill('039')
-  if (localFixture) await expect(page.getByRole('button', { name: 'Sign In' })).toBeEnabled()
-  else await expect(page.getByRole('button', { name: 'Sign In' })).toBeDisabled()
+  const rdo = page.getByLabel('Revenue District Office (RDO)')
+  if (localFixture) {
+    await expect(rdo).toBeEnabled()
+    await expect(rdo).toHaveAttribute('required', '')
+    await expect(page.getByRole('button', { name: 'Sign In' })).toBeEnabled()
+  } else {
+    await expect(rdo).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Sign In' })).toBeDisabled()
+  }
   await expect(page.getByText('An RDO request never grants access.', { exact: false })).toBeVisible()
 })

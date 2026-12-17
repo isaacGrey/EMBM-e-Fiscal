@@ -816,3 +816,7 @@ The .NET Release and production frontend builds passed. Ten focused calculation 
 ## Company Auditor invitations
 
 Vendor onboarding can invite an Auditor for a single company through the existing invitation email flow. The invitation history displays the role. Acceptance verifies the inviter, company assignment and subscriber user limit. The existing Auditor grants allow sales document and report viewing with no document posting authority. The production frontend build and PostgreSQL invitation and scope test passed. No migration is required.
+
+## BIR demo sign-in by RDO
+
+The Development regulator portal requires selection of an active Revenue District Office at sign-in. The company picker shows active grants for the selected RDO. Readers can switch between assigned districts and browse the granted record categories. The browser test verifies an unassigned district has no companies, an assigned district opens read-only records, and revocation removes access. The production regulator gate still requires a separately authorized implementation.
