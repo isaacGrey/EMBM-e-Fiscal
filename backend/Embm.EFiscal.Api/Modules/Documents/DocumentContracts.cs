@@ -32,7 +32,8 @@ internal record DocumentInput(string? Action, DateOnly Date, Guid BranchId, Guid
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SalePayment = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ClassId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AttestedStatutoryIdNumber = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CreditableVatWithholding = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CreditableVatWithholding = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? KeepSourceClass = null);
 internal record CommitInput(string? Key, string? Confirmation, DocumentInput? Document);
 internal record SeriesInput(Guid? BranchId, DateOnly EffectiveFrom, string? Prefix, int Digits, long InitialNumber, int ExpectedRevision);
 internal record ResendInput(string? Key, string? Recipient);

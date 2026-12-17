@@ -145,8 +145,11 @@ public sealed partial class IdentityTenantTests
     {
         using var owner = await BillingBuyer();
         var company = await PaidCompany(owner, "ORDER-WHT");
-        var term = await Add(owner, MasterPath(company.Subscriber, company.Company), "payment-terms", "NET30",
+        var master = MasterPath(company.Subscriber, company.Company);
+        var term = await Add(owner, master, "payment-terms", "NET30",
             new { days = "30", method = "CalendarDays" });
+        var orderClass = await Add(owner, master, "dimensions", "ORDER", new { dimensionType = "Class" });
+        var invoiceClass = await Add(owner, master, "dimensions", "INVOICE", new { dimensionType = "Class" });
         var order = Input(company, "SalesOrder");
         var line = order.Lines![0] with { TaxGroupId = null, DiscountGroupIds = [] };
         var selected = order with
@@ -154,6 +157,7 @@ public sealed partial class IdentityTenantTests
             CreditableVatWithholding = true,
             AllowPartial = true,
             PaymentTermId = term,
+            ClassId = orderClass,
             PurchaseOrderReference = "ORDER-REFERENCE",
             Lines = [line with { VatPricing = "Inclusive", UnitPrice = "112", WhtRate = 2m, ManualDiscount = new("Percentage", "10") },
                 line with { VatPricing = "Exclusive", VatCode = "VAT", UnitPrice = "100", ManualDiscount = new("Fixed", "15") }]
@@ -194,6 +198,26 @@ public sealed partial class IdentityTenantTests
         Assert.Equal("2.25", invoiceTotals.GetProperty("vatWithholding").GetString());
         Assert.Equal("47.25", invoiceTotals.GetProperty("amountDue").GetString());
         Assert.Equal(before, await Balance(owner, company.Subscriber));
+
+        var edited = invoice with
+        {
+            ClassId = invoiceClass, KeepSourceClass = false, CreditableVatWithholding = false, SalePayment = "Cash",
+            PaymentTermId = null, Remarks = "Invoice-specific note",
+            Lines = [invoice.Lines![0] with { VatPricing = "Exclusive", UnitPrice = "100", WhtRate = 5m, ManualDiscount = null }]
+        };
+        var editedPreview = await DocPreview(owner, company, "SalesInvoice", edited);
+        Assert.Equal("Cash", editedPreview.GetProperty("salePayment").GetString());
+        var editedTotals = editedPreview.GetProperty("totals");
+        Assert.Equal("2.5", editedTotals.GetProperty("incomeWithholding").GetString());
+        Assert.Equal("0", editedTotals.GetProperty("vatWithholding").GetString());
+        Assert.Equal("53.5", editedTotals.GetProperty("amountDue").GetString());
+        var committed = await CommitDocument(owner, company, "SalesInvoice", edited, editedPreview);
+        var detail = await Json(owner, company.Path + "/SalesInvoice/" + committed.GetProperty("id").GetGuid());
+        var header = detail.GetProperty("header");
+        Assert.Equal(invoiceClass, header.GetProperty("class").GetProperty("id").GetGuid());
+        Assert.Equal("Invoice-specific note", header.GetProperty("remarks").GetString());
+        Assert.Equal(saved.GetProperty("number").GetString(), header.GetProperty("sourceNumber").GetString());
+        Assert.Equal(saved.GetProperty("id").GetGuid(), committed.GetProperty("sourceDocumentId").GetGuid());
 
         using var invalid = await Mutate(owner, company.Path + "/SalesOrder/preview", order with
         {

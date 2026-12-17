@@ -842,3 +842,5 @@ Removed the standing availability notices from transaction entry, Company Setup,
 ## Sales Order defaults on linked Sales Invoices
 
 A linked Sales Invoice now starts with the Sales Order's line WHT rates, CWHT selection, payment terms, remarks, salesperson, and purchase and external references. The invoice recalculates withholding using its own quantities and amounts. Existing orders with fixed withholding use the selections already stored in their snapshots. The production frontend build, three PostgreSQL regression cases, and a focused Edge check passed. No migration is required.
+
+A linked Sales Invoice now labels its Sales Order reference and lets the user change the copied VAT pricing and Class along with the other invoice inputs. The server preserves the order and line references and continues to validate the customer, branch, currency, item, and remaining quantity under the linked-order workflow. The frontend build, three PostgreSQL tests, and Edge verification passed. The PostgreSQL test committed a synthetic invoice with edited VAT pricing, Class, payment method, and withholding and verified its saved order reference. No migration is required.

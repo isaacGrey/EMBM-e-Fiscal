@@ -142,7 +142,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const seeded = useRef('')
   const native = linked.data
   const sourceClass = sourcing === 'internal' ? native?.class : undefined
-  const chosenClass = sourceClass?.id || classId
+  const nativeOrderInvoice = type === 'SalesInvoice' && sourcing === 'internal'
+  const chosenClass = credit ? sourceClass?.id || classId : classId
   const requireClass = options.branches.some(branch => branch.id === branchId && branch.requireClass)
   const connected = external.data
   const selectedSource = sourcing === 'internal' ? native?.document : sourcing === 'external' ? connected : undefined
@@ -197,6 +198,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     if (seeded.current === seedKey || !(sourcing === 'internal' && native || sourcing === 'external' && connected)) return
     seeded.current = seedKey
     if (sourcing === 'internal' && native && source === native.document.id) setBranchId(native.document.branchId)
+    if (nativeOrderInvoice && native) setClassId(native.class?.id ?? '')
     const defaults = type === 'SalesInvoice' && sourcing === 'internal' ? native?.invoiceDefaults : null
     if (defaults) {
       setCreditableVatWithholding(defaults.creditableVatWithholding)
@@ -212,7 +214,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       (connected?.lines ?? []).filter(line => amountOnly ? Number(line.remainingAmount) > 0 : Number(line.remainingQuantity) > 0)
         .map(externalLine)
     setLines(mapped.map(line => ({ ...blankLine(nextLine.current++), ...line })))
-  }, [sourcing, currentSource, amountOnly, native, connected, source, credit, type])
+  }, [sourcing, currentSource, amountOnly, native, connected, source, credit, type, nativeOrderInvoice])
 
   useEffect(() => {
     if (!dirty) return
@@ -243,7 +245,9 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     operation.current = ''
   }
   function clearOrderInvoiceDefaults() {
-    const defaults = type === 'SalesInvoice' && sourcing === 'internal' ? native?.invoiceDefaults : null
+    if (!nativeOrderInvoice) return
+    setClassId(current => current === sourceClass?.id ? '' : current)
+    const defaults = native?.invoiceDefaults
     if (!defaults) return
     setPaymentTermId(current => current === defaults.paymentTermId ? '' : current)
     setHeader(previous => {
@@ -321,6 +325,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     return {
       action: order ? 'CommitOnly' : 'CommitAndSend', date, branchId,
       customerId: optional(enteredCustomer), classId: optional(chosenClass),
+      keepSourceClass: nativeOrderInvoice ? false : undefined,
       currency: sourcing === 'direct' ? optional(currency) : null, priceListId: credit ? null : optional(priceListId), paymentTermId: credit || salePayment === 'Cash' ? null : optional(paymentTermId),
       salePayment: type === 'SalesInvoice' ? optional(salePayment) : null,
       sourceDocumentId: sourcing === 'internal' ? optional(sourceId) : null, externalOrderKey: sourcing === 'external' && !credit ? external.data?.key : null,
@@ -344,7 +349,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         unitPrice: credit ? null : optional(decimalEntry(line.unitPrice.trim())),
         taxGroupId: credit ? null : optional(line.taxGroupId), vatCode: credit ? null : optional(line.vatCodeSelection ?? ''),
         vatBasis: !credit && ['ZRT', 'EXT'].includes(line.vatCodeSelection ?? '') ? optional(line.vatBasis ?? '') : null,
-        vatPricing: !credit && sourcing === 'direct' ? optional(line.vatPricing ?? '') : null, discountGroupIds: credit ? null : line.discountGroupIds,
+        vatPricing: !credit && (sourcing === 'direct' || nativeOrderInvoice) ? optional(line.vatPricing ?? '') : null,
+        discountGroupIds: credit ? null : line.discountGroupIds,
         manualDiscount: !credit && line.manualDiscount ? { ...line.manualDiscount, value: decimalEntry(line.manualDiscount.value.trim()) } : null,
         eligibility: !credit && line.eligibility.category ? { ...line.eligibility, quantity: optional(line.eligibility.quantity) } : null,
         sourceLineId: optional(line.sourceLineId), externalLineKey: optional(line.externalLineKey),
@@ -540,7 +546,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                     : <Input id="doc-currency" readOnly value={sourceCurrency ?? ''} placeholder="From source" />}
                 </Field>
                 <div className="doc-class-with-cwt">
-                {sourceClass ? <Field id="doc-class" label="Class"><Input id="doc-class" readOnly
+                {credit && sourceClass ? <Field id="doc-class" label="Class"><Input id="doc-class" readOnly
                   value={sourceClass.code + ' · ' + sourceClass.name} /></Field> :
                   <Reference base={master} id="doc-class" label="Class" kind="dimensions" dimensionType="Class"
                     value={classId} required={requireClass} emptyLabel={requireClass ? 'Select a Class' : 'Optional'}
@@ -554,7 +560,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   <Button type="button" variant="light" onClick={() => { setSourceSearch(''); setPickerOpen(true) }}>
                     {selectedNumber ? 'Change source' : credit ? 'Choose Sales Invoice' : 'Choose Sales Order'}
                   </Button>
-                  {selectedNumber && <span className="doc-source-reference">{selectedNumber}</span>}
+                  {selectedNumber && <span className="doc-source-reference">{credit ? 'Sales Invoice ref ' : 'Sales Order ref '}<span>{selectedNumber}</span></span>}
                   {!credit && currentSource && <Button type="button" variant="ghost" onClick={() => changeSource('direct')}>Use direct entry</Button>}
                 </div>}
                 {credit && <>
@@ -619,7 +625,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               </div>
               {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} calculated={review?.lines.find(result => result.position === index + 1)} type={type} master={master} menu={menu.data} showCwt={showCwht}
                 fixedVatLocked={!!external.data?.marketplace}
-                linked={sourcing !== 'direct'} insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined}
+                linked={sourcing !== 'direct'} canEditVatPricing={sourcing === 'direct' || nativeOrderInvoice}
+                insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined}
                 source={line.sourceLineId ? linked.data?.lines.find(x => x.id === line.sourceLineId) :
                   credit && line.externalLineKey ? externalCreditLine(line.externalLineKey) : undefined} amountOnly={amountOnly}
                 change={value => {

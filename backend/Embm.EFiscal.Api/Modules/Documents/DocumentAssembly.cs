@@ -46,9 +46,13 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
         Need(branch is not null, "branchId", "Select a company branch.");
         var source = await relationships.Source(subscriber, companyId, input.SourceDocumentId, type == "CreditMemo" ? "SalesInvoice" : "SalesOrder", ct);
         Need(source is null || source.BranchId == branch!.Id, "sourceDocumentId", "Use an original document from the selected branch.");
-        var classification = source is null ? null : Read<DocumentHeader>(source.Snapshot.Header).Class;
-        Need(classification is null || input.ClassId is null || input.ClassId == classification.Id,
+        var sourceClass = source is null ? null : Read<DocumentHeader>(source.Snapshot.Header).Class;
+        Need(type != "CreditMemo" || sourceClass is null || input.ClassId is null || input.ClassId == sourceClass.Id,
             "classId", "Use the original document’s Class.");
+        var overrideOrderClass = type == "SalesInvoice" && (input.ClassId.HasValue
+            ? input.ClassId != sourceClass?.Id
+            : input.KeepSourceClass == false);
+        var classification = overrideOrderClass ? null : sourceClass;
         if (classification is null && input.ClassId.HasValue)
         {
             var choice = await registry.Scope(subscriber, companyId).AsNoTracking().SingleOrDefaultAsync(x =>
@@ -120,8 +124,6 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
         else
         {
             Need(input.Lines!.All(line => line.AdjustmentAmount is null), "lines", "Use amount adjustments on a linked Credit Memo.");
-            Need(source is null || input.Lines!.All(line => line.VatPricing is null),
-                "vatPricing", "Source-linked invoices use the Sales Order line’s VAT pricing.");
             var requestedCustomer = input.CustomerId ?? source?.CustomerId ?? external?.CustomerId;
             Need(requestedCustomer.HasValue, "customerId", "Choose a customer.");
             var requestedCurrency = input.Currency ?? source?.Currency ?? external?.Currency;

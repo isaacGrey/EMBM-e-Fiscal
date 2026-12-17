@@ -57,9 +57,10 @@ export function DiscountSelections({ id, label, base, values, change, presets }:
   </div>
 }
 
-export function DocumentLineFields({ line, index, type, master, menu, source, linked, amountOnly, calculated, showCwt, fixedVatLocked, change, remove, insert }: {
+export function DocumentLineFields({ line, index, type, master, menu, source, linked, canEditVatPricing, amountOnly, calculated, showCwt, fixedVatLocked, change, remove, insert }: {
   line: LineDraft; index: number; type: DocumentType; master: string; menu?: MasterMenu; source?: SourceLine
-  linked: boolean; amountOnly: boolean; calculated?: DocumentLine; showCwt?: boolean; fixedVatLocked?: boolean; change: (value: Partial<LineDraft>) => void; remove?: () => void; insert?: () => void
+  linked: boolean; canEditVatPricing: boolean; amountOnly: boolean; calculated?: DocumentLine; showCwt?: boolean; fixedVatLocked?: boolean
+  change: (value: Partial<LineDraft>) => void; remove?: () => void; insert?: () => void
 }) {
   const id = 'document-line-' + line.key
   const credit = type === 'CreditMemo'
@@ -140,7 +141,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           </Select>
         </div> : <output aria-label={'Discount rate for line ' + (index + 1)} className="doc-line-value">{rate}</output>}
         <Field id={id + '-vat-pricing'} label={'VAT pricing for line ' + (index + 1)}>
-          <Select id={id + '-vat-pricing'} value={line.vatPricing ?? ''} disabled={linked}
+          <Select id={id + '-vat-pricing'} value={line.vatPricing ?? ''} disabled={!canEditVatPricing || fixedVatLocked}
             onChange={event => {
               const vatPricing = event.target.value
               change(vatPricing === 'Inclusive' ? { vatPricing, vatCodeSelection: 'VAT', taxGroupId: '', vatBasis: '' } : { vatPricing })
@@ -155,7 +156,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
         <Field id={id + '-tax'} label={'VAT code for line ' + (index + 1)}>
           <Select id={id + '-tax'} value={vatCode} disabled={fixedVatLocked || line.vatPricing === 'Inclusive'}
             onChange={event => change({ vatCodeSelection: event.target.value, taxGroupId: '', vatBasis: '',
-              ...(event.target.value !== 'VAT' && !linked ? { vatPricing: 'Exclusive' } : {}) })}>
+              ...(event.target.value !== 'VAT' && canEditVatPricing ? { vatPricing: 'Exclusive' } : {}) })}>
             <option value="" disabled>Select VAT code</option>
             {['VAT', 'ZRT', 'EXT', 'NVT'].map(code => <option key={code} value={code}>{code === 'VAT' ? '12%' : code}</option>)}
           </Select>
