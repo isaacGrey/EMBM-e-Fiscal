@@ -812,3 +812,7 @@ The Sales Register shows gross sales including VAT before discounts, then discou
 Sales Order and Sales Invoice line items show the discount preset beside its rate or amount. Regular Discount accepts a percentage or fixed line amount, and new rows start with No Discount. Discount Group entry hides calculation priority and combination rule. Existing rule versions retain their calculation behavior. VAT-inclusive entry selects 12%, and VAT-exclusive entry offers 12%, ZRT, EXT and NVT. Line errors appear above the grid as entries change. Sales Orders now calculate WHT and CWHT with the existing fixed-withholding logic.
 
 The .NET Release and production frontend builds passed. Ten focused calculation and PostgreSQL tests passed, including mixed pricing, Sales Order withholding, signed report totals and numeric Excel adjustments. The focused desktop and mobile workflows exercised discount entry, VAT selection, live validation, Sales Order withholding, the Sales Register columns and negative Credit Memos. No migration is required.
+
+## Company Auditor invitations
+
+Vendor onboarding can invite an Auditor for a single company through the existing invitation email flow. The invitation history displays the role. Acceptance verifies the inviter, company assignment and subscriber user limit. The existing Auditor grants allow sales document and report viewing with no document posting authority. The production frontend build and PostgreSQL invitation and scope test passed. No migration is required.

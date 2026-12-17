@@ -271,7 +271,9 @@ type CompanyUser = {
 type CompanyUsers = { company: CreatedCompany; members: CompanyUser[]; hasMore: boolean }
 const clientRole = 'client-operator'
 const adminRole = 'company-admin'
-const roleName = (id: string) => id === 'owner' ? 'Account Owner' : id === adminRole ? 'Company Administrator' : id === clientRole ? 'Client Operator' : id
+const auditorRole = 'auditor'
+const roleNames: Record<string, string> = { owner: 'Account Owner', [adminRole]: 'Company Administrator', [clientRole]: 'Client Operator', [auditorRole]: 'Auditor' }
+const roleName = (id: string) => roleNames[id] ?? id
 
 function FocusedClientAccess({ subscriber, companyId }: { subscriber: string; companyId: string }) {
   const path = '/vendor/onboarding/' + encodeURIComponent(subscriber) + '/companies/' + encodeURIComponent(companyId) + '/users'
@@ -395,7 +397,7 @@ function InviteAdministrator({ subscriber, companies, companyId, selectCompany, 
       <Field id="invite-administrator" label={ownerEmail ? 'Account owner email' : 'Client user email'}><Input id="invite-administrator" name="email"
         type="email" maxLength={254} defaultValue={ownerEmail} readOnly={!!ownerEmail} required /></Field>
       {!ownerEmail && <Field id="invite-company-role" label="Company role"><Select id="invite-company-role" name="role" defaultValue={initialRole}>
-        <option value="client-operator">Client Operator</option><option value="company-admin">Company Administrator</option>
+        {[clientRole, adminRole, auditorRole].map(role => <option key={role} value={role}>{roleName(role)}</option>)}
       </Select></Field>}
       <Button type="submit" disabled={busy || !companyId}>{activeOwnerInvite ? 'Replace activation invitation' : 'Send setup invitation'}</Button>
     </form>

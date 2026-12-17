@@ -10,6 +10,7 @@ public static class Permissions
     public const string Owner = "owner";
     public const string Administrator = "company-admin";
     public const string ClientOperator = "client-operator";
+    public const string Auditor = "auditor";
     public const string CompanyView = "Company.View";
     public const string CompanyManage = "Company.Manage";
     public const string BranchView = "Branch.View";
@@ -37,7 +38,7 @@ public static class Permissions
         ("accountant", "Accountant", [..Reader, ..FinancialView, ..MasterRead, ..Encoder, ..Reports, ..ReconcileWork, ..MasterManage, ..FinancialManage, DocumentEndpoints.ExportPermission, DocumentEndpoints.ResendPermission, MasterSchema.Calculate]),
         ("encoder", "Transaction Encoder", [..Reader, ..FinancialView, ..MasterRead, ..Encoder, MasterSchema.Calculate]),
         (ClientOperator, "Client Operator", [..Reader, ..FinancialView, ..MasterRead, ..Encoder, MasterSchema.Calculate, "Customers.Import", "Accounts.Import"]),
-        ("auditor", "Auditor", [..Reader, ..FinancialView, ..MasterRead, ..Reports, ..RegulatoryAuthorizations.ReaderGrants]),
+        (Auditor, "Auditor", [..Reader, ..FinancialView, ..MasterRead, ..Reports, ..RegulatoryAuthorizations.ReaderGrants]),
         ("regulatory-reviewer", "Regulatory Reviewer", [..Reader, ..RegulatoryAuthorizations.ReviewerGrants]),
         ("readonly", "Read-Only User", [..Reader, ..FinancialView, ..MasterRead])
     ];

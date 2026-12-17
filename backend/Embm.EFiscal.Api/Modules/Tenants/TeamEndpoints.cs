@@ -154,7 +154,8 @@ public static class TeamEndpoints
         var invitations = await (from scope in db.InvitationCompanies.AsNoTracking()
             join invite in db.Invitations on new { scope.SubscriberId, Id = scope.InvitationId } equals new { invite.SubscriberId, invite.Id }
             where scope.SubscriberId == subscriberId && scope.CompanyId == companyId && invite.VendorInvitedById != null &&
-                (invite.RoleId == Permissions.Administrator || invite.RoleId == Permissions.ClientOperator || invite.RoleId == Permissions.Owner)
+                (invite.RoleId == Permissions.Administrator || invite.RoleId == Permissions.ClientOperator ||
+                 invite.RoleId == Permissions.Auditor || invite.RoleId == Permissions.Owner)
             orderby invite.ExpiresAt descending, invite.Id
             select new { invite.Id, invite.Email, invite.ExpiresAt, invite.RoleId,
                 deliveryStatus = db.Set<OnboardingMailJob>().Where(x => x.SubscriberId == subscriberId && x.TargetId == invite.Id)
@@ -169,7 +170,7 @@ public static class TeamEndpoints
         if (!ApiSupport.Email(input.Email)) return ApiSupport.Invalid("email", "Enter a valid email address.");
         if (env.IsDevelopment() && !mail.AcceptsAddress(input.Email))
             return ApiSupport.Invalid("email", "Use a synthetic .test email address.");
-        if (input.RoleId is not (Permissions.Administrator or Permissions.ClientOperator or Permissions.Owner))
+        if (input.RoleId is not (Permissions.Administrator or Permissions.ClientOperator or Permissions.Auditor or Permissions.Owner))
             return ApiSupport.Invalid("roleId", "Choose an eligible client role.");
         if (!delivery.Available && !onboardingMail.Enabled) return ApiSupport.Problem(503, "Invitation email delivery is unavailable");
         var actor = http.UserId();
@@ -182,7 +183,7 @@ public static class TeamEndpoints
         if (input.RoleId == Permissions.Owner)
         {
             if (subscriber.Billing != ConnectionRequests.Manual)
-                return ApiSupport.Invalid("roleId", "Choose a company administrator or client operator.");
+                return ApiSupport.Invalid("roleId", "Choose a company administrator, client operator or auditor.");
             if (!await CanInviteManualOwner(subscriber, input.Email, db, ct)) return TenantAccess.Missing();
         }
         else if (subscriber.Billing == ConnectionRequests.Manual &&
@@ -481,7 +482,7 @@ public static class TeamEndpoints
         var companies = await db.InvitationCompanies.Where(x => x.SubscriberId == subscriberId && x.InvitationId == invite.Id)
             .Select(x => x.CompanyId).ToArrayAsync(ct);
         var vendorInvitation = invite.VendorInvitedById is Guid vendor && companies.Length == 1 &&
-            (invite.RoleId is Permissions.Administrator or Permissions.ClientOperator ||
+            (invite.RoleId is Permissions.Administrator or Permissions.ClientOperator or Permissions.Auditor ||
                 (invite.RoleId == Permissions.Owner && await CanInviteManualOwner(subscriber, invite.Email, db, ct))) &&
             development == subscriber.DevelopmentFixture && await CanOnboardCompany(db, vendor, ct);
         if (subscriber.Billing == ConnectionRequests.Manual && !vendorInvitation) return InvalidLink();

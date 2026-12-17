@@ -325,7 +325,7 @@ public sealed partial class IdentityTenantTests
         Assert.Equal(JsonValueKind.Null, row.GetProperty("subscriberId").ValueKind);
         await Expect(Mutate(vendor, path + "/prepare", new { userLimit = 3 }), HttpStatusCode.Conflict);
         await Expect(Mutate(vendor, path + "/contacted", method: HttpMethod.Put), HttpStatusCode.NoContent);
-        var approval = new { userLimit = 3 };
+        var approval = new { userLimit = 4 };
         var tenant = (await RequestJson(vendor, path + "/prepare", approval)).GetProperty("subscriberId").GetGuid();
         Assert.Equal(tenant, (await RequestJson(vendor, path + "/prepare", approval)).GetProperty("subscriberId").GetGuid());
         await Db(async db =>
@@ -428,6 +428,25 @@ public sealed partial class IdentityTenantTests
         await Expect(Mutate(vendor, removableAccess, method: HttpMethod.Delete), HttpStatusCode.NoContent);
         await Expect(removable.GetAsync(companyPath), HttpStatusCode.NotFound);
         Assert.Equal(removableId, (await Json(removable, "/api/auth/me")).GetProperty("id").GetGuid());
+
+        var auditorEmail = Email("manual-auditor");
+        await Expect(Mutate(ungranted, invite, new { email = auditorEmail, roleId = Permissions.Auditor }), HttpStatusCode.Forbidden);
+        await Expect(Mutate(vendor, invite, new { email = auditorEmail, roleId = Permissions.Auditor }), HttpStatusCode.Accepted);
+        var auditorInvitation = Assert.Single((await Json(vendor, invite)).GetProperty("invitations").EnumerateArray(),
+            item => item.GetProperty("email").GetString() == auditorEmail);
+        Assert.Equal(Permissions.Auditor, auditorInvitation.GetProperty("roleId").GetString());
+        using var auditor = Browser();
+        await Expect(Mutate(auditor, "/api/invitations/register", new InvitationRegistration(
+            Mail(auditorEmail, "Your eFiscal invitation"), "Synthetic Auditor", input.phone, _password, _password, true, true)),
+            HttpStatusCode.NoContent);
+        await Login(auditor, auditorEmail, _password);
+        await Expect(auditor.GetAsync(companyPath + "/documents/SalesInvoice/register"), HttpStatusCode.OK);
+        await Expect(auditor.GetAsync(companyPath + $"/reports/accounting?report=sales-register&from={today:yyyy-MM-dd}&through={today:yyyy-MM-dd}"), HttpStatusCode.OK);
+        var auditorOptions = await Json(auditor, companyPath + "/documents/SalesInvoice/options");
+        Assert.False(auditorOptions.GetProperty("canWrite").GetBoolean());
+        Assert.False(auditorOptions.GetProperty("canCommit").GetBoolean());
+        await Expect(auditor.GetAsync(companyPath.Replace(company.ToString(), Guid.NewGuid().ToString()) + "/documents/SalesInvoice/register"),
+            HttpStatusCode.NotFound);
         await Db(async db =>
         {
             var member = await db.SubscriberMemberships.SingleAsync(x => x.SubscriberId == tenant && x.UserId == contactId);
