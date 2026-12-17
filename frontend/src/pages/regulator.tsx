@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Badge, Button, Dialog, DialogContent, EmptyState, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
-import { api, apiBlob, errorMessage, manilaDate, manilaTimestamp, sessionQuery } from '@/lib/account-api'
+import { birApi, birApiBlob, birSessionQuery, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
 import { WorkspaceAppearance } from '@/components/workspace-appearance'
 import { ScrollTable } from './connect'
 import { AccountShell } from './identity'
@@ -43,7 +43,7 @@ type Preview = { number: string; type: string; date: string; customerName: strin
 
 export function BirWorkspace() {
   const availability = useQuery(birAvailability)
-  const session = useQuery({ ...sessionQuery, enabled: availability.data?.enabled === true })
+  const session = useQuery({ ...birSessionQuery, enabled: availability.data?.enabled === true })
   const { state } = useLocation()
   const initialRdo = typeof state?.rdo === 'string' && /^[0-9]{3}[A-Z]?$/.test(state.rdo) ? state.rdo : ''
   if (availability.isPending || availability.data?.enabled && session.isPending) return <LoadingState />
@@ -54,7 +54,7 @@ export function BirWorkspace() {
 function RegulatorRecords({ initialRdo, userId }: { initialRdo: string; userId: string }) {
   const cache = useQueryClient()
   const navigate = useNavigate()
-  const grants = useQuery({ queryKey: ['regulator-grants'], queryFn: () => api<{ items: Grant[] }>('/bir/grants'), retry: false })
+  const grants = useQuery({ queryKey: ['regulator-grants'], queryFn: () => birApi<{ items: Grant[] }>('/bir/grants'), retry: false })
   const [grantId, setGrantId] = useState('')
   const [rdoFilter, setRdoFilter] = useState(initialRdo)
   const [companySearch, setCompanySearch] = useState('')
@@ -71,7 +71,7 @@ function RegulatorRecords({ initialRdo, userId }: { initialRdo: string; userId: 
   const category = selectedCategory && grant?.categories.includes(selectedCategory) ? selectedCategory : grant?.categories[0]
   const results = useQuery({
     queryKey: ['regulator-records', search],
-    queryFn: () => api<RecordPage>(search!.path + '&page=' + search!.page),
+    queryFn: () => birApi<RecordPage>(search!.path + '&page=' + search!.page),
     enabled: !!search,
     retry: false,
     staleTime: 0,
@@ -97,7 +97,7 @@ function RegulatorRecords({ initialRdo, userId }: { initialRdo: string; userId: 
   async function signOut() {
     setBusy(true)
     try {
-      await api('/auth/logout', 'POST')
+      await birApi('/auth/logout', 'POST')
       cache.clear()
       navigate('/bir/sign-in', { replace: true })
     } catch (failure) { setError(errorMessage(failure)) }
@@ -109,7 +109,7 @@ function RegulatorRecords({ initialRdo, userId }: { initialRdo: string; userId: 
     setBusy(true)
     setError('')
     try {
-      const file = await apiBlob(search.path + '&page=' + search.page + '&export=true&format=' + format, 'GET')
+      const file = await birApiBlob(search.path + '&page=' + search.page + '&export=true&format=' + format)
       const url = URL.createObjectURL(file)
       const link = document.createElement('a')
       link.href = url
@@ -253,7 +253,7 @@ function RegulatorTable({ data, audit, openDocument }: {
 }
 
 function RegulatorDocumentPreview({ path, close }: { path: string; close: () => void }) {
-  const query = useQuery({ queryKey: ['regulator-document', path], queryFn: () => api<{ items: Preview[] }>(path), retry: false, gcTime: 0 })
+  const query = useQuery({ queryKey: ['regulator-document', path], queryFn: () => birApi<{ items: Preview[] }>(path), retry: false, gcTime: 0 })
   const document = query.data?.items[0]
   return <Dialog open onOpenChange={open => { if (!open) close() }}>
     <DialogContent title={document?.number ?? 'Transaction preview'} description="Committed transaction · Read only">

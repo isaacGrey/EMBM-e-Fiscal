@@ -11,15 +11,15 @@ async function readResponse<T>(response: Response): Promise<T> {
   return response.json() as Promise<T>
 }
 
-async function accountRequest(path: string, method: string, payload?: unknown) {
+async function accountRequest(path: string, method: string, payload?: unknown, apiRoot = '/api') {
   const headers: Record<string, string> = { Accept: 'application/json' }
   const multipart = payload instanceof FormData
   if (method !== 'GET') {
-    const token = await fetch('/api/auth/csrf', { headers, cache: 'no-store' }).then(readResponse<{ token: string }>)
+    const token = await fetch(apiRoot + '/auth/csrf', { headers, cache: 'no-store' }).then(readResponse<{ token: string }>)
     headers['X-EFiscal-CSRF'] = token.token
     if (!multipart && payload !== undefined) headers['Content-Type'] = 'application/json'
   }
-  return fetch('/api' + path, { method, headers, cache: 'no-store',
+  return fetch(apiRoot + path, { method, headers, cache: 'no-store',
     body: multipart ? payload : payload === undefined ? undefined : JSON.stringify(payload) })
 }
 
@@ -27,8 +27,8 @@ export async function api<T = void>(path: string, method = 'GET', payload?: unkn
   return readResponse<T>(await accountRequest(path, method, payload))
 }
 
-export async function apiBlob(path: string, method: string, payload?: unknown): Promise<Blob> {
-  const response = await accountRequest(path, method, payload)
+export async function apiBlob(path: string, method: string, payload?: unknown, apiRoot?: string): Promise<Blob> {
+  const response = await accountRequest(path, method, payload, apiRoot)
   if (!response.ok) await readResponse(response)
   return response.blob()
 }
@@ -44,15 +44,33 @@ export type Session = {
 }
 export type PendingSubscription = { planId: string; billing: 'monthly' | 'annual'; classification: 'b2b' | 'b2c'; status: 'PendingPayment' }
 
-export async function currentUser() {
-  try { return await api<Session>('/auth/me') }
+async function accountSession(apiRoot?: string) {
+  try { return await readResponse<Session>(await accountRequest('/auth/me', 'GET', undefined, apiRoot)) }
   catch (error) {
     if (error instanceof ApiError && error.status === 401) return null
     throw error
   }
 }
 
+export function currentUser() {
+  return accountSession()
+}
+
 export const sessionQuery = { queryKey: ['account-session'], queryFn: currentUser, retry: false } as const
+
+const birApiRoot = import.meta.env.VITE_BIR_DEMO === '1' ? '/bir-demo-api' : '/api'
+
+export async function birApi<T = void>(path: string, method = 'GET', payload?: unknown): Promise<T> {
+  return readResponse<T>(await accountRequest(path, method, payload, birApiRoot))
+}
+
+export function birApiBlob(path: string): Promise<Blob> {
+  return apiBlob(path, 'GET', undefined, birApiRoot)
+}
+
+export const birSessionQuery = {
+  queryKey: ['bir-session', birApiRoot], queryFn: () => accountSession(birApiRoot), retry: false,
+} as const
 
 export type Subscriber = { id: string; name: string; planId: string; billing: 'monthly' | 'annual' | 'manual'; status: string; roleId: string; companyLimit: number; userLimit: number; developmentFixture: boolean }
 export type ActiveContext = { subscriberId: string; companyId: string; branchId: string | null }

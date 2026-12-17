@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Brand } from '@/components/brand'
 import { Badge, Button, Card, Dialog, DialogContent, DialogTrigger, EmptyState, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui'
 import { WorkspacePreview } from '@/components/workspace-preview'
-import { api, errorMessage, type RdoReference } from '@/lib/account-api'
+import { birApi, errorMessage, type RdoReference } from '@/lib/account-api'
 import { healthQuery } from '@/lib/platform'
 
 export const portals = {
@@ -23,13 +23,13 @@ function BackHome() {
 }
 
 export const birAvailability = {
-  queryKey: ['local-bir-availability'], queryFn: () => api<{ enabled: boolean }>('/auth/bir/availability'), retry: false,
+  queryKey: ['local-bir-availability'], queryFn: () => birApi<{ enabled: boolean }>('/auth/bir/availability'), retry: false,
 } as const
 
 export function BirSignIn() {
   const enabled = useQuery(birAvailability).data?.enabled === true
-  const rdos = useQuery({ queryKey: ['connection-request', 'rdos'],
-    queryFn: () => api<RdoReference[]>('/connection-requests/rdos'), enabled, retry: false })
+  const rdos = useQuery({ queryKey: ['bir-rdos'],
+    queryFn: () => birApi<RdoReference[]>('/connection-requests/rdos'), enabled, retry: false })
   const canSignIn = enabled && !!rdos.data?.length
   const navigate = useNavigate()
   const cache = useQueryClient()
@@ -44,7 +44,7 @@ export function BirSignIn() {
     setBusy(true)
     setError('')
     try {
-      await api('/auth/bir/login', 'POST', { email: form.get('email'), password: form.get('password') })
+      await birApi('/auth/bir/login', 'POST', { email: form.get('email'), password: form.get('password') })
       cache.clear()
       navigate('/portal/bir', { replace: true, state: { rdo } })
     } catch (failure) { setError(errorMessage(failure)) }
@@ -73,7 +73,9 @@ export function BirSignIn() {
           {error && <ErrorState>{error}</ErrorState>}
           <Button type="submit" disabled={!canSignIn}>{busy ? 'Signing in…' : 'Sign In'} <LockKeyhole size={15} /></Button>
         </fieldset></form>
-        <p className="access-footnote">An RDO request never grants access. An authorized identity provider will enforce regulator permissions and multi-factor authentication.</p>
+        <p className="access-footnote">{enabled
+          ? 'This demo uses synthetic records. The selected RDO filters the companies already assigned to your account.'
+          : 'An RDO request never grants access. An authorized identity provider will enforce regulator permissions and multi-factor authentication.'}</p>
       </Card>
     </div>
   </main>
