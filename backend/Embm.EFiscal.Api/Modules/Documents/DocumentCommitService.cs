@@ -23,9 +23,9 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
     public bool CanDeliverLocally(string? email) => mail.Available && mail.AcceptsAddress(email);
 
     internal async Task<bool> SenderReady(FiscalDocument doc, DeliveryStamp delivery, CancellationToken ct) =>
-        doc.DevelopmentFixture && (delivery.Sender is { Provider: "platform" } sender
-            ? TemplateRules.ValidateSender(sender) is null && CanDeliverLocally(sender.SenderEmail)
-            : await smtp.Ready(doc.SubscriberId, doc.CompanyId, delivery.SenderRevision, delivery.Sender, ct));
+        delivery.Sender is { Provider: "platform" } sender
+            ? doc.DevelopmentFixture && TemplateRules.ValidateSender(sender) is null && CanDeliverLocally(sender.SenderEmail)
+            : await smtp.Ready(doc.SubscriberId, doc.CompanyId, delivery.SenderRevision, delivery.Sender, ct);
     public async Task<long> Balance(Guid subscriber, CancellationToken ct)
     {
         var wallet = await db.CreditWallets.AsNoTracking().Where(x => x.SubscriberId == subscriber).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);

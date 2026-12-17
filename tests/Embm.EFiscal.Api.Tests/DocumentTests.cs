@@ -118,6 +118,13 @@ public sealed partial class IdentityTenantTests
         Assert.Equal("buyer@example.test", submission.Recipient);
         Assert.Equal(await owner.GetByteArrayAsync(path + "/pdf"), submission.Attachment);
         Assert.Equal(before - 1, await Balance(owner, fixture.Subscriber));
+
+        await Db(async db => await db.Subscribers.Where(x => x.Id == fixture.Subscriber)
+            .ExecuteUpdateAsync(x => x.SetProperty(s => s.DevelopmentFixture, false)));
+        var preview = await DocPreview(owner, fixture, "SalesInvoice", invoice);
+        Assert.True(preview.GetProperty("senderConfigured").GetBoolean());
+        var options = await Json(owner, fixture.Path + "/SalesInvoice/options");
+        Assert.False(options.GetProperty("canCommit").GetBoolean());
     }
 
     [PostgresFact]

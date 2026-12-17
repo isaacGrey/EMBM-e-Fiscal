@@ -828,3 +828,7 @@ Vendor onboarding can invite an Auditor for a single company through the existin
 The Development regulator portal requires selection of an active Revenue District Office at sign-in. The company picker shows active grants for the selected RDO. Readers can switch between assigned districts and browse the granted record categories. The browser test verifies an unassigned district has no companies, an assigned district opens read-only records, and revocation removes access.
 
 The public site can host the synthetic demo on a separate API path with an isolated service and database. Edge verified the branded sign-in, official RDO labels, the assigned company, the sample Sales Order preview, and denial for an unassigned RDO. Production regulator login still requires formal authorization and a separately authorized implementation.
+
+## Company SMTP verification in document previews
+
+Sales Invoice and Credit Memo previews report whether the approved company SMTP sender is verified independently of issuance eligibility. The PostgreSQL regression test covers unverified and verified senders, locally authorized PDF delivery, and a verified SMTP configuration with issuance disabled.
