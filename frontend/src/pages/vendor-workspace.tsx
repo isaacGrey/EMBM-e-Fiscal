@@ -27,7 +27,7 @@ import { VendorTaxpayerReview } from './vendor-taxpayer-review'
 import './workspace.css'
 import './vendor-workspace.css'
 
-const root = '/portal/vendor'
+const root = '/portal/admin'
 const navigation = [
   ['Operations', [
     ['', 'Dashboard', LayoutDashboard],
@@ -49,10 +49,10 @@ const navigation = [
 
 export function VendorWorkspace() {
   const user = useQuery(sessionQuery)
-  if (user.isPending) return <AccountShell title="Vendor workspace" description=""><LoadingState /></AccountShell>
-  if (user.isError) return <AccountShell title="Vendor workspace" description=""><ErrorState>{errorMessage(user.error)}</ErrorState></AccountShell>
-  if (user.data?.kind !== 'Vendor') return <AccountShell title="Vendor workspace" description="Sign in with your vendor account.">
-    <Link className="text-link section-link" to="/vendor/sign-in">Sign In</Link>
+  if (user.isPending) return <AccountShell title="Super Admin workspace" description=""><LoadingState /></AccountShell>
+  if (user.isError) return <AccountShell title="Super Admin workspace" description=""><ErrorState>{errorMessage(user.error)}</ErrorState></AccountShell>
+  if (user.data?.kind !== 'Vendor') return <AccountShell title="Super Admin workspace" description="Sign in with your administrator account.">
+    <Link className="text-link section-link" to="/admin/sign-in">Sign In</Link>
   </AccountShell>
   return <VendorConsole user={user.data} />
 }
@@ -95,7 +95,7 @@ function VendorConsole({ user }: { user: Session }) {
     ['connectors/monitor', 'Connector monitoring'],
   ]
   const title = navigation.flatMap(([, entries]) => [...entries]).find(([path]) => section === path)?.[1]
-    ?? tools.find(tool => section === tool.section)?.title ?? 'Vendor workspace'
+    ?? tools.find(tool => section === tool.section)?.title ?? 'Super Admin workspace'
   const platform = tools.some(tool => tool.section === section && section !== 'connectors')
   const allowed = (path: string) => {
     if (path === 'client-users' || path === 'connection-requests') return canOnboard
@@ -112,7 +112,7 @@ function VendorConsole({ user }: { user: Session }) {
       await api('/auth/logout', 'POST')
       cache.clear()
       cache.setQueryData(sessionQuery.queryKey, null)
-      navigate('/vendor/sign-in', { replace: true })
+      navigate('/admin/sign-in', { replace: true })
     } catch (failure) { setError(errorMessage(failure)); setSigningOut(false) }
   }
 
@@ -201,7 +201,7 @@ function VendorConsole({ user }: { user: Session }) {
       </div>
     </header>
     <div className="vendor-console-body">
-      <nav className="vendor-console-nav" aria-label="Vendor workspaces">
+      <nav className="vendor-console-nav" aria-label="Super Admin workspaces">
         {navigation.map(([group, entries]) => <div className="vendor-nav-group" key={group}>
           <p>{group}</p>
           {entries.filter(([path]) => allowed(path)).map(([path, label, Icon]) =>

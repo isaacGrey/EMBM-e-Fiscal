@@ -34,7 +34,7 @@ internal static class VendorMonitoring
         db.SecurityAudits.Add(new SecurityAudit
         {
             Action = "VendorTabVisited", ActorId = http.UserId(), At = DateTimeOffset.UtcNow,
-            Endpoint = "/portal/vendor/" + input.Section, Method = "NAVIGATE",
+            Endpoint = "/portal/admin/" + input.Section, Method = "NAVIGATE",
         });
         await db.SaveChangesAsync(ct);
         return Results.NoContent();

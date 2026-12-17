@@ -75,7 +75,7 @@ function App() {
           <Route path="/request-connection" element={<ConnectionRequest />} />
         </Route>
         <Route path="/sign-in" element={<SignIn kind="client" />} />
-        <Route path="/vendor/sign-in" element={<SignIn kind="vendor" />} />
+        <Route path="/admin/sign-in" element={<SignIn kind="vendor" />} />
         <Route path="/bir/sign-in" element={<BirSignIn />} />
         <Route path="/forgot-password" element={<RecoverAccount />} />
         <Route path="/resend-verification" element={<RecoverAccount resend />} />
@@ -85,16 +85,16 @@ function App() {
         <Route path="/invitation" element={<Invitation />} />
         <Route path="/portal/client/*" element={<ClientWorkspace />} />
         <Route path="/preview/client" element={<Navigate to="/sign-in" replace />} />
-        <Route path="/portal/vendor" element={<VendorWorkspace />} />
+        <Route path="/portal/admin" element={<VendorWorkspace />} />
         {['subscribers', 'connection-requests', 'companies', 'client-users', 'subscriptions', 'credits', 'bir-access', 'fiscal-defaults', 'system', 'security', 'platform', 'official-email'].map(section =>
-          <Route key={section} path={'/portal/vendor/' + section} element={<VendorWorkspace />} />)}
-        <Route path="/portal/vendor/access" element={<VendorWorkspace />} />
-        <Route path="/portal/vendor/bir-connector" element={<VendorWorkspace />} />
-        <Route path="/portal/vendor/taxpayer-review" element={<VendorWorkspace />} />
-        <Route path="/portal/vendor/accreditation" element={<VendorWorkspace />} />
-        <Route path="/portal/vendor/regulatory-schemas" element={<VendorWorkspace />} />
-        <Route path="/portal/vendor/connectors" element={<VendorWorkspace />} />
-        <Route path="/portal/vendor/connectors/:connectorId" element={<VendorWorkspace />} />
+          <Route key={section} path={'/portal/admin/' + section} element={<VendorWorkspace />} />)}
+        <Route path="/portal/admin/access" element={<VendorWorkspace />} />
+        <Route path="/portal/admin/bir-connector" element={<VendorWorkspace />} />
+        <Route path="/portal/admin/taxpayer-review" element={<VendorWorkspace />} />
+        <Route path="/portal/admin/accreditation" element={<VendorWorkspace />} />
+        <Route path="/portal/admin/regulatory-schemas" element={<VendorWorkspace />} />
+        <Route path="/portal/admin/connectors" element={<VendorWorkspace />} />
+        <Route path="/portal/admin/connectors/:connectorId" element={<VendorWorkspace />} />
         <Route path="/portal/bir" element={<BirWorkspace />} />
         <Route path="*" element={<main className="container section" id="main-content"><h1>Page not found</h1><Link className="text-link" to="/">Back to EMBM EFiscal</Link></main>} />
       </Routes>

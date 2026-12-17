@@ -27,7 +27,7 @@ export function VendorConnectionRequests({ canManageEmail }: { canManageEmail: b
       <p>Reply to the contact, record the follow-up, then approve company setup.</p>
       {inbox.data?.mailbox && <p>Official email <strong>{inbox.data.mailbox}</strong></p>}
       {inbox.data && !inbox.data.notificationReady && <p>Email notification delivery is pending. Requests are available here.</p>}
-      {canManageEmail && <Link className="text-link" to="/portal/vendor/official-email">Manage official email</Link>}
+      {canManageEmail && <Link className="text-link" to="/portal/admin/official-email">Manage official email</Link>}
       <Field id="request-filter" label="Request status">
         <Select id="request-filter" value={status} onChange={event => { setStatus(event.target.value); setPage(1) }}>
           <option value="">All requests</option><option value="new">New</option>
@@ -101,7 +101,7 @@ function RequestCard({ item, refresh }: { item: Request; refresh: () => Promise<
     <div className="access-actions">
       <Button variant="light" asChild><a href={'mailto:' + email + '?subject=' + subject}>Reply by email</a></Button>
       {!item.contactedAt && <Button type="button" disabled={busy} onClick={() => void update('contacted')}>Mark contacted</Button>}
-      {item.subscriberId && <Button asChild><Link to={'/portal/vendor/companies?request=' + item.id}>
+      {item.subscriberId && <Button asChild><Link to={'/portal/admin/companies?request=' + item.id}>
         {item.company ? 'Open company setup' : 'Create company file'}
       </Link></Button>}
     </div>

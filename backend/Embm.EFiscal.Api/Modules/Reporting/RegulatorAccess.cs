@@ -130,6 +130,7 @@ internal static partial class RegulatorAccess
             .AddEndpointFilter(ApiSupport.Protect).RequireRateLimiting("connector-operation").WithTags("Development regulator");
         group.MapGet("/grants", Grants);
         group.MapGet("/records/{category}", Read);
+        group.MapGet("/reports/revenue", Revenue);
     }
 
     private static IQueryable<RegulatorGrant> Active(EfiscalDbContext db, Guid user, DateTimeOffset now) =>
@@ -141,6 +142,13 @@ internal static partial class RegulatorAccess
     internal static IQueryable<RdoAssignment> RegisteredRdos(EfiscalDbContext db, Guid subscriber, Guid company, DateOnly date) =>
         db.RdoAssignments.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company &&
             x.EffectiveFrom <= date && (x.EffectiveUntil == null || x.EffectiveUntil > date));
+
+    private static IQueryable<FiscalDocument> InDistrict(EfiscalDbContext db, IQueryable<FiscalDocument> docs, string district) =>
+        docs.Where(doc => db.RdoAssignments.Where(a => a.SubscriberId == doc.SubscriberId && a.CompanyId == doc.CompanyId &&
+                (a.BranchId == null || a.BranchId == doc.BranchId) &&
+                a.EffectiveFrom <= doc.Date && (a.EffectiveUntil == null || a.EffectiveUntil > doc.Date))
+            .OrderByDescending(a => a.BranchId.HasValue).ThenByDescending(a => a.EffectiveFrom).ThenBy(a => a.Id)
+            .Select(a => a.Code).FirstOrDefault() == district);
 
     private static async Task<IResult> Grants(string? rdo, HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
@@ -202,11 +210,7 @@ internal static partial class RegulatorAccess
             (orders ? x.Type == "SalesOrder" : x.Type == "SalesInvoice" || x.Type == "CreditMemo") && x.Date >= from && x.Date <= through);
         if (branch.HasValue) docs = docs.Where(x => x.BranchId == branch);
         if (documentType is not null) docs = docs.Where(x => x.Type == documentType);
-        var assignments = db.RdoAssignments.Where(x => x.SubscriberId == subscriberId && x.CompanyId == companyId);
-        docs = docs.Where(doc => assignments.Where(a => (a.BranchId == null || a.BranchId == doc.BranchId) &&
-                a.EffectiveFrom <= doc.Date && (a.EffectiveUntil == null || a.EffectiveUntil > doc.Date))
-            .OrderByDescending(a => a.BranchId.HasValue).ThenByDescending(a => a.EffectiveFrom).ThenBy(a => a.Id)
-            .Select(a => a.Code).FirstOrDefault() == district);
+        docs = InDistrict(db, docs, district);
 
         var currentPage = page ?? 1;
         object? detail = null;

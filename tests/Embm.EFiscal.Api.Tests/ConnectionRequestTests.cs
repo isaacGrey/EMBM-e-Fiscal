@@ -306,7 +306,7 @@ public sealed partial class IdentityTenantTests
         for (var i = 0; i < 3 && !File.Exists(mailPath); i++) await notifier.DeliverNext(default);
         using var mail = JsonDocument.Parse(await File.ReadAllTextAsync(mailPath));
         Assert.Equal(officialAddress, mail.RootElement.GetProperty("recipient").GetString());
-        Assert.Equal("https://intake.example.com/portal/vendor/connection-requests", mail.RootElement.GetProperty("url").GetString());
+        Assert.Equal("https://intake.example.com/portal/admin/connection-requests", mail.RootElement.GetProperty("url").GetString());
         Assert.DoesNotContain(email, mail.RootElement.GetProperty("body").GetString());
         Assert.DoesNotContain("000-000-000", mail.RootElement.GetProperty("body").GetString());
         Assert.DoesNotContain(SampleCompanyLogo, mail.RootElement.GetProperty("body").GetString());

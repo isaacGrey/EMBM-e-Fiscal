@@ -97,13 +97,18 @@ test('connection request and client sign-in are reachable', async ({ page }) => 
 })
 
 test('privileged portals expose no records and government sign-in remains gated', async ({ page }) => {
-  await page.goto('/portal/vendor')
+  await page.goto('/portal/admin')
   await expect(page.getByRole('table')).toHaveCount(0)
   await page.getByRole('link', { name: 'Sign In', exact: true }).click()
+  await expect(page).toHaveURL(/\/admin\/sign-in$/)
+  await expect(page.getByRole('heading', { name: 'Super Admin Portal' })).toBeVisible()
+  await expect(page.getByLabel('Authenticator code')).toBeVisible()
   await expect(page.getByLabel(/RDO/)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Sign In' })).toBeEnabled()
 
   await expect(page.getByLabel('Administrator email')).toBeVisible()
+  await page.goto('/vendor/sign-in')
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
 
   await page.goto('/portal/bir')
   await expect(page.getByRole('heading', { name: 'Access unavailable' })).toBeVisible()

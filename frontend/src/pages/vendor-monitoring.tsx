@@ -44,7 +44,7 @@ export function VendorOverview({ section, canOnboard, canConnect, canAssignBir }
     {summary.data.connectionHealth.length ? <dl className="workspace-definitions">{summary.data.connectionHealth.map(item =>
       <div key={item.status}><dt>{item.status}</dt><dd>{item.count.toLocaleString('en-PH')}</dd></div>)}
     </dl> : <p>No connections registered.</p>}
-    {canConnect && <Link className="text-link" to="/portal/vendor/connectors/monitor">Open connector monitoring</Link>}
+    {canConnect && <Link className="text-link" to="/portal/admin/connectors/monitor">Open connector monitoring</Link>}
   </Card>
   return <section className="workspace-stack">
     {section !== 'system' && <dl className="vendor-metrics" aria-label="Platform totals">{displayed.map(([key, label]) =>
@@ -54,7 +54,7 @@ export function VendorOverview({ section, canOnboard, canConnect, canAssignBir }
     {section === 'overview' && <div className="vendor-dashboard-panels">
       <Card className="workspace-card"><h2>Vendor operations</h2>
         <ul className="vendor-operations-list">{operations.filter(item => item.allowed).map(({ path, label, icon: Icon }) =>
-          <li key={path}><Link to={'/portal/vendor/' + path}><Icon size={18} aria-hidden="true" /> {label}<ArrowUpRight size={15} aria-hidden="true" /></Link></li>)}</ul>
+          <li key={path}><Link to={'/portal/admin/' + path}><Icon size={18} aria-hidden="true" /> {label}<ArrowUpRight size={15} aria-hidden="true" /></Link></li>)}</ul>
       </Card>
       {health}
     </div>}
@@ -94,7 +94,7 @@ export function VendorDirectory({ type, canAssignBir, canOnboard }: { type: Dire
     ? ['Code', 'Company', 'Subscriber', 'Status', 'Access'] : ['Subscriber', 'Plan', 'Status']
   return <Card className={type === 'companies' ? 'workspace-card vendor-company-register' : 'workspace-card'}>
     <h2>{registerTitles[type]}</h2>
-    {companyId && <Link className="text-link" to="/portal/vendor/security">Show all audit events</Link>}
+    {companyId && <Link className="text-link" to="/portal/admin/security">Show all audit events</Link>}
     <form className="connect-actions vendor-register-toolbar" onSubmit={event => {
       event.preventDefault()
       const form = new FormData(event.currentTarget)
@@ -133,17 +133,17 @@ export function VendorDirectory({ type, canAssignBir, canOnboard }: { type: Dire
             </small></td><td>{item.subscriberName}</td><td><Badge>{item.status}</Badge></td>
             <td><div className="access-actions">
               {canOnboard && <Link className="text-link"
-                to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: item.subscriberId!, details: item.id })}>Company details</Link>}
+                to={'/portal/admin/companies?' + new URLSearchParams({ subscriber: item.subscriberId!, details: item.id })}>Company details</Link>}
               {canOnboard && <Link className="text-link"
-                to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>Client users</Link>}
+                to={'/portal/admin/client-users?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>Client users</Link>}
               {canOnboard && <Link className="text-link"
-                to={'/portal/vendor/security?' + new URLSearchParams({ company: item.id })}>Audit activity</Link>}
+                to={'/portal/admin/security?' + new URLSearchParams({ company: item.id })}>Audit activity</Link>}
               {canOnboard && <Link className="text-link"
-                to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: item.subscriberId!, invoicePermit: item.id })}>Invoice permit</Link>}
+                to={'/portal/admin/companies?' + new URLSearchParams({ subscriber: item.subscriberId!, invoicePermit: item.id })}>Invoice permit</Link>}
               {canOnboard && <Link className="text-link"
-                to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: item.subscriberId!, numbering: item.id })}>Document numbering</Link>}
+                to={'/portal/admin/companies?' + new URLSearchParams({ subscriber: item.subscriberId!, numbering: item.id })}>Document numbering</Link>}
               {item.developmentFixture && canAssignBir && <Link className="text-link"
-                to={'/portal/vendor/bir-access?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>BIR Access</Link>}
+                to={'/portal/admin/bir-access?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>BIR Access</Link>}
             </div></td>
           </> : <><td>{item.name}</td><td>{item.planId}</td><td><Badge tone={item.status === 'Active' ? 'success' : 'neutral'}>{item.status}</Badge></td></>}</tr>)}</tbody>
         </ScrollTable>
@@ -229,7 +229,7 @@ function CompanyBirAccess({ base }: { base: string }) {
   const { branches, users, categories, items, hasMore, companyName, companyRdo } = query.data
   const registeredRdos = [...new Set([companyRdo, ...branches.map(branch => branch.rdoCode)].filter(Boolean))].sort()
   return <Card className="workspace-card">
-    <Link className="text-link" to="/portal/vendor/bir-access">Back to company selection</Link>
+    <Link className="text-link" to="/portal/admin/bir-access">Back to company selection</Link>
     <h2>BIR Access · {companyName}</h2><p>Development only. Assign a fictional regulator to this taxpayer and company file.</p>
     {error && <ErrorState>{error}</ErrorState>}{message && <p role="status">{message}</p>}
     <details>

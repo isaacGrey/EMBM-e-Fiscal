@@ -50,11 +50,11 @@ export function IdentitySignIn({ kind }: { kind: 'client' | 'vendor' }) {
       })
       queryClient.clear()
       const next = params.get('return')
-      navigate(vendor ? '/portal/vendor' : (next === 'invitation' || next === 'owner-invitation') && token
+      navigate(vendor ? '/portal/admin' : (next === 'invitation' || next === 'owner-invitation') && token
         ? '/invitation' + (next === 'owner-invitation' ? '?setup=owner' : '') + '#token=' + encodeURIComponent(token) : '/portal/client', { replace: true })
     })
   }
-  return <AccountShell title={vendor ? 'Vendor Super Admin Portal' : 'Client Business Portal'}
+  return <AccountShell title={vendor ? 'Super Admin Portal' : 'Client Business Portal'}
     description={vendor ? 'For authorized administrators. Production access requires multi-factor authentication.' : 'Sign in to your EMBM EFiscal account.'}>
     <form onSubmit={submit}><fieldset disabled={action.busy}>
       <Field id="sign-in-email" label={vendor ? 'Administrator email' : 'Email address'}><Input id="sign-in-email" name="email" type="email" maxLength={254} autoComplete="username" required /></Field>

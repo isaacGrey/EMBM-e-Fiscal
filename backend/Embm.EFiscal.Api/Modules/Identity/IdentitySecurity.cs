@@ -42,6 +42,9 @@ internal static class IdentitySecurity
         CompanyActivity.ManualWorkspace? workspace, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
+        var replaced = await db.Sessions.Where(x => x.UserId == identity.UserId && x.RevokedAt == null && x.ExpiresAt > now)
+            .ExecuteUpdateAsync(update => update.SetProperty(x => x.RevokedAt, now), ct);
+        if (replaced > 0) db.Audit("SessionReplaced", identity.UserId);
         var session = new UserSession { UserId = identity.UserId, SecurityStamp = identity.SecurityStamp, CreatedAt = now,
             ExpiresAt = now.Add(remember ? TimeSpan.FromDays(7) : TimeSpan.FromHours(8)),
             ActiveSubscriberId = workspace?.SubscriberId, ActiveCompanyId = workspace?.CompanyId };
@@ -77,17 +80,18 @@ internal static class IdentitySecurity
             var vendorMfa = !development && configuration.GetValue<bool>("Identity:EnableProductionVendorMfa") &&
                 context.Principal?.HasClaim("amr", "mfa") == true;
             var regulatorEnabled = RegulatorAccess.Enabled(environment, configuration);
-            var valid = await (from session in db.Sessions
+            var latest = await (from session in db.Sessions
                                join identity in db.UserIdentities on session.UserId equals identity.UserId
-                               where session.Id == sid && session.UserId == id && session.RevokedAt == null && session.ExpiresAt > now
+                               where session.UserId == id
                                    && session.SecurityStamp == identity.SecurityStamp && identity.User.Status == IdentityStatus.Verified
                                    && identity.User.Kind == kind
                                    && (development || !identity.User.DevelopmentFixture)
                                    && (identity.User.Kind == IdentityKind.Customer ||
                                        identity.User.Kind == IdentityKind.Vendor && (vendorEnabled || vendorMfa && identity.VendorMfaSecret != null) ||
                                        identity.User.Kind == IdentityKind.Regulator && identity.User.DevelopmentFixture && regulatorEnabled)
-                               select session.Id).AnyAsync(http.RequestAborted);
-            if (valid) return;
+                               orderby session.CreatedAt descending, session.Id descending
+                               select new { session.Id, session.RevokedAt, session.ExpiresAt }).FirstOrDefaultAsync(http.RequestAborted);
+            if (latest?.Id == sid && latest.RevokedAt is null && latest.ExpiresAt > now) return;
         }
         context.RejectPrincipal();
         await http.SignOutAsync();

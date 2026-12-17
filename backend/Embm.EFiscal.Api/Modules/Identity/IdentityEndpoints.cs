@@ -212,7 +212,7 @@ public static partial class IdentityEndpoints
         if (http.User.Identity?.IsAuthenticated == true)
         {
             var prior = http.SessionId();
-            await db.Sessions.Where(session => session.Id == prior && session.RevokedAt == null)
+            await db.Sessions.Where(session => session.Id == prior && session.UserId != identity.UserId && session.RevokedAt == null)
                 .ExecuteUpdateAsync(update => update.SetProperty(session => session.RevokedAt, now), ct);
         }
         var remember = input.RememberMe && kind == IdentityKind.Customer;

@@ -858,3 +858,11 @@ The homepage puts the connection request, product features, integrations, and FA
 ## Production surface cleanup
 
 The homepage and sign-in pages no longer show a sample workspace. The retired preview URL sends users to client sign-in. The BIR portal uses the production API origin and shows an access screen while formal authorization is pending. Local Development retains its isolated fixtures. On the production host, retire the legacy demonstration proxy and disable the separate synthetic BIR service while retaining its data and rollback files. The frontend build and six public-layout checks passed at desktop, tablet, and mobile widths.
+
+## Single active sessions and BIR revenue review
+
+A successful sign-in replaces earlier sessions for that account. Session validation also accepts only the newest session for identities created before this change. Super Admin sign-in moved to `/admin/sign-in`, with its authenticated workspace at `/portal/admin`. Production MFA and server-side role checks continue to apply.
+
+The BIR Portal has monthly revenue and company comparison charts, a company-level revenue report and an Excel export where grants allow it. The report uses committed Sales Invoices and Credit Memos, groups amounts by currency and rechecks the effective RDO, company and branch for each record. Development uses fictional regulator identities. The next production regulator checkpoint is official enrollment and formal authorization.
+
+Focused PostgreSQL tests verified session replacement, grant and RDO scoping, revocation, numeric Excel export and the Super Admin link in onboarding emails. The production frontend build and desktop and mobile Playwright checks passed. The full PostgreSQL run passed 114 tests and skipped the optional separate company-storage provisioning test. Focused reruns verified the final onboarding URL and workbook changes.

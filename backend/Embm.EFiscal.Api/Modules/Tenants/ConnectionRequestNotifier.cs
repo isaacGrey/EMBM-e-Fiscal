@@ -99,7 +99,7 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
 
     internal Task SendRequest(string recipient, Guid request, CancellationToken ct)
     {
-        var url = new Uri(origin!, "/portal/vendor/connection-requests");
+        var url = new Uri(origin!, "/portal/admin/connection-requests");
         const string subject = "New EMBM eFiscal connection request";
         var body = $"Request reference: {request:D}\nReview and reply from the vendor portal: {url}";
         return Send(recipient, subject, body, $"connection-request-{request:N}", env.IsDevelopment(), ct, url.AbsoluteUri);

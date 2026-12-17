@@ -116,6 +116,17 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         Assert.Empty(workspace.GetProperty("subscribers").EnumerateArray());
         await Expect(Mutate(browser, $"/api/workspace/{Guid.NewGuid()}/companies", Form("WAIT")), HttpStatusCode.NotFound);
 
+        using var secondBrowser = Browser();
+        await Expect(Mutate(secondBrowser, "/api/auth/login", new { email, password = "Invalid password" }), HttpStatusCode.Unauthorized);
+        await Expect(browser.GetAsync("/api/auth/me"), HttpStatusCode.OK);
+        await Login(secondBrowser, email, firstPassword);
+        await Expect(browser.GetAsync("/api/auth/me"), HttpStatusCode.Unauthorized);
+        await Expect(secondBrowser.GetAsync("/api/auth/me"), HttpStatusCode.OK);
+        await Db(async db => Assert.Equal(1, await db.Sessions.CountAsync(x => x.UserId == userId && x.RevokedAt == null)));
+        await Expect(Mutate(secondBrowser, "/api/auth/logout"), HttpStatusCode.NoContent);
+        await Expect(browser.GetAsync("/api/auth/me"), HttpStatusCode.Unauthorized);
+        await Login(browser, email, firstPassword);
+
         using var recovery = Browser();
         await Expect(Mutate(recovery, "/api/auth/forgot-password", new { email }), HttpStatusCode.Accepted);
         var newPassword = Guid.NewGuid().ToString("N");

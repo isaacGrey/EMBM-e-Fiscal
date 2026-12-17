@@ -69,9 +69,9 @@ export function VendorOnboarding({ invitationsOnly = false, canReview = false, c
   return <>
     <Card className="workspace-card">
       <h2>{invitationsOnly ? 'Find the client company' : 'Client company setup'}</h2>
-      {!invitationsOnly && <Button asChild><Link to="/portal/vendor/companies?create=1">Create company</Link></Button>}
+      {!invitationsOnly && <Button asChild><Link to="/portal/admin/companies?create=1">Create company</Link></Button>}
       {!invitationsOnly && <p>Use Create Company for a new client. To add a company for an existing client, find their verified account owner.</p>}
-      {canReview && !invitationsOnly && <Link className="text-link" to="/portal/vendor/taxpayer-review">Open taxpayer verification</Link>}
+      {canReview && !invitationsOnly && <Link className="text-link" to="/portal/admin/taxpayer-review">Open taxpayer verification</Link>}
       <form className="workspace-form" onSubmit={event => {
         event.preventDefault()
         void find(String(new FormData(event.currentTarget).get('email') ?? ''))
@@ -84,8 +84,8 @@ export function VendorOnboarding({ invitationsOnly = false, canReview = false, c
       {error && <ErrorState>{error}</ErrorState>}
       {newCompany && <div className="access-actions"><p role="status">Company file created. {newCompany.registeredName}</p>
         {newCompany.databaseProvisioned && <Badge tone="success">Registration evidence database ready</Badge>}
-        <Link className="text-link" to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber, company: newCompany.id })}>Manage client user access</Link>
-        {canAssignBir && <Link className="text-link" to={'/portal/vendor/bir-access?' + new URLSearchParams({ subscriber, company: newCompany.id })}>Assign BIR access</Link>}
+        <Link className="text-link" to={'/portal/admin/client-users?' + new URLSearchParams({ subscriber, company: newCompany.id })}>Manage client user access</Link>
+        {canAssignBir && <Link className="text-link" to={'/portal/admin/bir-access?' + new URLSearchParams({ subscriber, company: newCompany.id })}>Assign BIR access</Link>}
       </div>}
       {lookup && (lookup.subscribers.length ? <Field id="onboarding-subscriber" label="Subscriber">
         <Select id="onboarding-subscriber" value={subscriber} onChange={event => {
@@ -100,7 +100,7 @@ export function VendorOnboarding({ invitationsOnly = false, canReview = false, c
         </Select>
       </Field> : <p>No active subscriber found for that verified owner.</p>)}
       {invitationsOnly && selected?.companies.length === 0 && <p>Create the client's company before inviting its administrator.{' '}
-        <Link className="text-link" to="/portal/vendor/companies">Open company setup</Link></p>}
+        <Link className="text-link" to="/portal/admin/companies">Open company setup</Link></p>}
     </Card>
     {selected && selected.companies.length > 0 && (invitationsOnly || newCompany) && <InviteAdministrator key={'invite-' + subscriber}
       subscriber={subscriber} companies={selected.companies} companyId={companyId}
@@ -123,7 +123,7 @@ export function StartVendorOnboarding() {
       setBusy(true); setError('')
       try {
         await api('/vendor/onboarding/requests', 'POST', { ...Object.fromEntries(values), operationId, userLimit: Number(values.get('userLimit')) })
-        navigate('/portal/vendor/companies?request=' + operationId)
+        navigate('/portal/admin/companies?request=' + operationId)
       } catch (failure) { setError(errorMessage(failure)) }
       finally { setBusy(false) }
     }}>
@@ -152,14 +152,14 @@ export function VendorCompanyDetails({ subscriber, company, canManageCredits }: 
   const params = new URLSearchParams({ subscriber, company })
   return <div className="workspace-stack">
     <Card className="workspace-card">
-      <Link className="text-link" to="/portal/vendor/companies">Back to companies</Link>
+      <Link className="text-link" to="/portal/admin/companies">Back to companies</Link>
       <h2>{details.company.registeredName}</h2>
       <Badge tone={databaseProvisioned ? 'success' : 'neutral'}>{databaseProvisioned ? 'Company database provisioned' : 'Company workspace provisioned'}</Badge>
       <div className="access-actions">
-        <Link className="text-link" to={'/portal/vendor/client-users?' + params}>Client users</Link>
-        <Link className="text-link" to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber, numbering: company })}>Document numbering</Link>
-        <Link className="text-link" to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber, invoicePermit: company })}>Invoice permit</Link>
-        {canManageCredits && <Link className="text-link" to={'/portal/vendor/credits?' + new URLSearchParams({ subscriber })}>Subscription and credits</Link>}
+        <Link className="text-link" to={'/portal/admin/client-users?' + params}>Client users</Link>
+        <Link className="text-link" to={'/portal/admin/companies?' + new URLSearchParams({ subscriber, numbering: company })}>Document numbering</Link>
+        <Link className="text-link" to={'/portal/admin/companies?' + new URLSearchParams({ subscriber, invoicePermit: company })}>Invoice permit</Link>
+        {canManageCredits && <Link className="text-link" to={'/portal/admin/credits?' + new URLSearchParams({ subscriber })}>Subscription and credits</Link>}
       </div>
       <div className="access-actions" role="group" aria-label="Company setup sections">
         {Object.entries({ company: 'Company profile', tax: 'Tax registration', branches: 'Branches', import: 'Initial master data' }).map(([key, title]) =>
@@ -224,7 +224,7 @@ function ManualCompanySetup({ request, canManageCredits }: { request: string; ca
   const company = companies[0]
   return <>
     <Card className="workspace-card">
-      <Link className="text-link" to="/portal/vendor/companies">Back to companies</Link>
+      <Link className="text-link" to="/portal/admin/companies">Back to companies</Link>
       <h2>{name}</h2>
       <div className="access-actions">
         <Badge tone={emailConfirmedAt ? 'success' : 'warning'}>{emailConfirmedAt ? 'Onboarding email confirmed' : 'Email confirmation pending'}</Badge>
@@ -239,11 +239,11 @@ function ManualCompanySetup({ request, canManageCredits }: { request: string; ca
         <p role="status">Company file created. {company.registeredName}</p>
         {company.databaseProvisioned && <Badge tone="success">Registration evidence database ready</Badge>}
         <div className="access-actions">
-          <Link className="text-link" to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: id, details: company.id })}>Open company details</Link>
-          <Link className="text-link" to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber: id, company: company.id })}>Manage client users</Link>
-          <Link className="text-link" to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: id, invoicePermit: company.id })}>Invoice permit</Link>
-          <Link className="text-link" to={'/portal/vendor/companies?' + new URLSearchParams({ subscriber: id, numbering: company.id })}>Document numbering</Link>
-          {canManageCredits && <Link className="text-link" to={'/portal/vendor/credits?' + new URLSearchParams({ subscriber: id })}>Allocate client credits</Link>}
+          <Link className="text-link" to={'/portal/admin/companies?' + new URLSearchParams({ subscriber: id, details: company.id })}>Open company details</Link>
+          <Link className="text-link" to={'/portal/admin/client-users?' + new URLSearchParams({ subscriber: id, company: company.id })}>Manage client users</Link>
+          <Link className="text-link" to={'/portal/admin/companies?' + new URLSearchParams({ subscriber: id, invoicePermit: company.id })}>Invoice permit</Link>
+          <Link className="text-link" to={'/portal/admin/companies?' + new URLSearchParams({ subscriber: id, numbering: company.id })}>Document numbering</Link>
+          {canManageCredits && <Link className="text-link" to={'/portal/admin/credits?' + new URLSearchParams({ subscriber: id })}>Allocate client credits</Link>}
         </div>
       </> : <p>Confirm the business details before creating the company file.</p>}
     </Card>
@@ -300,7 +300,7 @@ function FocusedClientAccess({ subscriber, companyId }: { subscriber: string; co
   if (users.isError) return <ErrorState>{errorMessage(users.error)}</ErrorState>
   const company = users.data?.company
   return <>
-    <Card className="workspace-card"><Link className="text-link" to="/portal/vendor/companies">Back to Companies</Link>
+    <Card className="workspace-card"><Link className="text-link" to="/portal/admin/companies">Back to Companies</Link>
       <h2>{company?.registeredName ?? 'Company users'}</h2>
       <p>Review access for this company. Search by name or email to find an existing user on the client account.</p>
       <form className="connect-actions" onSubmit={event => {
@@ -387,7 +387,7 @@ function InviteAdministrator({ subscriber, companies, companyId, selectCompany, 
   return <Card className="workspace-card"><h2>{ownerEmail ? 'Invite the account owner' : 'Invite a client user'}</h2>
     <p>{ownerEmail ? 'The confirmed contact receives a private link and company activation code.' : 'The invitation is limited to the selected company file.'}</p>
     {showHistory && !fixedCompany && companyId && <Link className="text-link"
-      to={'/portal/vendor/client-users?' + new URLSearchParams({ subscriber, company: companyId })}>Open company user list</Link>}
+      to={'/portal/admin/client-users?' + new URLSearchParams({ subscriber, company: companyId })}>Open company user list</Link>}
     <form className="workspace-form" onSubmit={event => { event.preventDefault(); void invite(new FormData(event.currentTarget)) }}>
       {!fixedCompany && <Field id="invite-company" label="Company for invitation"><Select id="invite-company" name="company"
         value={companyId} onChange={event => { selectCompany(event.target.value); setError(''); setSent(false) }} disabled={busy} required>

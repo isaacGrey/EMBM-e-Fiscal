@@ -10,7 +10,7 @@ import { VendorRuntime } from './vendor-runtime'
 import './connect.css'
 
 const endpoint = '/vendor/connectors'
-const route = '/portal/vendor/connectors'
+const route = '/portal/admin/connectors'
 type Options = { categories: string[]; deployments: string[]; authentication: string[]; accounting: string[]; commerce: string[] }
 type Catalog = { items: ConnectorVersion[]; canEdit: boolean; canPublish: boolean }
 type Detail = { versions: ConnectorVersion[]; audit: { action: string; at: string; actorId?: string }[] }

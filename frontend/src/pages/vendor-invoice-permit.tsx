@@ -40,7 +40,7 @@ export function VendorInvoicePermit() {
   }
 
   return <Card className="workspace-card workspace-stack">
-    <Link className="text-link" to="/portal/vendor/companies">Back to Companies</Link>
+    <Link className="text-link" to="/portal/admin/companies">Back to Companies</Link>
     <h2>Sales Invoice permit</h2>
     {query.isPending ? <LoadingState /> : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState> : <>
       <Field id="permit-branch" label="Authorization scope">

@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.IO.Compression;
+using System.Xml.Linq;
 using Embm.EFiscal.Api.Modules.Connect;
 using Embm.EFiscal.Api.Modules.Reporting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -112,6 +114,27 @@ public sealed partial class IdentityTenantTests
             (branch is null ? "" : "&branchId=" + branch);
         var result = Assert.Single((await Json(reader, Path(first.Company))).GetProperty("items").EnumerateArray());
         Assert.Equal(document.GetProperty("id").GetGuid(), result.GetProperty("id").GetGuid());
+        var revenuePath = $"/api/bir/reports/revenue?from={invoice.Date:yyyy-MM-dd}&through={invoice.Date:yyyy-MM-dd}&rdo=";
+        var revenue = await Json(reader, revenuePath + "001");
+        var companyRevenue = Assert.Single(revenue.GetProperty("companies").EnumerateArray());
+        Assert.Equal(first.Company, companyRevenue.GetProperty("companyId").GetGuid());
+        Assert.Equal(1, companyRevenue.GetProperty("invoices").GetInt32());
+        Assert.Equal(result.GetProperty("total").GetDecimal() - result.GetProperty("vat").GetDecimal(),
+            companyRevenue.GetProperty("netSales").GetDecimal());
+        Assert.Equal(companyRevenue.GetProperty("netSales").GetDecimal(),
+            Assert.Single(revenue.GetProperty("monthly").EnumerateArray()).GetProperty("netSales").GetDecimal());
+        using var revenueExport = await reader.GetAsync(revenuePath + "001&export=true");
+        Assert.Equal(HttpStatusCode.OK, revenueExport.StatusCode);
+        Assert.Equal(Modules.MasterData.MasterSpreadsheet.ExcelMediaType, revenueExport.Content.Headers.ContentType?.MediaType);
+        using (var archive = new ZipArchive(await revenueExport.Content.ReadAsStreamAsync()))
+        using (var sheet = archive.GetEntry("xl/worksheets/sheet1.xml")!.Open())
+        {
+            XNamespace xml = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            var net = Assert.Single(XDocument.Load(sheet).Descendants(xml + "c"), cell => (string?)cell.Attribute("r") == "J2");
+            Assert.Equal(companyRevenue.GetProperty("netSales").GetDecimal(), (decimal)net.Element(xml + "v")!);
+        }
+        await Expect(reader.GetAsync(revenuePath + "009"), HttpStatusCode.NotFound);
+        await Expect(districtReader.GetAsync(revenuePath + "001"), HttpStatusCode.NotFound);
         var drillDown = Assert.Single((await Json(reader, Path(first.Company) + "&documentId=" + result.GetProperty("id").GetGuid()))
             .GetProperty("items").EnumerateArray());
         Assert.Equal(result.GetProperty("number").GetString(), drillDown.GetProperty("number").GetString());
@@ -154,6 +177,7 @@ public sealed partial class IdentityTenantTests
         await Expect(Mutate(admin, $"{root}/{second}/bir-access/grants/{grant}/revoke"), HttpStatusCode.NotFound);
         await Expect(Mutate(admin, $"{access}/grants/{grant}/revoke"), HttpStatusCode.NoContent);
         await Expect(reader.GetAsync(Path(first.Company)), HttpStatusCode.NotFound);
+        await Expect(reader.GetAsync(revenuePath + "001"), HttpStatusCode.NotFound);
         await Expect(reader.GetAsync(auditPath), HttpStatusCode.NotFound);
         await Expect(admin.GetAsync(evidencePath), HttpStatusCode.OK);
         Assert.Empty((await Json(reader, "/api/bir/grants")).GetProperty("items").EnumerateArray());

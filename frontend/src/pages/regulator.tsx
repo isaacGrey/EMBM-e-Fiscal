@@ -7,6 +7,7 @@ import { WorkspaceAppearance } from '@/components/workspace-appearance'
 import { ScrollTable } from './connect'
 import { AccountShell } from './identity'
 import { birAvailability, BirAccessUnavailable } from './portals'
+import { RegulatorRevenue } from './regulator-revenue'
 
 const categories = {
   company: 'Taxpayer and registered branches',
@@ -63,7 +64,8 @@ function RegulatorRecords({ initialRdo, userId }: { initialRdo: string; userId: 
   const [preview, setPreview] = useState<string>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const districts = [...new Set([rdoFilter, ...(grants.data?.items.map(item => item.rdoCode) ?? [])].filter(Boolean))].sort()
+  const districts = [...new Set(grants.data?.items.map(item => item.rdoCode))].sort()
+  const hasRevenue = grants.data?.items.some(item => item.rdoCode === rdoFilter && item.categories.includes('documents'))
   const queryName = companySearch.trim().toLocaleLowerCase()
   const eligible = grants.data?.items.filter(item => item.rdoCode === rdoFilter &&
     (!queryName || (item.companyName + ' ' + (item.branchName ?? '')).toLocaleLowerCase().includes(queryName))) ?? []
@@ -120,7 +122,7 @@ function RegulatorRecords({ initialRdo, userId }: { initialRdo: string; userId: 
     finally { setBusy(false) }
   }
 
-  return <AccountShell title="BIR Read-Only Portal" description="Synthetic regulator workspace for scoped record review." wide>
+  return <AccountShell title="BIR Portal" description="Synthetic regulator workspace for scoped record review." wide>
     <div className="connect-stack">
       <div className="connect-actions"><Badge>Development fixture</Badge><WorkspaceAppearance key={userId} userId={userId} />
         <Button variant="light" disabled={busy} onClick={() => void signOut()}>Sign Out</Button></div>
@@ -134,6 +136,7 @@ function RegulatorRecords({ initialRdo, userId }: { initialRdo: string; userId: 
           value={companySearch} disabled={!rdoFilter} onChange={event => { setCompanySearch(event.target.value); setSearch(undefined); setError('') }} /></Field>
       </div>
       {error && <ErrorState>{error}</ErrorState>}
+      {hasRevenue && <RegulatorRevenue key={rdoFilter} rdo={rdoFilter} />}
       {grants.isPending ? <LoadingState label="Loading active grants" /> : grants.isError ? <ErrorState>{errorMessage(grants.error)}</ErrorState> :
         !rdoFilter && districts.length ? <EmptyState title="Choose an assigned RDO">Select the district to see its authorized companies.</EmptyState> :
         !grant ? <EmptyState title={!grants.data.items.length ? 'No active grants' : queryName ? 'No matching client companies' : 'No active grants for this RDO'}>

@@ -43,7 +43,7 @@ export function BirSignIn() {
       <Brand /><BackHome />
       <Card className="sign-in-card">
         <span className="icon-tile"><ShieldCheck size={23} /></span>
-        <h1>BIR Read-Only Portal</h1>
+        <h1>BIR Portal</h1>
         <p>{enabled ? 'Sign in with a synthetic regulator account.' : 'Regulator access requires formal authorization. Sign-in is disabled.'}</p>
         <form onSubmit={event => void signIn(event)}><fieldset disabled={busy}>
           <Field id="bir-user" label={enabled ? 'Synthetic regulator email' : 'Authorized government email or user ID'}>
@@ -74,7 +74,7 @@ export function BirAccessUnavailable() {
     <div className="access-wrap sign-in-wrap">
       <Brand /><BackHome />
       <Card className="sign-in-card">
-        <h1>BIR Read-Only Portal</h1>
+        <h1>BIR Portal</h1>
         <EmptyState title="Access unavailable">Regulator access requires formal authorization.</EmptyState>
         <Button asChild><Link to="/bir/sign-in">Sign In</Link></Button>
       </Card>
