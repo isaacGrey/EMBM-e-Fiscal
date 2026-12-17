@@ -65,7 +65,7 @@ export function BirSignIn() {
           <Field id="bir-rdo" label="Revenue District Office (RDO)">
             <Select id="bir-rdo" name="rdo" defaultValue="" disabled={!canSignIn} required>
               <option value="" disabled>Choose an RDO</option>
-              {rdos.data?.map(office => <option key={office.code} value={office.code}>{office.code} Â· {office.name}</option>)}
+              {rdos.data?.map(office => <option key={office.code} value={office.code}>{office.code}{' \u00B7 '}{office.name}</option>)}
             </Select>
           </Field>
           {enabled && rdos.isError && <ErrorState>{errorMessage(rdos.error)}</ErrorState>}
