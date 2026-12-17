@@ -84,8 +84,10 @@ internal sealed class DocumentRelationships(EfiscalDbContext db, IExternalSalesO
         var remaining = order is not null
             ? order.Lines.ToDictionary(x => x.Id.ToString(), x => (x.ItemId, Available: BaseQuantity(x.Quantity, x.BaseFactor) - committedUsed.GetValueOrDefault(x.Id).Quantity))
             : imported!.Lines.ToDictionary(x => x.Key, x => (x.ItemId, Available: BaseQuantity(x.Quantity, x.Factor) - importedUsed.GetValueOrDefault(x.Key)));
-        Need(order is null || order.CustomerId == document.CustomerId && order.Currency == document.Currency && order.Date <= document.Date,
-            "sourceDocumentId", "The invoice must match the order customer and currency and use a date on or after the order.");
+        Need(order is null || order.CustomerId == document.CustomerId && order.Date <= document.Date,
+            "sourceDocumentId", "The invoice must match the order customer and use a date on or after the order.");
+        Need(order is null || order.Currency == document.Currency || inputs.All(line => !string.IsNullOrWhiteSpace(line.UnitPrice)),
+            "currency", "Enter a unit price for each line in the invoice currency.");
         Need(imported is null || imported.CustomerId == document.CustomerId && imported.Currency == document.Currency
             && (!imported.BranchId.HasValue || imported.BranchId == document.BranchId) && DateOnly.FromDateTime(imported.SourceAt.UtcDateTime) <= document.Date, "externalOrderKey",
             "Use the source order’s customer, currency and applicable branch. Date the invoice on or after the order.");

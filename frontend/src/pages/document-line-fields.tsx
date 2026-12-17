@@ -57,9 +57,9 @@ export function DiscountSelections({ id, label, base, values, change, presets }:
   </div>
 }
 
-export function DocumentLineFields({ line, index, type, master, menu, source, linked, canEditVatPricing, amountOnly, calculated, showCwt, fixedVatLocked, change, remove, insert }: {
+export function DocumentLineFields({ line, index, type, master, menu, source, linked, canEditVatPricing, canChangeInclusiveVatCode, amountOnly, calculated, showCwt, fixedVatLocked, change, remove, insert }: {
   line: LineDraft; index: number; type: DocumentType; master: string; menu?: MasterMenu; source?: SourceLine
-  linked: boolean; canEditVatPricing: boolean; amountOnly: boolean; calculated?: DocumentLine; showCwt?: boolean; fixedVatLocked?: boolean
+  linked: boolean; canEditVatPricing: boolean; canChangeInclusiveVatCode: boolean; amountOnly: boolean; calculated?: DocumentLine; showCwt?: boolean; fixedVatLocked?: boolean
   change: (value: Partial<LineDraft>) => void; remove?: () => void; insert?: () => void
 }) {
   const id = 'document-line-' + line.key
@@ -154,7 +154,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           </Select>
         </Field>
         <Field id={id + '-tax'} label={'VAT code for line ' + (index + 1)}>
-          <Select id={id + '-tax'} value={vatCode} disabled={fixedVatLocked || line.vatPricing === 'Inclusive'}
+          <Select id={id + '-tax'} value={vatCode} disabled={fixedVatLocked || line.vatPricing === 'Inclusive' && !canChangeInclusiveVatCode}
             onChange={event => change({ vatCodeSelection: event.target.value, taxGroupId: '', vatBasis: '',
               ...(event.target.value !== 'VAT' && canEditVatPricing ? { vatPricing: 'Exclusive' } : {}) })}>
             <option value="" disabled>Select VAT code</option>

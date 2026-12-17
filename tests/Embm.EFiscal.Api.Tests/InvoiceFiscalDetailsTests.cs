@@ -148,6 +148,8 @@ public sealed partial class IdentityTenantTests
         var master = MasterPath(company.Subscriber, company.Company);
         var term = await Add(owner, master, "payment-terms", "NET30",
             new { days = "30", method = "CalendarDays" });
+        var usd = await Add(owner, master, "currencies", "USD", new { precision = "2" });
+        await Add(owner, master, "exchange-rates", "USD-ORDER", new { currency = usd, rate = "58.50", date = "2026-11-01", source = "Synthetic rate" });
         var orderClass = await Add(owner, master, "dimensions", "ORDER", new { dimensionType = "Class" });
         var invoiceClass = await Add(owner, master, "dimensions", "INVOICE", new { dimensionType = "Class" });
         var order = Input(company, "SalesOrder");
@@ -211,6 +213,19 @@ public sealed partial class IdentityTenantTests
         Assert.Equal("2.5", editedTotals.GetProperty("incomeWithholding").GetString());
         Assert.Equal("0", editedTotals.GetProperty("vatWithholding").GetString());
         Assert.Equal("53.5", editedTotals.GetProperty("amountDue").GetString());
+        var foreignCurrency = edited with
+        {
+            Currency = "USD",
+            Lines = [edited.Lines![0] with { WhtRate = null, UnitPrice = "10" }]
+        };
+        var foreignPreview = await DocPreview(owner, company, "SalesInvoice", foreignCurrency);
+        Assert.Equal("USD", foreignPreview.GetProperty("currency").GetString());
+        Assert.Equal(saved.GetProperty("id").GetGuid(), foreignPreview.GetProperty("sourceDocumentId").GetGuid());
+        Assert.Equal("5.6", foreignPreview.GetProperty("totals").GetProperty("amountDue").GetString());
+        await Expect(Mutate(owner, company.Path + "/SalesInvoice/preview", foreignCurrency with
+        {
+            Lines = [foreignCurrency.Lines![0] with { UnitPrice = null }]
+        }), HttpStatusCode.BadRequest);
         var committed = await CommitDocument(owner, company, "SalesInvoice", edited, editedPreview);
         var detail = await Json(owner, company.Path + "/SalesInvoice/" + committed.GetProperty("id").GetGuid());
         var header = detail.GetProperty("header");

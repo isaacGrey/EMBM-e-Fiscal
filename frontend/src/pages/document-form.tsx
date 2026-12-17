@@ -307,6 +307,20 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     if (!order && enteredCustomer) setOfferSources(true)
   }
 
+  function changeCurrency(value: string) {
+    if (value === currency) return
+    modify()
+    setCurrency(value)
+    const nextCurrency = value || sourceCurrency
+    if (!nativeOrderInvoice || nextCurrency === (currency || sourceCurrency)) return
+    setPriceListId('')
+    if (nextCurrency !== 'PHP') setCreditableVatWithholding(false)
+    setLines(previous => previous.map(line => ({
+      ...line, unitPrice: '', whtRate: nextCurrency === 'PHP' ? line.whtRate : '',
+      manualDiscount: line.manualDiscount?.method === 'Fixed' ? null : line.manualDiscount,
+    })))
+  }
+
   function changeHeader(key: keyof typeof header, value: string) {
     modify(); setHeader(previous => ({ ...previous, [key]: value }))
   }
@@ -326,7 +340,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       action: order ? 'CommitOnly' : 'CommitAndSend', date, branchId,
       customerId: optional(enteredCustomer), classId: optional(chosenClass),
       keepSourceClass: nativeOrderInvoice ? false : undefined,
-      currency: sourcing === 'direct' ? optional(currency) : null, priceListId: credit ? null : optional(priceListId), paymentTermId: credit || salePayment === 'Cash' ? null : optional(paymentTermId),
+      currency: sourcing === 'direct' || nativeOrderInvoice ? optional(currency) : null,
+      priceListId: credit ? null : optional(priceListId), paymentTermId: credit || salePayment === 'Cash' ? null : optional(paymentTermId),
       salePayment: type === 'SalesInvoice' ? optional(salePayment) : null,
       sourceDocumentId: sourcing === 'internal' ? optional(sourceId) : null, externalOrderKey: sourcing === 'external' && !credit ? external.data?.key : null,
       historicalInvoiceReferenceId: sourcing === 'external' && credit ? external.data?.key : null,
@@ -370,6 +385,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     if (!decimalPattern.test(quantity) || Number(quantity) <= 0)
       messages.push(row + (amountOnly ? 'Enter a credit amount greater than zero.' : 'Enter a quantity greater than zero.'))
     if (!credit && price && !decimalPattern.test(price)) messages.push(row + 'Enter a non-negative unit price.')
+    if (nativeOrderInvoice && currency && sourceCurrency && currency !== sourceCurrency && !price)
+      messages.push(row + 'Enter a unit price in ' + currency + '.')
     if (!credit && sourcing === 'direct' && line.vatPricing === 'Exclusive' && !line.vatCodeSelection && !line.taxGroupId)
       messages.push(row + 'Select 12%, ZRT, EXT or NVT.')
     if (line.manualDiscount) {
@@ -538,11 +555,12 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                     choose={changeBranch} />
                 </Field>
                 <Field id="doc-currency" label="Currency">
-                  {sourcing === 'direct' ? <SearchDropdown id="doc-currency" label="Currency" value={currency}
-                    emptyLabel={defaultCurrencyLabel} onSearch={() => {}}
+                  {sourcing === 'direct' || nativeOrderInvoice ? <SearchDropdown id="doc-currency" label="Currency"
+                    value={currency || (nativeOrderInvoice ? sourceCurrency ?? '' : '')}
+                    emptyLabel={nativeOrderInvoice ? 'From Sales Order' : defaultCurrencyLabel} onSearch={() => {}}
                     options={[{ value: 'PHP', label: 'PHP · Philippine Peso' },
                       ...options.currencies.filter(choice => choice.code !== 'PHP').map(choice => ({ value: choice.code, label: choice.code + ' · ' + choice.name }))]}
-                    choose={value => { modify(); setCurrency(value) }} />
+                    choose={changeCurrency} />
                     : <Input id="doc-currency" readOnly value={sourceCurrency ?? ''} placeholder="From source" />}
                 </Field>
                 <div className="doc-class-with-cwt">
@@ -626,6 +644,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} calculated={review?.lines.find(result => result.position === index + 1)} type={type} master={master} menu={menu.data} showCwt={showCwht}
                 fixedVatLocked={!!external.data?.marketplace}
                 linked={sourcing !== 'direct'} canEditVatPricing={sourcing === 'direct' || nativeOrderInvoice}
+                canChangeInclusiveVatCode={nativeOrderInvoice}
                 insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined}
                 source={line.sourceLineId ? linked.data?.lines.find(x => x.id === line.sourceLineId) :
                   credit && line.externalLineKey ? externalCreditLine(line.externalLineKey) : undefined} amountOnly={amountOnly}
