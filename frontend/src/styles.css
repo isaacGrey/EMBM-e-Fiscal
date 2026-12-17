@@ -68,7 +68,7 @@ button, select, summary { cursor: pointer; }
 .skip-link { position: fixed; top: 10px; left: 12px; transform: translateY(-150%); z-index: 10; padding: 12px 16px; background: white; border-radius: 8px; }
 .skip-link:not(:focus) { clip-path: inset(50%); opacity: 0; pointer-events: none; }
 .skip-link:focus { transform: none; }
-.money, .workspace-metrics strong, .estimator dd { font-variant-numeric: tabular-nums; }
+.money, .estimator dd { font-variant-numeric: tabular-nums; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 42px; padding: 0 16px; border: 1px solid transparent; border-radius: 8px; font-size: 14px; font-weight: 650; line-height: 1.2; white-space: nowrap; text-decoration: none; }
 .button-primary { background: var(--action); color: white; }
 .button-primary:hover:not(:disabled) { background: var(--action-hover); }
@@ -121,7 +121,8 @@ th, td { white-space: nowrap; }
 .header-actions { gap: 7px; }
 .menu-toggle, .mobile-nav { display: none; }
 .hero { color: white; position: relative; isolation: isolate; overflow: hidden; }
-.hero-grid { display: grid; grid-template-columns: .88fr 1.12fr; gap: clamp(24px, 4vw, 60px); align-items: center; padding-block: 64px 67px; }
+.hero-grid { padding-block: clamp(42px, 7vw, 100px); }
+.hero-copy { max-width: 48rem; }
 .hero-kicker { display: inline-flex; align-items: center; gap: 8px; font-size: 10px; font-weight: 750; letter-spacing: .14em; color: #b7cbf1; background: #c3d9ff0c; border: 1px solid #abc9ff32; border-radius: 99px; padding: 7px 11px; }
 .hero-kicker i { width: 7px; height: 7px; border-radius: 50%; background: #43cfbc; }
 .hero h1 { font-size: clamp(40px, 3.7vw, 55px); line-height: 1.1; letter-spacing: -.05em; word-spacing: .045em; margin: 22px 0 21px; font-weight: 800; }
@@ -136,43 +137,6 @@ th, td { white-space: nowrap; }
 .benefit-inner span { display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; }
 .benefit-inner span + span { border-left: 1px solid var(--dark-border); }
 .benefit-inner svg { color: #8fa9f5; flex: none; }
-
-.workspace { min-width: 0; border: 1px solid #cfdaed; border-radius: 14px; overflow: hidden; background: #f6f8fc; color: var(--color-ink); text-align: left; }
-.hero .workspace { box-shadow: 0 18px 45px #030b1980; }
-.workspace-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 41px; padding: 0 14px; background: white; border-bottom: 1px solid var(--color-line); font-size: 11px; font-weight: 670; }
-.workspace-bar > span:first-child { display: flex; align-items: center; gap: 8px; }
-.workspace-bar svg { color: var(--color-secondary); }
-.workspace-body { display: grid; grid-template-columns: 136px minmax(0, 1fr); }
-.workspace-nav { display: flex; flex-direction: column; gap: 4px; padding: 12px 8px; background: white; border-right: 1px solid var(--color-line); font-size: 9px; color: #4d5e78; }
-.workspace-nav > div { display: flex; gap: 6px; align-items: center; border-radius: 5px; padding: 6px; white-space: nowrap; font-weight: 550; }
-.workspace-nav > div svg { flex: none; }
-.workspace-nav > .workspace-team { padding: 0 1px 8px; color: var(--color-ink); font-weight: 690; }
-.team-avatar { display: grid; place-items: center; flex: none; width: 24px; height: 24px; background: #e7edff; color: #3654d8; border-radius: 6px; font-size: 12px; }
-.workspace-team small { color: #64748b; font-size: 8px; display: block; font-weight: 550; }
-.workspace-label { margin: 8px 6px 1px; color: #64748b; font-size: 8px; font-weight: 650; letter-spacing: .07em; }
-.workspace-nav-current { background: #edf1ff; color: #3654d8; }
-.workspace-help { margin-top: auto; }
-.workspace-main { min-width: 0; padding: 15px; }
-.workspace-heading { display: flex; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 11px; }
-.workspace-heading h2 { font-size: 20px; }
-.workspace-heading p { margin-top: 4px; font-size: 9px; color: var(--color-secondary); }
-.workspace-period { display: inline-flex; align-items: center; gap: 5px; background: white; border: 1px solid var(--color-line); border-radius: 5px; padding: 5px 6px; white-space: nowrap; font-size: 8px; }
-.workspace-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.workspace-metrics > div, .workspace-chart, .workspace-recent { background: white; border: 1px solid var(--color-line); border-radius: 8px; }
-.workspace-metrics > div { padding: 9px; min-width: 0; }
-.workspace-metrics > div > span, .workspace-metrics small { display: block; color: #4e617a; font-size: 9px; }
-.workspace-metrics strong { display: block; font-size: clamp(13px, 1.25vw, 19px); font-weight: 720; letter-spacing: -.055em; margin: 3px 0; }
-.workspace-metrics small { display: flex; align-items: center; gap: 3px; font-size: 8px; }
-.workspace-metrics small svg { color: #117c66; flex: none; }
-.workspace-chart { margin-top: 9px; min-width: 0; padding: 8px 9px 3px; }
-.workspace-chart > div:first-child { display: flex; align-items: center; justify-content: space-between; padding: 0 0 3px; font-size: 10px; }
-.workspace-chart > div:first-child span { display: flex; align-items: center; gap: 4px; color: var(--color-secondary); font-size: 8px; }
-.workspace-chart i { width: 6px; height: 6px; border-radius: 50%; background: var(--action); }
-.workspace-recent { margin-top: 9px; padding: 8px 9px 3px; font-size: 10px; }
-.workspace-recent th, .workspace-recent td { border-bottom: 1px solid #edf1f7; padding: 4px 4px; font-size: 9px; }
-.workspace-recent tr:last-child td { border-bottom: 0; }
-.workspace-recent th { color: #52647e; font-weight: 620; }
-.workspace-recent .badge { font-size: 8px; padding: 1px 5px; }
 
 .section { background: white; padding-block: 80px; scroll-margin-top: 12px; }
 .section-tint { background: var(--color-porcelain); }
@@ -286,11 +250,6 @@ th, td { white-space: nowrap; }
 @media (max-width: 1100px) {
   .container { width: calc(100% - 56px); }
   .desktop-nav { gap: 13px; }
-  .hero-grid { grid-template-columns: .9fr 1.1fr; gap: 23px; }
-  .workspace-body { grid-template-columns: 117px minmax(0, 1fr); }
-  .workspace-nav { padding-inline: 5px; }
-  .workspace-team > svg { display: none; }
-  .workspace-main { padding: 10px; }
   .integration-card { grid-template-columns: auto 1fr; }
   .integration-card .badge { justify-self: start; grid-column: 2; }
 }
@@ -299,11 +258,9 @@ th, td { white-space: nowrap; }
   .menu-toggle { display: inline-grid; }
   .mobile-nav { display: grid; gap: 2px; padding: 5px 28px 14px; border-top: 1px solid var(--dark-border); }
   .mobile-nav a { display: flex; align-items: center; gap: 9px; padding: 9px 5px; color: #d7e2f3; font-size: 14px; }
-  .hero-grid { grid-template-columns: 1fr; gap: 28px; padding-block: 43px; }
 
   .hero h1 { font-size: clamp(40px, 7.5vw, 60px); }
 
-  .workspace-metrics strong { font-size: 17px; }
   .section { padding-block: 61px; }
   .feature-card { padding: 17px; }
   .feature-card h3 { font-size: 18px; }
@@ -321,12 +278,6 @@ th, td { white-space: nowrap; }
   .hero-actions { margin-top: 20px; gap: 8px; }
   .hero-actions .button { padding-inline: 10px; font-size: 13px; min-height: 43px; }
   .hero-note { margin-top: 16px; }
-  .workspace-body { grid-template-columns: minmax(0, 1fr); }
-  .workspace-nav, .workspace-period { display: none; }
-  .workspace-heading h2 { font-size: 18px; }
-  .workspace-metrics { gap: 5px; }
-  .workspace-metrics > div { padding: 6px; }
-  .workspace-metrics strong { font-size: clamp(12px, 4vw, 17px); }
   .benefit-inner { gap: 7px; padding-block: 12px; }
   .benefit-inner span { gap: 4px; flex-direction: column; text-align: center; font-size: 10px; padding-inline: 3px; }
   .benefit-inner svg { width: 15px; height: 15px; }
@@ -353,7 +304,6 @@ th, td { white-space: nowrap; }
 .public-header :is(.desktop-nav, .mobile-nav) a { color: var(--color-ink); }
 .public-header :is(.desktop-nav, .mobile-nav) a:hover { color: var(--action); }
 .hero { color: var(--color-ink); background: white; }
-.hero .workspace { box-shadow: none; }
 .hero h1 { font-size: clamp(32px, 3.4vw, 48px); }
 .hero h1 em, .hero-note svg { color: var(--action); }
 .hero-copy > p, .hero-note { color: var(--color-secondary); }

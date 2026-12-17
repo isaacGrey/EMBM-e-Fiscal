@@ -1,6 +1,5 @@
 import { ArrowDown, ArrowRight, LockKeyhole } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { WorkspacePreview } from '@/components/workspace-preview'
 import { Button } from '@/components/ui'
 import { FeatureCards, FrequentlyAskedQuestions, IntegrationCards, SectionIntro } from '@/components/public-content'
 
@@ -15,7 +14,6 @@ export function Home() {
           <div className="hero-actions"><Button asChild><Link to="/request-connection">Request a connection <ArrowRight size={18} /></Link></Button>
             <Button variant="secondary" asChild><a href="#product">Explore e-Invoicing <ArrowDown size={15} /></a></Button></div>
         </div>
-        <WorkspacePreview />
       </div>
     </section>
     <section className="section" id="product"><div className="container">

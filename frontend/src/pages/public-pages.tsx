@@ -46,7 +46,7 @@ export function HowItWorks() {
     <section className="section section-tint"><div className="container">
       <SectionIntro label="COMPANY ONBOARDING" title="Set up and issue electronic invoices" text="Company onboarding, connector setup, and live invoice issuance will follow the verified account workflow." />
       <WorkflowSteps />
-      <Link className="text-link section-link" to="/preview/client">View the sample invoice workspace <ArrowRight size={16} /></Link>
+      <Link className="text-link section-link" to="/sign-in">Sign in to your workspace <ArrowRight size={16} /></Link>
     </div></section>
   </main>
 }

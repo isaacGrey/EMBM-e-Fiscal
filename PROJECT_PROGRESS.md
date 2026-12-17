@@ -854,3 +854,7 @@ The transaction forms use line items for discount selection and show a single bu
 ## Homepage and transaction layout
 
 The homepage puts the connection request, product features, integrations, and FAQs first. The dedicated workflow page holds the walkthrough, and the homepage keeps the BIR transmission status visible. Sales Orders, Sales Invoices, and Credit Memos use wider controls and switch from aligned columns to labeled rows according to the space available in the workspace. The frontend build and Edge checks passed at desktop, tablet, and mobile widths.
+
+## Production surface cleanup
+
+The homepage and sign-in pages no longer show a sample workspace. The retired preview URL sends users to client sign-in. The BIR portal uses the production API origin and shows an access screen while formal authorization is pending. Local Development retains its isolated fixtures. On the production host, retire the legacy demonstration proxy and disable the separate synthetic BIR service while retaining its data and rollback files. The frontend build and six public-layout checks passed at desktop, tablet, and mobile widths.

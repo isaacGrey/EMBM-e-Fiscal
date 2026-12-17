@@ -58,18 +58,16 @@ export function currentUser() {
 
 export const sessionQuery = { queryKey: ['account-session'], queryFn: currentUser, retry: false } as const
 
-const birApiRoot = import.meta.env.VITE_BIR_DEMO === '1' ? '/bir-demo-api' : '/api'
-
 export async function birApi<T = void>(path: string, method = 'GET', payload?: unknown): Promise<T> {
-  return readResponse<T>(await accountRequest(path, method, payload, birApiRoot))
+  return readResponse<T>(await accountRequest(path, method, payload))
 }
 
 export function birApiBlob(path: string): Promise<Blob> {
-  return apiBlob(path, 'GET', undefined, birApiRoot)
+  return apiBlob(path, 'GET')
 }
 
 export const birSessionQuery = {
-  queryKey: ['bir-session', birApiRoot], queryFn: () => accountSession(birApiRoot), retry: false,
+  queryKey: ['bir-session'], queryFn: () => accountSession(), retry: false,
 } as const
 
 export type Subscriber = { id: string; name: string; planId: string; billing: 'monthly' | 'annual' | 'manual'; status: string; roleId: string; companyLimit: number; userLimit: number; developmentFixture: boolean }

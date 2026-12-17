@@ -165,13 +165,12 @@ export function GetStarted() {
       </div> : <Card className="registration-card choose-plan">
         <h2>Choose a subscription</h2>
         {invalid && <ErrorState>This plan or billing option is unavailable. Choose an option from Pricing.</ErrorState>}
-        <p>Compare monthly and annual plans, or explore the sample e-Invoicing workspace.</p>
+        <p>Compare monthly and annual plans.</p>
         <div className="access-actions">
           {catalog.data?.testOffers?.map(plan => <Button key={plan.id} asChild><Link to={'/get-started?plan=' + plan.id + '&billing=annual'}>
             {plan.name}
           </Link></Button>)}
           <Button asChild><Link to={pricingUrl(billing)}>Browse pricing <ArrowRight size={16} /></Link></Button>
-          <Button variant="light" asChild><Link to="/preview/client">Explore sample workspace</Link></Button>
         </div>
       </Card>}
     </div></section>

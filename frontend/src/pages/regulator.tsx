@@ -6,7 +6,7 @@ import { birApi, birApiBlob, birSessionQuery, errorMessage, manilaDate, manilaTi
 import { WorkspaceAppearance } from '@/components/workspace-appearance'
 import { ScrollTable } from './connect'
 import { AccountShell } from './identity'
-import { birAvailability, PortalLayout } from './portals'
+import { birAvailability, BirAccessUnavailable } from './portals'
 
 const categories = {
   company: 'Taxpayer and registered branches',
@@ -47,7 +47,7 @@ export function BirWorkspace() {
   const { state } = useLocation()
   const initialRdo = typeof state?.rdo === 'string' && /^[0-9]{3}[A-Z]?$/.test(state.rdo) ? state.rdo : ''
   if (availability.isPending || availability.data?.enabled && session.isPending) return <LoadingState />
-  if (!availability.data?.enabled || session.data?.kind !== 'Regulator') return <PortalLayout role="bir" />
+  if (!availability.data?.enabled || session.data?.kind !== 'Regulator') return <BirAccessUnavailable />
   return <RegulatorRecords initialRdo={initialRdo} userId={session.data.id} />
 }
 

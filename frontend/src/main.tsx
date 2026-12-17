@@ -30,7 +30,6 @@ const VendorWorkspace = lazy(() => import('@/pages/vendor-workspace').then(modul
 const ClientWorkspace = lazy(() => import('@/pages/workspace').then(module => ({ default: module.ClientWorkspace })))
 const BirSignIn = lazy(() => import('@/pages/portals').then(module => ({ default: module.BirSignIn })))
 const BirWorkspace = lazy(() => import('@/pages/regulator').then(module => ({ default: module.BirWorkspace })))
-const PortalLayout = lazy(() => import('@/pages/portals').then(module => ({ default: module.PortalLayout })))
 const queryClient = new QueryClient()
 
 function LegacyPurchase({ registration = false }: { registration?: boolean }) {
@@ -85,7 +84,7 @@ function App() {
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/invitation" element={<Invitation />} />
         <Route path="/portal/client/*" element={<ClientWorkspace />} />
-        <Route path="/preview/client" element={<PortalLayout role="client" />} />
+        <Route path="/preview/client" element={<Navigate to="/sign-in" replace />} />
         <Route path="/portal/vendor" element={<VendorWorkspace />} />
         {['subscribers', 'connection-requests', 'companies', 'client-users', 'subscriptions', 'credits', 'bir-access', 'fiscal-defaults', 'system', 'security', 'platform', 'official-email'].map(section =>
           <Route key={section} path={'/portal/vendor/' + section} element={<VendorWorkspace />} />)}

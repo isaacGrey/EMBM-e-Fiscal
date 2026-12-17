@@ -22,10 +22,8 @@ test('homepage renders, and section navigation and FAQs work', async ({ page }, 
 
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Electronic Invoicing, Built for the Philippines.' })).toBeVisible()
-  await expect(page.getByText('Sample data', { exact: true })).toBeVisible()
+  await expect(page.getByText('Sample data', { exact: true })).toHaveCount(0)
   await page.evaluate(() => document.fonts.ready.then(() => undefined))
-  await expect(page.locator('.workspace-chart .recharts-line-curve')).toBeVisible()
-  await expect(page.locator('.workspace-chart').getByText('Mon', { exact: true })).toBeVisible()
   await expect(page.locator('.hero').getByRole('link', { name: 'Request a connection' })).toBeVisible()
   const metrics = Object.fromEntries((await devTools.send('Performance.getMetrics')).metrics.map(metric => [metric.name, metric.value]))
   console.log(testInfo.project.name, 'browser script duration (s):', metrics.ScriptDuration, 'layout duration (s):', metrics.LayoutDuration)
@@ -67,7 +65,7 @@ test('homepage renders, and section navigation and FAQs work', async ({ page }, 
   expect(faults).toEqual([])
 })
 
-test('connection request and sample client portal are reachable', async ({ page }) => {
+test('connection request and client sign-in are reachable', async ({ page }) => {
   await page.goto('/')
   await page.locator('.hero').getByRole('link', { name: 'Request a connection' }).click()
   await expect(page.getByRole('heading', { name: 'Request a connection' })).toBeVisible()
@@ -87,13 +85,10 @@ test('connection request and sample client portal are reachable', async ({ page 
   await classification.selectOption('Corporation')
   await expect(page.getByLabel('Specify business classification')).toHaveCount(0)
   await page.goto('/how-it-works')
-  await page.getByRole('link', { name: 'View the sample invoice workspace' }).click()
-  await expect(page.getByText('Local API healthy')).toBeVisible()
-  await page.getByRole('button', { name: 'About this preview' }).click()
-  await expect(page.getByRole('dialog', { name: 'About this preview' })).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toBeHidden()
-  await page.getByRole('link', { name: 'Sign In' }).click()
+  await page.getByRole('link', { name: 'Sign in to your workspace' }).click()
+  await expect(page).toHaveURL(/\/sign-in$/)
+  await page.goto('/preview/client')
+  await expect(page).toHaveURL(/\/sign-in$/)
   await expect(page.getByRole('heading', { name: 'Client Business Portal' })).toBeVisible()
   await expect(page.getByLabel(/RDO/)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Sign In' })).toBeEnabled()
@@ -101,7 +96,7 @@ test('connection request and sample client portal are reachable', async ({ page 
   await expect(page.getByRole('heading', { name: 'Forgot Password' })).toBeVisible()
 })
 
-test('privileged previews expose no records and government sign-in remains gated', async ({ page }) => {
+test('privileged portals expose no records and government sign-in remains gated', async ({ page }) => {
   await page.goto('/portal/vendor')
   await expect(page.getByRole('table')).toHaveCount(0)
   await page.getByRole('link', { name: 'Sign In', exact: true }).click()
