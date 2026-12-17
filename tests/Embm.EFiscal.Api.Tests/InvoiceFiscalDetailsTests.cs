@@ -145,11 +145,16 @@ public sealed partial class IdentityTenantTests
     {
         using var owner = await BillingBuyer();
         var company = await PaidCompany(owner, "ORDER-WHT");
+        var term = await Add(owner, MasterPath(company.Subscriber, company.Company), "payment-terms", "NET30",
+            new { days = "30", method = "CalendarDays" });
         var order = Input(company, "SalesOrder");
         var line = order.Lines![0] with { TaxGroupId = null, DiscountGroupIds = [] };
         var selected = order with
         {
             CreditableVatWithholding = true,
+            AllowPartial = true,
+            PaymentTermId = term,
+            PurchaseOrderReference = "ORDER-REFERENCE",
             Lines = [line with { VatPricing = "Inclusive", UnitPrice = "112", WhtRate = 2m, ManualDiscount = new("Percentage", "10") },
                 line with { VatPricing = "Exclusive", VatCode = "VAT", UnitPrice = "100", ManualDiscount = new("Fixed", "15") }]
         };
@@ -167,6 +172,28 @@ public sealed partial class IdentityTenantTests
         Assert.Equal("VAT", savedLine.GetProperty("vatCodeSelection").GetString());
         Assert.Equal("10", savedLine.GetProperty("manualDiscount").GetProperty("value").GetString());
         Assert.Equal("1.8", savedLine.GetProperty("incomeWithholding").GetString());
+        var defaults = savedSource.GetProperty("invoiceDefaults");
+        Assert.True(defaults.GetProperty("creditableVatWithholding").GetBoolean());
+        Assert.Equal(term, defaults.GetProperty("paymentTermId").GetGuid());
+        Assert.Equal("ORDER-REFERENCE", defaults.GetProperty("purchaseOrderReference").GetString());
+        Assert.Equal(2m, savedLine.GetProperty("whtRate").GetDecimal());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, savedSource.GetProperty("lines")[1].GetProperty("whtRate").ValueKind);
+        var invoice = Input(company, "SalesInvoice") with
+        {
+            SourceDocumentId = saved.GetProperty("id").GetGuid(),
+            PaymentTermId = defaults.GetProperty("paymentTermId").GetGuid(),
+            CreditableVatWithholding = defaults.GetProperty("creditableVatWithholding").GetBoolean(),
+            Lines = [line with { SourceLineId = savedLine.GetProperty("id").GetGuid(), Quantity = "0.5",
+                UnitPrice = savedLine.GetProperty("unitPrice").GetString(), VatCode = savedLine.GetProperty("vatCodeSelection").GetString(),
+                WhtRate = savedLine.GetProperty("whtRate").GetDecimal(), ManualDiscount = new("Percentage", "10") }]
+        };
+        var linkedPreview = await DocPreview(owner, company, "SalesInvoice", invoice);
+        Assert.Equal("2026-12-01", linkedPreview.GetProperty("dueDate").GetString());
+        var invoiceTotals = linkedPreview.GetProperty("totals");
+        Assert.Equal("0.9", invoiceTotals.GetProperty("incomeWithholding").GetString());
+        Assert.Equal("2.25", invoiceTotals.GetProperty("vatWithholding").GetString());
+        Assert.Equal("47.25", invoiceTotals.GetProperty("amountDue").GetString());
+        Assert.Equal(before, await Balance(owner, company.Subscriber));
 
         using var invalid = await Mutate(owner, company.Path + "/SalesOrder/preview", order with
         {

@@ -27,6 +27,7 @@ const leaveWarning = 'Leave this form? Uncommitted document inputs will be lost.
 export const mayChangeDocumentContext = () => window.dispatchEvent(new Event('efiscal-document-context', { cancelable: true }))
 const emptyHeader = { remarks: '', adjustmentReason: '', adjustmentKind: 'Return', requestedDeliveryDate: '', shippingAddress: '',
   salesperson: '', purchaseOrderReference: '', externalReference: '', warehouseReference: '' }
+const orderInvoiceHeaderFields = ['remarks', 'salesperson', 'purchaseOrderReference', 'externalReference'] as const
 const decimalPattern = /^\d+(?:\.\d{1,8})?$/
 
 function lineErrorMessages(error: unknown) {
@@ -176,6 +177,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       unitPrice: decimalEntry(line.unitPrice), taxGroupId: line.taxGroupId ?? '', vatPricing: line.vatPricing ?? '',
       vatCodeSelection: line.vatCodeSelection ?? '', vatBasis: line.vatBasis ?? '',
       discountGroupIds: line.lineDiscountIds ?? null, manualDiscount: line.manualDiscount,
+      whtRate: !credit && line.whtRate != null ? String(line.whtRate) : '',
     }
   }
 
@@ -195,12 +197,22 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     if (seeded.current === seedKey || !(sourcing === 'internal' && native || sourcing === 'external' && connected)) return
     seeded.current = seedKey
     if (sourcing === 'internal' && native && source === native.document.id) setBranchId(native.document.branchId)
+    const defaults = type === 'SalesInvoice' && sourcing === 'internal' ? native?.invoiceDefaults : null
+    if (defaults) {
+      setCreditableVatWithholding(defaults.creditableVatWithholding)
+      setPaymentTermId(defaults.paymentTermId ?? '')
+      setSalePayment('')
+      setHeader(previous => ({
+        ...previous, remarks: defaults.remarks ?? '', salesperson: defaults.salesperson ?? '',
+        purchaseOrderReference: defaults.purchaseOrderReference ?? '', externalReference: defaults.externalReference ?? '',
+      }))
+    }
     if (sourcing === 'external' && connected?.branchId) setBranchId(connected.branchId)
     const mapped = sourcing === 'internal' && native ? native.lines.filter(eligible).map(nativeLine) :
       (connected?.lines ?? []).filter(line => amountOnly ? Number(line.remainingAmount) > 0 : Number(line.remainingQuantity) > 0)
         .map(externalLine)
     setLines(mapped.map(line => ({ ...blankLine(nextLine.current++), ...line })))
-  }, [sourcing, currentSource, amountOnly, native, connected, source, credit])
+  }, [sourcing, currentSource, amountOnly, native, connected, source, credit, type])
 
   useEffect(() => {
     if (!dirty) return
@@ -230,7 +242,20 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     setActionLineErrors([])
     operation.current = ''
   }
+  function clearOrderInvoiceDefaults() {
+    const defaults = type === 'SalesInvoice' && sourcing === 'internal' ? native?.invoiceDefaults : null
+    if (!defaults) return
+    setPaymentTermId(current => current === defaults.paymentTermId ? '' : current)
+    setHeader(previous => {
+      const next = { ...previous }
+      for (const key of orderInvoiceHeaderFields) {
+        if (previous[key] === defaults[key]) next[key] = ''
+      }
+      return next
+    })
+  }
   function changeSource(value: string) {
+    clearOrderInvoiceDefaults()
     modify(); setSourcing(value); setSourceId(''); setExternalSelection(''); seeded.current = ''; setCustomerId(enteredCustomer); setSourceSearch(''); setRecipientOptions(undefined); setRecipient('')
     setCurrency('')
     setCreditableVatWithholding(false); setStatutoryIdentity(emptyStatutoryIdentity)
@@ -240,6 +265,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   }
   function changeCustomer(value: string) {
     if (value === selectedCustomer) return
+    clearOrderInvoiceDefaults()
     modify(); setCustomerId(value); setSourceId(''); setExternalSelection(''); seeded.current = ''; setSourceSearch('')
     setPickerOpen(false); setOfferSources(!!value && !order); setRecipient(''); setRecipientOptions(undefined)
     setEmailBody(null); setPersonalizing(false)
@@ -257,6 +283,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   function selectSource(row: DocumentSourceChoice) {
     setPickerOpen(false); setOfferSources(false); setSourceSearch('')
     if (row.id === currentSource) return
+    clearOrderInvoiceDefaults()
     modify(); seeded.current = ''; setCustomerId(enteredCustomer); setRecipient(''); setRecipientOptions(undefined)
     setSourcing(row.kind === 'Native' ? 'internal' : 'external')
     setSourceId(row.kind === 'Native' ? row.id : '')
@@ -510,7 +537,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                     options={[{ value: 'PHP', label: 'PHP · Philippine Peso' },
                       ...options.currencies.filter(choice => choice.code !== 'PHP').map(choice => ({ value: choice.code, label: choice.code + ' · ' + choice.name }))]}
                     choose={value => { modify(); setCurrency(value) }} />
-                    : <Input id="doc-currency" readOnly value={sourceCurrency} placeholder="From source" />}
+                    : <Input id="doc-currency" readOnly value={sourceCurrency ?? ''} placeholder="From source" />}
                 </Field>
                 <div className="doc-class-with-cwt">
                 {sourceClass ? <Field id="doc-class" label="Class"><Input id="doc-class" readOnly

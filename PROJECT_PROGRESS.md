@@ -838,3 +838,7 @@ Company Setup and transaction entry show when Save & Send is unavailable using t
 ## Transaction availability banners
 
 Removed the standing availability notices from transaction entry, Company Setup, and the client-facing authorization and reporting screens. The transaction forms display the actions available to the company and retain field validation, calculation errors, and transaction-specific requirements. The hosted frontend build passed. Edge verified the Sales Invoice, Credit Memo, and Sales Order forms with commitment both available and unavailable. No migration is required.
+
+## Sales Order defaults on linked Sales Invoices
+
+A linked Sales Invoice now starts with the Sales Order's line WHT rates, CWHT selection, payment terms, remarks, salesperson, and purchase and external references. The invoice recalculates withholding using its own quantities and amounts. Existing orders with fixed withholding use the selections already stored in their snapshots. The production frontend build, three PostgreSQL regression cases, and a focused Edge check passed. No migration is required.

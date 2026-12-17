@@ -252,7 +252,16 @@ internal static partial class DocumentEndpoints
             if (customer.HasValue && doc.CustomerId != customer || branch.HasValue && doc.BranchId != branch)
                 return TenantAccess.Missing();
             var used = await documents.Allocated(subscriber, company, doc.Lines.Select(x => x.Id).ToArray(), ct);
-            return Results.Ok(new { document = DocumentDtos.Receipt(doc), doc.PartialFulfillment, reference = SourceReference(doc), @class = Read<DocumentHeader>(doc.Snapshot.Header).Class, lines = doc.Lines.OrderBy(x => x.Position).Select(x =>
+            var header = Read<DocumentHeader>(doc.Snapshot.Header);
+            var invoiceDefaults = type == "SalesOrder" ? new
+            {
+                creditableVatWithholding = header.FixedWithholding?.CreditableVatWithholding == true,
+                paymentTermId = header.PaymentTerm is JsonElement paymentTerm ? paymentTerm.Ref("id") : null,
+                header.Remarks, header.Salesperson, header.PurchaseOrderReference, header.ExternalReference
+            } : null;
+            var orderWithholding = type == "SalesOrder" ? header.FixedWithholding?.Lines.ToDictionary(line => line.Position) : null;
+            return Results.Ok(new { document = DocumentDtos.Receipt(doc), doc.PartialFulfillment, reference = SourceReference(doc), @class = header.Class,
+                invoiceDefaults, lines = doc.Lines.OrderBy(x => x.Position).Select(x =>
             {
                 var allocations = used.GetValueOrDefault(x.Id);
                 var quantity = type == "SalesOrder" ? allocations.Quantity / x.BaseFactor : allocations.Quantity;
@@ -275,6 +284,7 @@ internal static partial class DocumentEndpoints
                     vatBasis = builtIn ? taxRule.GetProperty("terms").Str("vatBasis") : null,
                     discount = Money(x.CommercialDiscount + x.StatutoryDiscount),
                     incomeWithholding = Money(x.IncomeWithholding), vatWithholding = Money(x.VatWithholding),
+                    whtRate = orderWithholding?.GetValueOrDefault(x.Position)?.WhtRate,
                     unitPrice = Money(x.UnitPrice),
                     taxGroupId = type == "SalesOrder" && !builtIn ? taxRule.Ref("id") : null,
                     manualDiscount = type == "SalesOrder" && manualTerms.ValueKind == JsonValueKind.Object

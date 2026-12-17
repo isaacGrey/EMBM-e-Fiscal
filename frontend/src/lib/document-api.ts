@@ -59,13 +59,16 @@ export type SourceLine = {
   vatCodeSelection?: string | null; vatBasis?: string | null
   manualDiscount?: { method: 'Percentage' | 'Fixed'; value: string } | null
   incomeWithholding?: string; vatWithholding?: string
+  whtRate?: number | null
 }
 export type DocumentSourceChoice = {
   id: string; number: string; date: string; reference?: string | null; currency: string; status: string
   total?: string | null; usedAmount?: string | null; remainingAmount?: string | null; provider?: string | null
   kind: 'Native' | 'ExternalOrder' | 'ExternalInvoice'
 }
-export type SourceDocument = { document: DocumentReceipt; class?: Choice; partialFulfillment: boolean; lines: SourceLine[]; reference?: string | null }
+export type SourceDocument = { document: DocumentReceipt; class?: Choice; partialFulfillment: boolean; lines: SourceLine[]; reference?: string | null
+  invoiceDefaults?: { creditableVatWithholding: boolean; paymentTermId: string | null; remarks: string | null;
+    salesperson: string | null; purchaseOrderReference: string | null; externalReference: string | null } | null }
 export type ExternalSource = {
   financialReview?: string | null;
   key: string; number: string; connector: string; account: string; customerId: string; currency?: string; branchId?: string
