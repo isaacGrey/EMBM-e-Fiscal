@@ -35,7 +35,6 @@ export function ReportingWorkspace({ base }: { base: string }) {
     <Badge tone="warning">Preparation mode</Badge>
     <h2>BIR Reporting Preparation</h2>
     <p>Prepare internal evidence from committed Sales Invoices and Credit Memos. Sales Orders are excluded.</p>
-    <p>The upcoming BIR transmission API is unavailable. These internal records are not an official BIR payload or submission. Live government transmission and production issuance remain disabled.</p>
     <p>Preparation and local simulation use zero Save &amp; Send Credits. Simulation confirms local integrity only and never records government acceptance.</p>
     <section aria-label="Regulatory readiness">
       <h3>Taxpayer and branch readiness</h3>

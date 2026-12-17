@@ -62,10 +62,9 @@ export function CompanySetup({ base, details, grants, branch }: { base: string; 
       <Button asChild><Link to="/portal/client/delivery">Open SMTP and sender test</Link></Button></Card>
     {canViewInvoice && <Card className="workspace-card workspace-stack">
       <h3>Sales transactions</h3>
-      {invoice.data?.canWrite && <p>{invoice.data.canCommit
-        ? (invoice.data.billingChargePhp === null ? `${invoice.data.availableCredits ?? 0} Save & Send credits available for this subscriber.`
-          : 'Sales Invoices use Pay as you go.')
-        : 'Save & Send is unavailable for this company.'}</p>}
+      {invoice.data?.canWrite && invoice.data.canCommit && <p>{invoice.data.billingChargePhp === null
+        ? `${invoice.data.availableCredits ?? 0} Save & Send credits available for this subscriber.`
+        : 'Sales Invoices use Pay as you go.'}</p>}
       <div className="access-actions">
         {invoice.data?.canWrite && <Button asChild><Link to={documentsRoot + '/SalesInvoice/new'}>New Sales Invoice</Link></Button>}
         <Link className="text-link" to={documentsRoot}>Open transaction types</Link>

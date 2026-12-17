@@ -745,7 +745,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 <strong>{review.currency} {transactionNumber(review.totals.amountDue)}</strong>
                 <span>{order ? 'Order total' : 'Net amount due'}</span>
                 {!canPost(review) && (gridErrors.length ? <a className="text-link" href="#doc-line-errors" onClick={() => setTab('items')}>Review line items</a> :
-                  <a className="text-link" href="#doc-review-title">Review requirements</a>)}
+                  options.canCommit && <a className="text-link" href="#doc-review-title">Review requirements</a>)}
               </> : <span>{gridErrors.length ? <a className="text-link" href="#doc-line-errors" onClick={() => setTab('items')}>Review line items</a> :
                 error || calculationError ? <a className="text-link" href="#doc-review-title">Review requirements</a> :
                 requireClass && !chosenClass ? 'Select a Class for this branch.' : credit ? 'Select an invoice and add lines to credit.' : 'Select a customer and enter at least one line.'}</span>}
@@ -771,9 +771,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               }}><Calculator size={15} aria-hidden="true" /> Calculate totals</Button>
             </div>
             {(error || calculationError) && <ErrorState>{error || calculationError}</ErrorState>}
-            {!options.canCommit && <p className="doc-warning">{order
-              ? 'Saving is unavailable for this Sales Order.'
-              : 'Save & Send is unavailable for this company.'}</p>}
             {review && <div className="doc-stack">
               <h3>Calculated document totals</h3><p>{review.customerName} · {review.currency} · Due {review.dueDate} · Rate {transactionNumber(review.exchangeRate)}</p>
               {review.salePayment && <p>Payment method · {review.salePayment === 'Cash' ? 'Cash sales' : 'Charge sales'}</p>}

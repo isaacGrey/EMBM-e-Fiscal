@@ -834,3 +834,7 @@ The public site can host the synthetic demo on a separate API path with an isola
 Sales Invoice and Credit Memo previews report whether the approved company SMTP sender is verified independently of issuance eligibility. The PostgreSQL regression test covers unverified and verified senders, locally authorized PDF delivery, and a verified SMTP configuration with issuance disabled.
 
 Company Setup and transaction entry show when Save & Send is unavailable using the name of the action. A Sales Order with saving disabled shows its own status. The production frontend build verifies the updated screens.
+
+## Transaction availability banners
+
+Removed the standing availability notices from transaction entry, Company Setup, and the client-facing authorization and reporting screens. The transaction forms display the actions available to the company and retain field validation, calculation errors, and transaction-specific requirements. The hosted frontend build passed. Edge verified the Sales Invoice, Credit Memo, and Sales Order forms with commitment both available and unavailable. No migration is required.

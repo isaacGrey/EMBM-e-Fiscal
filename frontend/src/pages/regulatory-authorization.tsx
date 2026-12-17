@@ -123,7 +123,7 @@ export function RegulatoryAuthorizationWorkspace({ base, branches }: { base: str
   return <div className="workspace-stack">
     <Card className="workspace-card">
       <h2>Authorization evidence</h2>
-      <p>Submit evidence by branch and document type. An independent reviewer records the result. Production issuance and transmission are disabled.</p>
+      <p>Submit evidence by branch and document type. An independent reviewer records the result.</p>
       {error && <ErrorState>{error}</ErrorState>}
       {message && <p role="status" className="workspace-success">{message}</p>}
       {result.canSubmit && <Button disabled={busy} onClick={() => setEditing('new')}>Submit authorization evidence</Button>}
