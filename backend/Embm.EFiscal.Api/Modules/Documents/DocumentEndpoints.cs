@@ -61,11 +61,19 @@ internal static partial class DocumentEndpoints
         var branches = await db.Branches.AsNoTracking().Where(x => x.SubscriberId == subscriber && x.CompanyId == company)
             .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name, x.RequireClass }).ToArrayAsync(ct);
         var canWrite = scope.Grant.Subscriber.Status == CommercialStatus.Active && scope.Grant.Grants.Contains(Permission(type, true));
+        var canCommit = canWrite && (SalesOrder(type) || service.LocalFixture(scope.Grant));
+        if (canWrite && !canCommit)
+            foreach (var branch in branches)
+            {
+                if (!await service.CanCommit(type, scope, branch.Id, date, ct)) continue;
+                canCommit = true;
+                break;
+            }
         var billing = canWrite ? await service.MeteredTerms(scope.Grant, type, ct) : null;
         var currencies = canWrite && type != "CreditMemo" ? await db.MasterRecords.AsNoTracking()
             .Where(x => x.SubscriberId == subscriber && x.CompanyId == company && x.Kind == "currencies" && x.Active)
             .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name }).ToArrayAsync(ct) : [];
-        return Results.Ok(new { canWrite, canCommit = canWrite && service.CanCommit(type, scope.Grant),
+        return Results.Ok(new { canWrite, canCommit,
             canExport = scope.Grant.Grants.Contains(ExportPermission), canResend = scope.Grant.Grants.Contains(ResendPermission),
             development = service.LocalFixture(scope.Grant),
             cwtChoices = type == "SalesInvoice" && canWrite
@@ -86,7 +94,8 @@ internal static partial class DocumentEndpoints
             var billing = await service.MeteredTerms(scope.Grant, type, ct);
             return Results.Ok(await DocumentDtos.Preview(
                 await assembly.Prepare(scope.Company, http.UserId(), type, input, service.LocalFixture(scope.Grant), ct, scope.Grant.Grants.Contains("DiscountGroups.Manage")),
-                input, SalesOrder(type) || billing is not null ? null : await service.Balance(subscriber, ct), billing, service, ct));
+                input, SalesOrder(type) || billing is not null ? null : await service.Balance(subscriber, ct), billing, service,
+                await service.CanCommit(type, scope, input.BranchId, input.Date, ct), ct));
         }, ct);
     }
 

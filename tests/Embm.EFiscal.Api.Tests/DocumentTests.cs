@@ -6,6 +6,7 @@ using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
 using Embm.EFiscal.Api.Modules.Documents;
 using Embm.EFiscal.Api.Modules.MasterData;
+using Embm.EFiscal.Api.Modules.Reporting;
 using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -119,12 +120,85 @@ public sealed partial class IdentityTenantTests
         Assert.Equal(await owner.GetByteArrayAsync(path + "/pdf"), submission.Attachment);
         Assert.Equal(before - 1, await Balance(owner, fixture.Subscriber));
 
+        var practiceLine = (await Json(owner, path + "/source-lines")).GetProperty("lines")[0].GetProperty("id").GetGuid();
+        DocumentInput Credit(Guid source, Guid line) => Input(fixture, "CreditMemo") with
+        {
+            Date = ManilaToday(), SourceDocumentId = source, AdjustmentKind = "Return", AdjustmentReason = "Practice return",
+            Lines = [new(fixture.Item, fixture.Unit, "1", null, null, null, null, SourceLineId: line)]
+        };
+        async Task AssertDelivery(HttpClient client, string type, System.Text.Json.JsonElement receipt, int messageIndex)
+        {
+            var detail = fixture.Path + "/" + type + "/" + receipt.GetProperty("id").GetGuid();
+            await WaitForDocument(client, detail, result => result.GetProperty("electronicDelivery").GetString() == "AcceptedByProvider");
+            var submitted = messages.ToArray()[messageIndex];
+            Assert.Equal("buyer@example.test", submitted.Recipient);
+            Assert.Equal(await client.GetByteArrayAsync(detail + "/pdf"), submitted.Attachment);
+        }
+        var practiceCredit = Credit(posted.GetProperty("id").GetGuid(), practiceLine);
+        await AssertDelivery(owner, "CreditMemo", await CommitDocument(owner, fixture, "CreditMemo", practiceCredit,
+            await DocPreview(owner, fixture, "CreditMemo", practiceCredit)), 2);
+
+        var today = ManilaToday();
+        using var admin = await ConnectorVendor(TenantEndpoints.OnboardClients);
+        var permit = new InvoicePermitInput(0, "SYNTHETIC-LIVE-PTI", today, today, today.AddDays(30),
+            "SI-", 6, 1, 99, null, null, null);
+        await Expect(Mutate(admin, $"/api/vendor/onboarding/{fixture.Subscriber}/companies/{fixture.Company}/invoice-permit",
+            permit, HttpMethod.Put), HttpStatusCode.OK);
+        var identity = await Json(owner, "/api/auth/me");
+        var ownerId = identity.GetProperty("id").GetGuid();
+        var ownerEmail = identity.GetProperty("email").GetString()!;
         await Db(async db => await db.Subscribers.Where(x => x.Id == fixture.Subscriber)
             .ExecuteUpdateAsync(x => x.SetProperty(s => s.DevelopmentFixture, false)));
         var preview = await DocPreview(owner, fixture, "SalesInvoice", invoice);
         Assert.True(preview.GetProperty("senderConfigured").GetBoolean());
         var options = await Json(owner, fixture.Path + "/SalesInvoice/options");
         Assert.False(options.GetProperty("canCommit").GetBoolean());
+
+        await Db(async db => await db.Users.Where(x => x.Id == ownerId)
+            .ExecuteUpdateAsync(x => x.SetProperty(u => u.DevelopmentFixture, false)));
+        using var production = Host("Production");
+        var liveSettings = production.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
+        liveSettings[RegulatoryEligibility.IssuanceApproval] = "SYNTHETIC-DEPLOYMENT-APPROVAL";
+        foreach (var field in new[] { "Company", "Host", "Port", "Sender" })
+            liveSettings[settings + field] = configuration[settings + field];
+        using var live = production.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false
+        });
+        await Login(live, ownerEmail, _password);
+        var liveInvoice = invoice with { Date = today };
+        var blocked = await DocPreview(live, fixture, "SalesInvoice", liveInvoice);
+        Assert.False(blocked.GetProperty("issuanceAllowed").GetBoolean());
+        var liveBalance = await Balance(live, fixture.Subscriber);
+        await Expect(Mutate(live, fixture.Path + "/SalesInvoice/commit", Operation(liveInvoice, blocked)), HttpStatusCode.Conflict);
+        await Db(async db =>
+        {
+            foreach (var type in new[] { "SalesInvoice", "CreditMemo" })
+            {
+                var approval = new RegulatoryAuthorization { SubscriberId = fixture.Subscriber, CompanyId = fixture.Company,
+                    BranchId = fixture.Branch, Kind = "PermitToIssue", DocumentType = type };
+                db.Add(approval);
+                db.Add(new RegulatoryAuthorizationVersion { SubscriberId = fixture.Subscriber, CompanyId = fixture.Company, Number = 1,
+                    AuthorizationId = approval.Id, Reference = permit.PermitNumber!, Authority = "Synthetic authority", Solution = "eFiscal",
+                    SolutionVersion = "test", Scope = "Synthetic production test", Filename = "synthetic.pdf", ContentType = "application/pdf",
+                    Sha256 = new string('0', 64), Size = 1, EffectiveFrom = today, ExpiresOn = today.AddDays(30), SubmittedBy = ownerId });
+                db.Add(new RegulatoryAuthorizationReview { SubscriberId = fixture.Subscriber, CompanyId = fixture.Company,
+                    AuthorizationId = approval.Id, Number = 1, Sequence = 1, Reviewer = ownerId,
+                    Decision = "ExternalAuthorizationDocumented", Reason = "Synthetic approved record" });
+            }
+            await db.SaveChangesAsync();
+        });
+        var approved = await DocPreview(live, fixture, "SalesInvoice", liveInvoice);
+        Assert.True(approved.GetProperty("issuanceAllowed").GetBoolean());
+        var livePosted = await CommitDocument(live, fixture, "SalesInvoice", liveInvoice, approved);
+        var liveId = livePosted.GetProperty("id").GetGuid();
+        Assert.False(livePosted.GetProperty("developmentFixture").GetBoolean());
+        await AssertDelivery(live, "SalesInvoice", livePosted, 3);
+        var liveLine = (await Json(live, fixture.Path + "/SalesInvoice/" + liveId + "/source-lines")).GetProperty("lines")[0].GetProperty("id").GetGuid();
+        var liveCredit = Credit(liveId, liveLine);
+        var liveMemo = await CommitDocument(live, fixture, "CreditMemo", liveCredit, await DocPreview(live, fixture, "CreditMemo", liveCredit));
+        await AssertDelivery(live, "CreditMemo", liveMemo, 4);
+        Assert.Equal(liveBalance - 2, await Balance(live, fixture.Subscriber));
     }
 
     [PostgresFact]

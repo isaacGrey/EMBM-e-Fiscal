@@ -493,7 +493,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
 
   const billingCharge = review ? review.billingChargePhp : options.billingChargePhp
   const missingCredits = !!review && (review.availableCredits ?? 0) < review.credits
-  const canPost = (result: DocumentPreview) => options.canCommit && !basisErrors.length && result.seriesConfigured && !result.permitBlock &&
+  const canPost = (result: DocumentPreview) => options.canCommit && result.issuanceAllowed !== false && !basisErrors.length && result.seriesConfigured && !result.permitBlock &&
     (order || result.senderConfigured && result.recipientReady && (result.availableCredits ?? 0) >= result.credits)
   const label = procedureName(type)
   const DocumentIcon = order ? ClipboardList : credit ? FileMinus2 : ReceiptText
@@ -824,6 +824,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               {review.salePayment && <p>Payment method · {review.salePayment === 'Cash' ? 'Cash sales' : 'Charge sales'}</p>}
               <DocumentTotals totals={review.totals} currency={review.currency} />
               {review.permitBlock && <p className="doc-warning">{review.permitBlock}</p>}
+              {!order && options.canCommit && review.issuanceAllowed === false &&
+                <p className="doc-warning">This branch and transaction date need current issuance approval.</p>}
               {!review.seriesConfigured && <div className="doc-warning doc-stack">
                 <p>This transaction needs an effective numbering series.</p>
                 {canManageCompany

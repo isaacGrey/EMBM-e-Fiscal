@@ -24,6 +24,8 @@ internal sealed class SmtpDocumentDelivery(CompanySmtp smtp)
             !smtp.Approved(doc.CompanyId, sender) || await smtp.Find(doc.SubscriberId, doc.CompanyId, revision, ct) is not { VerifiedAt: not null } credential)
             throw new InvalidOperationException("The pinned company SMTP configuration is unavailable.");
         var recipient = job.Recipient ?? throw new InvalidOperationException("The document has no recipient.");
+        if (!delivery.AuthorizedRecipients.Contains(recipient, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The recipient is outside the pinned customer scope.");
         var template = Read<DocumentTemplates>(doc.Snapshot.Templates).Email?.Content ?? throw new InvalidOperationException();
         var rendered = DevelopmentDocumentMailbox.RenderEmail(doc, template, recipient, false);
         using var message = new MimeMessage();

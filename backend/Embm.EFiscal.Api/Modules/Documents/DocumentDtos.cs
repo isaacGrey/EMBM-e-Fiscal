@@ -1,4 +1,5 @@
 using Embm.EFiscal.Api.Modules.Billing;
+using Embm.EFiscal.Api.Modules.CompanyConfiguration;
 using static Embm.EFiscal.Api.Modules.Documents.DocumentRules;
 
 namespace Embm.EFiscal.Api.Modules.Documents;
@@ -31,7 +32,7 @@ internal static class DocumentDtos
     };
 
     public static async Task<object> Preview(PreparedDocument prepared, DocumentInput input, long? balance, ManualBillingTerm? billing, DocumentCommitService service,
-        CancellationToken ct)
+        bool issuanceAllowed, CancellationToken ct)
     {
         var doc = prepared.Document;
         var template = Read<DocumentTemplates>(doc.Snapshot.Templates);
@@ -42,13 +43,13 @@ internal static class DocumentDtos
             confirmation = DocumentCommitService.Confirmation(prepared, billing),
             doc.Type, doc.Date, doc.DueDate, doc.Currency, doc.Precision, exchangeRate = Money(doc.ExchangeRate),
             doc.CustomerId, doc.CustomerCode, doc.CustomerName, doc.SourceDocumentId, doc.ExternalOrderNumber,
-            documentNumber = (string?)null, seriesConfigured = prepared.Series is not null, prepared.PermitBlock, header.SalePayment, totals = Totals(doc),
+            documentNumber = (string?)null, seriesConfigured = prepared.Series is not null, prepared.PermitBlock, issuanceAllowed, header.SalePayment, totals = Totals(doc),
             coveredCwtSales = doc.Type == "SalesInvoice" && doc.Currency == "PHP"
                 ? Money(InvoiceFiscalDetails.CoveredSales(doc, input.Lines!).Sum()) : null,
             parties = doc.Snapshot.Parties, lines = doc.Lines.Select(Line), recipients = prepared.Recipients, delivery.Recipient,
             senderConfigured = await service.SenderReady(doc, delivery, ct),
             senderProvider = delivery.Sender?.Provider,
-            recipientReady = delivery.Recipient is not null && (!doc.DevelopmentFixture || service.CanDeliverLocally(delivery.Recipient)),
+            recipientReady = doc.DevelopmentFixture ? service.CanDeliverLocally(delivery.Recipient) : TemplateRules.Mailbox(delivery.Recipient),
             pdfTemplate = template.Pdf is null ? null : new { template.Pdf.Id, template.Pdf.Name, template.Pdf.Version },
             emailTemplate = template.Email is null ? null : new { template.Email.Id, template.Email.Name, template.Email.Version },
             availableCredits = balance, credits = billing is null ? doc.Credits : 0,

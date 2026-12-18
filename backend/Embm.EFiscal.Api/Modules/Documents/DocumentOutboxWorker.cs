@@ -61,10 +61,14 @@ internal sealed class DocumentOutboxWorker(IServiceScopeFactory scopes, ILogger<
         string? accepted = null;
         string? errorCategory = null;
         var permanentFailure = false;
-        var smtp = job.Kind == "Email" && Read<DeliveryStamp>(doc.Snapshot.Delivery).Sender?.Provider == "custom-smtp";
+        var pinnedDelivery = Read<DeliveryStamp>(doc.Snapshot.Delivery);
+        var customSmtp = pinnedDelivery.Sender?.Provider == "custom-smtp";
+        var smtp = job.Kind == "Email" && customSmtp;
         try
         {
-            if (!doc.DevelopmentFixture || SalesOrder(doc.Type)) throw new InvalidOperationException("Unsupported document delivery boundary.");
+            if (SalesOrder(doc.Type) || !doc.DevelopmentFixture &&
+                (!customSmtp || job.Kind == "Email" && !string.Equals(job.Recipient, pinnedDelivery.Recipient, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("Unsupported document delivery boundary.");
             if (job.Kind == "Render")
             {
                 if (file is null) pdf = scope.ServiceProvider.GetRequiredService<IDocumentPdfRenderer>().Render(doc, false);

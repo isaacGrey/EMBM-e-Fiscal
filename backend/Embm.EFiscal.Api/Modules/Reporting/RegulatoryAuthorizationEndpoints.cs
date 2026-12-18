@@ -285,12 +285,13 @@ internal static partial class RegulatoryAuthorizations
     };
 
     private static async Task<IResult> Eligibility(Guid subscriber, Guid company, Guid branch, string documentType,
-        HttpContext http, EfiscalDbContext db, CancellationToken ct)
+        HttpContext http, EfiscalDbContext db, DocumentCommitService service, CancellationToken ct)
     {
-        if (await DocumentEndpoints.Access(subscriber, company, View, http, db, ct) is null ||
+        if (await DocumentEndpoints.Access(subscriber, company, View, http, db, ct) is not { } access ||
             !await db.Branches.AnyAsync(x => x.SubscriberId == subscriber && x.CompanyId == company && x.Id == branch, ct))
             return TenantAccess.Missing();
         if (!DocumentTypes.Contains(documentType)) return ApiSupport.Invalid("documentType", "Choose a Sales Invoice or Credit Memo.");
-        return Results.Ok(await RegulatoryEligibility.Evaluate(db, subscriber, company, branch, documentType, ct));
+        var issuanceAllowed = await service.CanCommit(documentType, access, branch, null, ct) && !service.LocalFixture(access.Grant);
+        return Results.Ok(await RegulatoryEligibility.Evaluate(db, subscriber, company, branch, documentType, issuanceAllowed, ct));
     }
 }

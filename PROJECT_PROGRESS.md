@@ -874,3 +874,9 @@ The invoice layout matrix calculates current-date VAT, non-VAT, VAT-exempt, zero
 A production check used the existing practice company's Sales Order and customer to preview Sales Order totals and Cash and Charge invoices. The invoice email preview resolved the saved customer address. Production rendered all five sample variants. The check made no document commitments and did not send mail.
 
 The standard VAT invoice labels its line amount as VAT-inclusive and shows the VAT included in each taxable amount. The unit price identifies its VAT basis. The practice preview mode renders B1–B5 with the sample permit and serial range, a statutory discount ID, a blank signature box and a nonzero CWT example. All five PDFs rendered on one page and passed content and visual checks. Four targeted PostgreSQL cases passed, including the expanded invoice layout matrix.
+
+## Authorized production Save & Send
+
+The posting API now checks a production deployment approval reference and the documented company, branch and document-type authorization. The invoice permit must match the authorization and numbering checks. A production Credit Memo must reference a production invoice. The delivery worker preserves the issued PDF and sends it to the pinned customer recipient via verified company SMTP. Production government transmission remains disabled.
+
+Four targeted PostgreSQL tests passed. The SMTP regression posted a Sales Invoice and linked Credit Memo in Development and in a Production-mode host with synthetic reviewed approvals. It checked each MIME attachment against the saved PDF bytes and verified that an unapproved posting failed without charging credits. The frontend build passed. Production activation still requires an approved deployment reference and a production evidence scanner to record new external approvals through the app.

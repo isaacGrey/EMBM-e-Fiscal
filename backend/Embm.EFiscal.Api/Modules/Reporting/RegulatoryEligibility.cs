@@ -8,19 +8,33 @@ internal static class RegulatoryEligibility
     internal static DateOnly ManilaDate(DateTimeOffset? instant = null) => DateOnly.FromDateTime(
         TimeZoneInfo.ConvertTimeBySystemTimeZoneId(instant ?? DateTimeOffset.UtcNow, "Asia/Manila").DateTime);
 
-    internal static async Task<object> Evaluate(EfiscalDbContext db, Guid subscriber, Guid company, Guid branch, string documentType, CancellationToken ct)
+    internal const string IssuanceApproval = "Regulatory:ProductionIssuanceApproval";
+
+    internal static async Task<bool> CanIssue(EfiscalDbContext db, Guid subscriber, Guid company, Guid branch,
+        string documentType, DateOnly documentDate, DateOnly issuanceDate, string? permitNumber, CancellationToken ct)
+    {
+        var candidates = await Candidates(db, subscriber, company, branch, documentType, ct);
+        return candidates.Any(candidate => candidate.Kind == "PermitToIssue" &&
+            candidate.IsCurrent(documentDate) && candidate.IsCurrent(issuanceDate) &&
+            (documentType == "CreditMemo" || string.Equals(candidate.Reference, permitNumber, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    internal static async Task<object> Evaluate(EfiscalDbContext db, Guid subscriber, Guid company, Guid branch, string documentType,
+        bool issuanceAllowed, CancellationToken ct)
     {
         var date = ManilaDate();
         var candidates = await Candidates(db, subscriber, company, branch, documentType, ct);
         return new
         {
-            policyVersion = "preparation-only-v1", evaluatedOn = date, issuance = "Disabled",
+            policyVersion = issuanceAllowed ? "authorized-issuance-v1" : "preparation-only-v1", evaluatedOn = date,
+            issuance = issuanceAllowed ? "Authorized" : "Disabled",
             preparation = "InternalPreparationOnly", transmission = "Disabled",
             applicableAuthorizations = candidates.Where(x => x.IsCurrent(date)),
             expiredAuthorizations = candidates.Where(x => x.ExpiresOn < date).Select(x => new { x.Id, x.Kind }),
             evidenceLimitations = candidates.Where(x => !x.IsCurrent(date)),
-            missingRequirements = new[] { "Verified official applicability and runtime approval policy" },
-            blockingReasons = new[] { "Production issuance is disabled", "Live government transmission is disabled" }
+            missingRequirements = issuanceAllowed ? Array.Empty<string>() : new[] { "Current issuance authorization for this company, branch and document type" },
+            blockingReasons = issuanceAllowed ? new[] { "Live government transmission is disabled" }
+                : new[] { "Production issuance is disabled", "Live government transmission is disabled" }
         };
     }
 

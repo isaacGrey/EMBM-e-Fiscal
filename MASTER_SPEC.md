@@ -141,7 +141,7 @@ Vendor-created regulator identities are restricted to either a specified registe
 
 The approved scope is BIR Regulatory Compliance and an API-ready Reporting Gateway. The project owner reports that BIR's upcoming transmission API is not available. Keep preparation mode and development simulation available without inventing an official payload, authentication method, endpoint, receipt, or deadline. Internal evidence is explicitly versioned as an EMBM preparation envelope and never represented as a government submission or acceptance. Future integration requires official specifications, verified authorization, reviewed mapping versions and a separately approved transport.
 
-Preparation copies committed Sales Invoice and Credit Memo evidence without changing the fiscal record, original file, wallet, delivery or accounting status. Sales Orders are excluded. Preparation evidence and simulation results are immutable, company scoped and audited. Read-only roles cannot prepare or simulate. Simulation is restricted to synthetic subscribers and documents in Development. All reporting operations use zero Save & Send Credits. Production issuance, BIR sign-in and live government transmission remain disabled.
+Preparation copies committed Sales Invoice and Credit Memo evidence without changing the fiscal record, original file, wallet, delivery or accounting status. Sales Orders are excluded. Preparation evidence and simulation results are immutable, company scoped and audited. Read-only roles cannot prepare or simulate. Simulation is restricted to synthetic subscribers and documents in Development. All reporting operations use zero Save & Send Credits. BIR sign-in and live government transmission remain disabled.
 
 ## Approved implementation stack
 
@@ -149,7 +149,7 @@ React, TypeScript, Vite, Tailwind CSS, shadcn/ui, Lucide, React Router, TanStack
 
 ### Regulatory authorization evidence
 
-Company authorization records bind a legal taxpayer and branch to one authorization kind and fiscal document type. A record has immutable evidence versions and an append-only review history. Each version pins its documented reference, issuer, solution version, scope and effective dates. A new version awaits independent review. Internal review, documented external authorization and runtime eligibility are separate states. A taxpayer permit does not imply a transmission permit or provider accreditation. Production issuance and live transmission remain disabled.
+Company authorization records bind a legal taxpayer and branch to one authorization kind and fiscal document type. A record has immutable evidence versions and an append-only review history. Each version pins its documented reference, issuer, solution version, scope and effective dates. A new version awaits independent review. Internal review, documented external authorization and runtime eligibility are separate states. Production Save & Send requires a deployment approval reference and current documented issuance authorization for the company, branch and document type. Sales Invoice authorization must match the configured permit and serial range. Production Credit Memos link to a production Sales Invoice. Production delivery uses the verified company SMTP configuration and the pinned customer recipient. A taxpayer permit does not imply a transmission permit or provider accreditation.
 
 ### Regulatory source review
 

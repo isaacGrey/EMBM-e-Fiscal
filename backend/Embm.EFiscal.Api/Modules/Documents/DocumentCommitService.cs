@@ -16,10 +16,23 @@ internal sealed class CommitmentConflict(string message) : Exception(message);
 
 internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembly assembly, DocumentSettings settings,
     CreditEngine credits, DocumentRelationships relationships, IWebHostEnvironment environment, AccountingRouting routing,
-    DevelopmentMailPolicy mail, CompanySmtp smtp)
+    DevelopmentMailPolicy mail, CompanySmtp smtp, IConfiguration configuration)
 {
     public bool LocalFixture(TenantGrant access) => environment.IsDevelopment() && access.Subscriber.DevelopmentFixture;
-    public bool CanCommit(string type, TenantGrant access) => SalesOrder(type) || LocalFixture(access);
+    private bool ProductionIssuanceEnabled(TenantGrant access) => environment.IsProduction() &&
+        !access.Subscriber.DevelopmentFixture && !string.IsNullOrWhiteSpace(configuration[RegulatoryEligibility.IssuanceApproval]);
+
+    public async Task<bool> CanCommit(string type, DocumentAccess access, Guid? branch, DateOnly? date, CancellationToken ct)
+    {
+        if (SalesOrder(type) || LocalFixture(access.Grant)) return true;
+        if (!ProductionIssuanceEnabled(access.Grant) || branch is null) return false;
+        var today = RegulatoryEligibility.ManilaDate();
+        var permit = type == "SalesInvoice"
+            ? await InvoicePermits.Current(db, access.Company.SubscriberId, access.Company.Id, ct, branch, companyFallback: true)
+            : null;
+        return await RegulatoryEligibility.CanIssue(db, access.Company.SubscriberId, access.Company.Id, branch.Value,
+            type, date ?? today, today, permit?.PermitNumber, ct);
+    }
     public bool CanDeliverLocally(string? email) => mail.Available && mail.AcceptsAddress(email);
 
     internal async Task<bool> SenderReady(FiscalDocument doc, DeliveryStamp delivery, CancellationToken ct) =>
@@ -60,8 +73,8 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
             return await relationships.Scope(subscriber, companyId).AsNoTracking().SingleAsync(x => x.Id == prior.DocumentId, ct);
         }
 
-        if (!CanCommit(type, scope.Grant))
-            throw new CommitmentConflict("Regulated issuance requires verified production authorizations. This environment supports development fixtures only.");
+        if (!await CanCommit(type, scope, input.BranchId, input.Date, ct))
+            throw new CommitmentConflict("Save & Send requires current issuance approval for this document type and branch.");
         Need(scope.Company.ConfigurationStatus == ConfigurationStatus.Configured, "company", "Complete company configuration before committing a document.");
         var now = DateTimeOffset.UtcNow;
         if (!await credits.AllowsOperations(subscriber, now, ct))
@@ -78,7 +91,12 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
         {
             var delivery = Read<DeliveryStamp>(doc.Snapshot.Delivery);
             Need(await SenderReady(doc, delivery, ct), "sender", "Set up the company sender and verify its SMTP settings when required.");
-            Need(CanDeliverLocally(delivery.Recipient), "recipient", "Choose an authorized customer email.");
+            Need(LocalFixture(scope.Grant) ? CanDeliverLocally(delivery.Recipient) : TemplateRules.Mailbox(delivery.Recipient),
+                "recipient", "Choose an authorized customer email.");
+            if (!doc.DevelopmentFixture && type == "CreditMemo")
+                Need(await relationships.Scope(subscriber, companyId).AnyAsync(x =>
+                    x.Id == doc.SourceDocumentId && x.Type == "SalesInvoice" && !x.DevelopmentFixture, ct),
+                    "sourceDocumentId", "Choose a production Sales Invoice.");
         }
         var series = prepared.Series ?? throw new CommitmentConflict("Publish an effective numbering series for this company or branch.");
         if (prepared.PermitBlock is not null) throw new CommitmentConflict(prepared.PermitBlock);
