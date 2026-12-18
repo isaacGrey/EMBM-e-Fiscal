@@ -83,6 +83,13 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
         private PdfLayout Layout => layout;
         private bool AnnexInvoice => layout.StandardFiscalLayout && document.Type == "SalesInvoice";
         private string DisplayNumber => preview && string.IsNullOrEmpty(document.Number) ? "Preview" : document.Number;
+
+        private static string LineQuantity(FiscalDocumentLine line) =>
+            line.Quantity.ToString("0.00######", CultureInfo.InvariantCulture) + " " + line.UnitCode;
+
+        private string LineUnitPrice(FiscalDocumentLine line) => preview || header.ExactPdfUnitPrice
+            ? document.Currency + " " + line.UnitPrice.ToString("#,0.00######", CultureInfo.InvariantCulture)
+            : PrintMoney(document, line.UnitPrice);
         private double FormLeft => margin + 18;
         private double FormWidth => Width - 36;
         private readonly XPen formLine = new(XColors.Black, .5);
@@ -308,10 +315,10 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
                 if (line.CommercialDiscount != 0) description += "\nDiscount " + PrintMoney(document, line.CommercialDiscount);
                 if (line.StatutoryDiscount != 0) description += "\nStatutory discount " + PrintMoney(document, line.StatutoryDiscount);
                 if (vatAmounts && line.Vat != 0) description += "\nVAT included in amount: " + PrintMoney(document, line.Vat);
-                var price = preview || header.ExactPdfUnitPrice ? document.Currency + " " + Money(line.UnitPrice) : PrintMoney(document, line.UnitPrice);
+                var price = LineUnitPrice(line);
                 if (vatAmounts && line.Vat != 0)
                     price += line.Terms.Flag("inclusive") ? "\nIncl. VAT" : "\nExcl. VAT";
-                AnnexRow(x, width, proportions, [description, Money(line.Quantity) + " " + line.UnitCode, price, PrintMoney(document, line.Total + discount)],
+                AnnexRow(x, width, proportions, [description, LineQuantity(line), price, PrintMoney(document, line.Total + discount)],
                     continueHeader: headers);
             }
             var minimumRows = parties.Seller.VatStatus == "NonVAT" ? 5 : 4;
@@ -521,9 +528,8 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
         {
             var cells = layout.Columns.Select((column, index) => Wrap(column switch
             {
-                "description" => line.ItemCode + " · " + line.Description, "quantity" => Money(line.Quantity) + " " + line.UnitCode,
-                "unitPrice" => preview || header.ExactPdfUnitPrice
-                    ? document.Currency + " " + Money(line.UnitPrice) : PrintMoney(document, line.UnitPrice),
+                "description" => line.ItemCode + " · " + line.Description, "quantity" => LineQuantity(line),
+                "unitPrice" => LineUnitPrice(line),
                 "discount" => PrintMoney(document, line.CommercialDiscount + line.StatutoryDiscount),
                 "tax" => PrintMoney(document, line.Vat), _ => PrintMoney(document, line.Total)
             }, body, ColumnWidth(index) - 8)).ToArray();
