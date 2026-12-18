@@ -8,6 +8,7 @@ import { confirmedConnection, connectRoot, invoiceFromSource, type Authorization
 import { Reference } from './master-fields'
 import './connect.css'
 import { coverageRoot } from '@/lib/reconciliation-api'
+import { TikTokSales } from './tiktok-sales'
 
 const catalogPath = connectRoot + '/marketplace'
 const time = (value: string) => manilaTimestamp.format(new Date(value))
@@ -38,6 +39,7 @@ export function ConnectWorkspace(settings: Settings & { section: string }) {
     ? <MarketplaceDetail key={id} {...settings} code={id} wizard={action === 'connect'} />
     : <Marketplace base={settings.base} />
   if (view === 'source-orders') return id ? <SourceDetail key={id} id={id} base={settings.base} /> : <SourceOrders base={settings.base} />
+  if (view === 'tiktok-sales') return <TikTokSales key={settings.base} base={settings.base} />
   if (view === 'history') return <History base={settings.base} />
   if (view === 'connections' && id) return <ConnectionDetail key={id} {...settings} id={id} />
   return <Connections base={settings.base} mode={view} />
@@ -91,6 +93,9 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
   if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
   const item = query.data
   return <div className="connect-stack"><Link className="back-link" to={catalogPath}><ChevronLeft size={16} /> Back to marketplace</Link>
+    {item.tikTokSandboxAvailable && <div><Button asChild variant="light">
+      <Link to={connectRoot + '/tiktok-sales'}>Seller sales dashboard</Link>
+    </Button></div>}
     <Card className="workspace-card"><div className="connect-title"><ConnectorMark connector={item} /><div>
       <h2>{item.name}</h2><p>{item.category} · Version {item.version}</p></div></div>
       <Badge tone={availability(item) === 'Connected' ? 'success' : item.development ? 'warning' : 'neutral'}>{availability(item)}</Badge><p>{item.description}</p>

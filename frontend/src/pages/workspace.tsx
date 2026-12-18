@@ -225,7 +225,9 @@ function SubscriberWorkspace({ subscriber, active, section, connections, bridge,
   if (section === 'workstations') return <Navigate replace to={root + '/documents'} />
   let content
   const [, integrationView, integrationId] = section.split('/')
-  if (section.startsWith('integrations/') && integrationView !== 'marketplace' && !(integrationView === 'connections' && integrationId)) {
+  if (section.startsWith('integrations/') && integrationView !== 'marketplace' &&
+    !(integrationView === 'tiktok-sales' && subscriber.developmentFixture && grants.includes('Integration.Manage')) &&
+    !(integrationView === 'connections' && integrationId)) {
     if (loadingConnections) return <LoadingState label="Checking company connections…" />
     if (!integrationTools(integrationView, connections, bridge)) return <Navigate replace to={root + '/integrations/marketplace'} />
   }

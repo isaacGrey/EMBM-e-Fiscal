@@ -31,6 +31,7 @@ internal static partial class ClientConnectEndpoints
         connectors.MapGet("/source-orders/{id:guid}", SourceOrderDetail).AddEndpointFilter(Access(Manage));
         MapAccountingSuite(connectors);
         if (!app.Environment.IsDevelopment()) return;
+        MapTikTokSandbox(connectors);
         MapBridge(connectors);
         AccountingSuiteBridge.Map(app);
         MapFieldMapping(connectors);
@@ -104,14 +105,17 @@ internal static partial class ClientConnectEndpoints
     {
         var version = await runtime.Catalog().AsNoTracking().SingleOrDefaultAsync(x => x.Connector.Code == code, ct);
         if (version is null || IsMock(version.Adapter) && !MockAccess(http)) return TenantAccess.Missing();
-        return Results.Ok(await CatalogCard(version, company, Grant(http), db, runtime, await runtime.Plan(subscriber, ct), LegacyBilling(http), MockAccess(http), ct));
+        var sandboxAvailable = code == "tiktok" && MockAccess(http) && Grant(http).Grants.Contains(Manage) &&
+            !version.Connector.Disabled && version.Connector.Lifecycle == null &&
+            http.RequestServices.GetRequiredService<TikTokSandboxClient>().Shops(subscriber, company).Length > 0;
+        return Results.Ok(await CatalogCard(version, company, Grant(http), db, runtime, await runtime.Plan(subscriber, ct), LegacyBilling(http), MockAccess(http), ct, sandboxAvailable));
     }
 
     private static bool LegacyBilling(HttpContext http) => Modules.Billing.BillingCatalog.CheckoutEnabled(
         http.RequestServices.GetRequiredService<IWebHostEnvironment>(), http.RequestServices.GetRequiredService<IConfiguration>());
 
     private static async Task<object> CatalogCard(ConnectorVersion v, Guid company, TenantGrant grant, EfiscalDbContext db, ConnectionRuntime runtime,
-        Modules.Billing.PlanVersion? plan, bool checkout, bool developmentFixture, CancellationToken ct)
+        Modules.Billing.PlanVersion? plan, bool checkout, bool developmentFixture, CancellationToken ct, bool tikTokSandboxAvailable = false)
     {
         var cfg = Read(v);
         var accountingSuite = v.Connector.Code == AccountingSuiteRegistration.Code;
@@ -121,7 +125,7 @@ internal static partial class ClientConnectEndpoints
         return new { versionId = v.Id, connectorId = v.ConnectorId, v.Connector.Code, version = v.Number, v.Category,
             availability = v.Connector.Lifecycle == "Retired" ? "Retired" : v.Connector.Disabled ? "Temporarily Unavailable" : v.Connector.Lifecycle ?? v.Availability,
             cfg.Name, cfg.Description, cfg.LogoLabel, cfg.Deployment, cfg.Editions, cfg.Regions, cfg.ApiVersion, cfg.Documentation,
-            cfg.Authentication, cfg.Requirements, cfg.Capabilities, cfg.Priority, development = IsMock(v.Adapter),
+            cfg.Authentication, cfg.Requirements, cfg.Capabilities, cfg.Priority, development = IsMock(v.Adapter), tikTokSandboxAvailable,
             accountingSuiteOffer = accountingSuite ? new
             {
                 includedInCurrentPlan = entitled,
@@ -404,7 +408,7 @@ internal static partial class ClientConnectEndpoints
         var normalized = SourceObservations.Current(source, update)!;
         return new { source.Id, source.ConnectionId, provider = Read(source.Connection.Version).Name, shop = source.Connection.ExternalResourceName,
             shopId = source.Connection.ExternalResourceId, source.ExternalOrderId, source.Reference, source.Date, normalized.Status, source.Currency,
-            retrievedAt = update?.RetrievedAt ?? source.RetrievedAt, revision = normalized.Revision, order = normalized, key = Eligible(normalized) && source.Connection.Status == "Connected" &&
+            retrievedAt = update?.RetrievedAt ?? source.RetrievedAt, revision = normalized.Revision, order = normalized, key = normalized.TikTok is null && Eligible(normalized) && source.Connection.Status == "Connected" &&
                 !source.Connection.Version.Connector.Disabled ? ConnectionRuntime.OrderKey(source.Id) : null };
     }
 
