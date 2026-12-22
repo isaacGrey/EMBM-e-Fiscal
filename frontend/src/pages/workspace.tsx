@@ -247,7 +247,7 @@ function SubscriberWorkspace({ subscriber, active, section, connections, bridge,
       ? <CompanyDeliverySettings key={companyPath + section} companyPath={companyPath} initialSection={section.split('/')[1]} initialType={section.split('/')[2]} />
       : <ErrorState>Delivery settings require Company.Manage permission.</ErrorState>
     else if (section === 'documents' || section.startsWith('documents/'))
-      content = <DocumentsWorkspace key={companyPath} base={companyPath + '/documents'} companyPath={companyPath} section={section} branch={active.branchId ?? undefined} grants={grants} active={subscriber.status === 'Active'} />
+      content = <DocumentsWorkspace key={companyPath} base={companyPath + '/documents'} companyPath={companyPath} section={section} branch={active.branchId ?? undefined} grants={grants} />
     else if (section === 'regulatory-authorizations') content = grants.includes('Regulatory.Evidence.View')
       ? <RegulatoryAuthorizationWorkspace key={companyPath} base={companyPath + '/regulatory-authorizations'} branches={branches.data ?? []} />
       : <ErrorState>Authorization evidence is unavailable for your role.</ErrorState>

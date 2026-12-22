@@ -21,6 +21,33 @@ public sealed partial class IdentityTenantTests
     private sealed record DocumentFixture(Guid Subscriber, Guid Company, Guid Branch, Guid Customer, Guid Item, Guid Unit, string Path);
 
     [PostgresFact]
+    public async Task TransactionRegisterSortsFilteredRecordsAndExcelInTheSameOrder()
+    {
+        using var owner = await BillingBuyer();
+        var fixture = await PaidCompany(owner, "REGISTER-SORT");
+        const string type = "SalesOrder";
+        var smaller = Input(fixture, type, "2");
+        var larger = Input(fixture, type, "10");
+        var first = await CommitDocument(owner, fixture, type, smaller, await DocPreview(owner, fixture, type, smaller));
+        var second = await CommitDocument(owner, fixture, type, larger, await DocPreview(owner, fixture, type, larger));
+        var numbers = new[] { first.GetProperty("number").GetString(), second.GetProperty("number").GetString() };
+        var path = fixture.Path + "/SalesOrder/register";
+        var filter = $"?branch={fixture.Branch}&q={Uri.EscapeDataString(numbers[0]!.Split('-')[0])}&sort=total";
+
+        var ascending = await Json(owner, path + filter + "&direction=asc");
+        Assert.Equal(numbers, DocumentNumbers(ascending));
+        var descending = await Json(owner, path + filter + "&direction=desc");
+        Assert.Equal(numbers.Reverse(), DocumentNumbers(descending));
+        var workbook = MasterSpreadsheet.Read(await owner.GetByteArrayAsync(path + filter + "&direction=desc&export=true&format=xlsx"), "xlsx");
+        Assert.Equal(numbers.Reverse(), workbook.Skip(1).Select(row => row[0]));
+        Assert.Equal(numbers, DocumentNumbers(await Json(owner, path + "?sort=number&direction=asc")));
+        await Expect(owner.GetAsync(path + "?sort=unknown"), HttpStatusCode.BadRequest);
+
+        static IEnumerable<string?> DocumentNumbers(JsonElement result) => result.GetProperty("items")
+            .EnumerateArray().Select(row => row.GetProperty("document").GetProperty("number").GetString());
+    }
+
+    [PostgresFact]
     public async Task EntryUsesScopedCustomerDefaultsAndCreditsTheOriginalInvoiceCurrency()
     {
         using var owner = await BillingBuyer();

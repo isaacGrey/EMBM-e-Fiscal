@@ -863,6 +863,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await samplePdf.saveAs(info.outputPath('invoice-b1-preview.pdf'))
 
     await page.getByRole('link', { name: 'New transaction', exact: true }).click()
+    await page.getByRole('link', { name: 'Sales Order', exact: true }).click()
     await page.getByRole('link', { name: 'New Sales Order', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'New Sales Order', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()

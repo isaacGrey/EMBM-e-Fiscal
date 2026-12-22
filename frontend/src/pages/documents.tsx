@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ClipboardList, FileMinus2, ReceiptText } from 'lucide-react'
+import { ArrowDown, ArrowUp, ClipboardList, FileMinus2, Plus, ReceiptText } from 'lucide-react'
 import { SerialInput } from '@/components/invoice-permit-fields'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
@@ -17,13 +17,13 @@ import './documents.css'
 export const queryRoot = (base: string) => ['fiscal-documents', base]
 
 const transactionChoices = [
-  { type: 'SalesOrder', icon: ClipboardList, permission: 'SalesOrder', action: 'Save', description: 'Record a customer order for later invoicing.' },
-  { type: 'SalesInvoice', icon: ReceiptText, permission: 'Invoice', action: 'SaveAndSend', description: 'Bill a customer for goods or services.' },
-  { type: 'CreditMemo', icon: FileMinus2, permission: 'CreditMemo', action: 'SaveAndSend', description: 'Credit part or all of a committed invoice.' },
+  { type: 'SalesOrder', icon: ClipboardList, permission: 'SalesOrder', description: 'Record a customer order for later invoicing.' },
+  { type: 'SalesInvoice', icon: ReceiptText, permission: 'Invoice', description: 'Bill a customer for goods or services.' },
+  { type: 'CreditMemo', icon: FileMinus2, permission: 'CreditMemo', description: 'Credit part or all of a committed invoice.' },
 ] as const
 
-export function DocumentsWorkspace({ base, companyPath, section, branch, grants, active }: {
-  base: string; companyPath: string; section: string; branch?: string; grants: string[]; active: boolean
+export function DocumentsWorkspace({ base, companyPath, section, branch, grants }: {
+  base: string; companyPath: string; section: string; branch?: string; grants: string[]
 }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -42,16 +42,11 @@ export function DocumentsWorkspace({ base, companyPath, section, branch, grants,
   if (!type) {
     const choices = transactionChoices.filter(choice => grants.includes(choice.permission + '.View'))
     return choices.length ? <div className="transaction-choices" aria-label="Transaction types">
-      {choices.map(({ type, icon: Icon, permission, action, description }) => <Card className="workspace-card transaction-choice" key={type}>
-        <Icon size={20} aria-hidden="true" /><h2>{documentLabels[type]}</h2><p>{description}</p>
+      {choices.map(({ type, icon: Icon, description }) => <Link className="card workspace-card transaction-choice" key={type}
+        to={documentsRoot + '/' + type} aria-labelledby={'sales-card-' + type}>
+        <Icon size={20} aria-hidden="true" /><h2 id={'sales-card-' + type}>{documentLabels[type]}</h2><p>{description}</p>
         <p className="doc-note">{type === 'SalesOrder' ? 'Save · 0 credits' : 'Save & Send'}</p>
-        <div className="doc-actions">
-          {active && grants.includes(permission + '.' + action) && <Button asChild>
-            <Link to={documentsRoot + '/' + type + '/new'}>New {documentLabels[type]}</Link>
-          </Button>}
-          <Link className="text-link" to={documentsRoot + '/' + type}>View register</Link>
-        </div>
-      </Card>)}
+      </Link>)}
     </div> : <ErrorState>Documents are unavailable for your role.</ErrorState>
   }
   if (options.isPending) return <LoadingState label="Loading document options…" />
@@ -64,17 +59,29 @@ export function DocumentsWorkspace({ base, companyPath, section, branch, grants,
   return <Register key={base + type} base={base} master={companyPath + '/master-data'} type={type} options={options.data} report={report} />
 }
 
+const registerColumns = [
+  ['number', 'Number'], ['date', 'Date'], ['customer', 'Customer'], ['total', 'Total'],
+  ['source', 'Source'], ['credits', 'Credits'], ['delivery', 'Delivery'], ['accounting', 'Accounting'],
+] as const
+type RegisterSort = typeof registerColumns[number][0]
+
 function Register({ base, master, type, options, report }: { base: string; master: string; type: DocumentType; options: DocumentOptions; report: boolean }) {
-  const navigate = useNavigate()
   const [filters, setFilters] = useState({ q: '', number: '', customer: '', branch: '', from: '', through: '', source: '', charged: '', delivery: '', accounting: '', regulator: '' })
   const [page, setPage] = useState(1)
+  const [sort, setSort] = useState<{ key: RegisterSort; descending: boolean }>({ key: 'date', descending: true })
   const params = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== ''))
+  params.set('sort', sort.key)
+  params.set('direction', sort.descending ? 'desc' : 'asc')
   params.set('page', String(page))
   const path = base + '/' + type + '/register?' + params
   const query = useQuery({ queryKey: [...queryRoot(base), 'register', type, params.toString()], queryFn: () => api<DocumentRegisterData>(path), retry: false })
   const change = (key: keyof typeof filters, value: string) => { setPage(1); setFilters(previous => ({ ...previous, [key]: value })) }
+  const order = (key: RegisterSort) => {
+    setPage(1)
+    setSort(previous => ({ key, descending: previous.key === key ? !previous.descending : key === 'date' }))
+  }
   const text = (key: keyof typeof filters, title: string, type = 'text') => <Field id={'register-' + key} label={title}>
-    <Input id={'register-' + key} value={filters[key]} type={type} onChange={e => change(key, e.target.value)} /></Field>
+    <Input id={'register-' + key} value={filters[key]} type={type} maxLength={120} onChange={e => change(key, e.target.value)} /></Field>
   const select = (key: keyof typeof filters, title: string, choices: string[]) => <Field id={'register-' + key} label={title}>
     <Select id={'register-' + key} value={filters[key]} onChange={e => change(key, e.target.value)}>
       <option value="">All</option>{choices.map(value => <option value={value} key={value}>{statusName(value)}</option>)}
@@ -83,11 +90,12 @@ function Register({ base, master, type, options, report }: { base: string; maste
     <div className="doc-toolbar">
       <div><h2>{documentLabels[type]} register</h2>{query.data && <p className="doc-note">{query.data.total} committed</p>}</div>
       <div className="doc-actions">
-        {!report && options.canWrite && <Button asChild><Link to={documentsRoot + '/' + type + '/new'}>New {documentLabels[type]}</Link></Button>}
-        {options.canExport && <>
-          <Button asChild variant="light"><a href={'/api' + path + '&export=true&format=xlsx'} download>Export Excel</a></Button>
-          <a className="text-link" href={'/api' + path + '&export=true'} download>Export CSV</a>
-        </>}
+        {!report && options.canWrite && <Button asChild><Link to={documentsRoot + '/' + type + '/new'}>
+          <Plus size={16} aria-hidden="true" /> New {documentLabels[type]}
+        </Link></Button>}
+        {options.canExport && <Button asChild variant="light">
+          <a href={'/api' + path + '&export=true&format=xlsx'} download>Export Excel</a>
+        </Button>}
       </div>
     </div>
     <div className="doc-grid">
@@ -109,8 +117,14 @@ function Register({ base, master, type, options, report }: { base: string; maste
     </div></details>
     {query.isPending ? <LoadingState /> : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState> :
       query.data.items.length ? <div className="doc-table" role="region" aria-label={documentLabels[type] + ' records'} tabIndex={0}>
-        <Table><thead><tr>{['Number', 'Date', 'Customer', 'Total', 'Source', 'Credits', 'Delivery', 'Accounting'].map(x => <th scope="col" key={x}>{x}</th>)}</tr></thead>
-          <tbody>{query.data.items.map(row => <tr key={row.document.id} className="document-drilldown" onDoubleClick={() => navigate(documentPath(type, row.document.id, true))}>
+        <Table className="transaction-register" aria-label={documentLabels[type] + ' transactions'}>
+          <thead><tr>{registerColumns.map(([key, title]) => <th scope="col" key={key}
+            aria-sort={sort.key === key ? sort.descending ? 'descending' : 'ascending' : undefined}>
+            <button className="register-sort" type="button" onClick={() => order(key)}>{title}
+              {sort.key === key && (sort.descending ? <ArrowDown size={14} aria-hidden="true" /> : <ArrowUp size={14} aria-hidden="true" />)}
+            </button>
+          </th>)}</tr></thead>
+          <tbody>{query.data.items.map(row => <tr key={row.document.id} className="document-drilldown">
             <td><DocumentLink doc={row.document} readOnly={report} /></td><td>{row.document.date}</td>
             <td>{row.document.customerName}</td><td>{row.document.currency} {transactionNumber(row.document.total)}</td><td>{row.sourceNumber || '—'}</td>
             <td>{row.document.credits}</td><td>{statusName(row.electronicDelivery)}</td><td>{statusName(row.accounting)}</td></tr>)}</tbody>

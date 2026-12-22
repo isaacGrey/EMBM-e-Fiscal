@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Embm.EFiscal.Api.Modules.Connect;
 using Embm.EFiscal.Api.Modules.Reconciliation;
 using Embm.EFiscal.Api.Infrastructure;
@@ -12,7 +13,7 @@ internal static partial class DocumentEndpoints
 {
     private static async Task<IResult> Register(Guid subscriber, Guid company, string type, string? q, string? number,
         Guid? customer, Guid? branch, DateOnly? from, DateOnly? through, string? source, bool? charged, string? delivery,
-        string? accounting, string? regulator, int? page, bool? export, string? format, HttpContext http, EfiscalDbContext db,
+        string? accounting, string? regulator, int? page, bool? export, string? format, string? sort, string? direction, HttpContext http, EfiscalDbContext db,
         DocumentRelationships documents, CancellationToken ct)
     {
         if (!Types.Contains(type) || await Access(subscriber, company, Permission(type, false), http, db, ct, existingRecords: true) is not { } scope
@@ -20,6 +21,7 @@ internal static partial class DocumentEndpoints
         if (new[] { q, number, source, delivery, accounting, regulator }.Any(x => !ApiSupport.Optional(x, 120)) || from > through)
             return ApiSupport.Invalid("filter", "Choose supported filter values and a valid date range.");
         if (format is not (null or "csv" or "xlsx")) return ApiSupport.Invalid("format", "Choose CSV or Excel.");
+        if (direction is not (null or "asc" or "desc")) return ApiSupport.Invalid("direction", "Choose ascending or descending order.");
         var query = documents.Scope(subscriber, company).AsNoTracking().Where(x => x.Type == type);
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -42,10 +44,25 @@ internal static partial class DocumentEndpoints
         if (!string.IsNullOrWhiteSpace(delivery)) query = query.Where(x => x.Processing.ElectronicDelivery == delivery);
         if (!string.IsNullOrWhiteSpace(accounting)) query = query.Where(x => x.Processing.Accounting == accounting);
         if (!string.IsNullOrWhiteSpace(regulator)) query = query.Where(x => x.Processing.Regulator == regulator);
+        var records = query.Include(x => x.Processing).Include(x => x.SourceDocument);
+        IOrderedQueryable<FiscalDocument> Order<TKey>(Expression<Func<FiscalDocument, TKey>> field) =>
+            direction == "asc" ? records.OrderBy(field) : records.OrderByDescending(field);
+        var ordered = sort switch
+        {
+            null or "date" => Order(x => x.Date),
+            "number" => Order(x => x.Number),
+            "customer" => Order(x => x.CustomerName),
+            "total" => Order(x => x.Total),
+            "source" => Order(x => (x.SourceDocument == null ? x.ExternalOrderNumber : x.SourceDocument.Number) ?? ""),
+            "credits" => Order(x => x.Credits),
+            "delivery" => Order(x => x.Processing.ElectronicDelivery),
+            "accounting" => Order(x => x.Processing.Accounting),
+            _ => null
+        };
+        if (ordered is null) return ApiSupport.Invalid("sort", "Choose a supported transaction column.");
+        var sorted = ordered.ThenByDescending(x => x.CommittedAt).ThenBy(x => x.Id);
         var index = Math.Clamp(page ?? 1, 1, 100_000);
         var total = await query.CountAsync(ct);
-        var sorted = query.Include(x => x.Processing).Include(x => x.SourceDocument)
-            .OrderByDescending(x => x.Date).ThenByDescending(x => x.CommittedAt).ThenBy(x => x.Id);
         if (export == true && total > 1000) return ApiSupport.Invalid("export", "Filter to 1,000 documents or fewer.");
         var rows = await (export == true ? sorted.Take(1000) : sorted.Skip((index - 1) * 25).Take(25)).ToArrayAsync(ct);
         if (export != true) return Results.Ok(new { page = index, pageSize = 25, total,

@@ -245,6 +245,7 @@ test('vendor starts company onboarding and the verified owner can post and repor
   await client.getByRole('link', { name: 'Back to register', exact: true }).click()
   await expect(client).toHaveURL(/\/documents\/SalesInvoice$/)
   await client.goto('/portal/client/documents')
+  await client.getByRole('link', { name: 'Sales Order', exact: true }).click()
   await client.getByRole('link', { name: 'New Sales Order' }).click()
   await chooseSearchOption(client, 'Customer', customer)
   await chooseSearchOption(client, 'Item for line 1', item)
