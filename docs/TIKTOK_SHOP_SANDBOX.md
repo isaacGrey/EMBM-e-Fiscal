@@ -11,6 +11,7 @@ Use the local secret provider for these settings. Never commit app secrets, toke
 | Configuration key | Value |
 | --- | --- |
 | TikTokSandbox:Enabled | true on the isolated Development host |
+| TikTokSandbox:AutoSyncMinutes | Minutes between automatic runs, from 1 to 60. Defaults to 5. Set to 0 to use manual sync only. |
 | TikTokSandbox:AppKey | Sandbox app key |
 | TikTokSandbox:AppSecret | Sandbox app secret |
 | TikTokSandbox:Shops:0:SubscriberId | eFiscal fixture subscriber ID |
@@ -22,6 +23,8 @@ Use the local secret provider for these settings. Never commit app secrets, toke
 Repeat the shop settings at index 1 for the second seller. A shop ID can appear only once across these bindings. Use configuration keys separated by double underscores for environment variables. The sandbox uses operator-provisioned access tokens. Renew them in the secret provider when they expire. eFiscal verifies the authorized Philippine shop and obtains its shop cipher before every sync.
 
 Sign into each company separately, then open **Integrations → TikTok Shop Philippines → Seller sales dashboard**. Select the shop and a Manila business date range of up to 31 days. Sync orders and refunds, then repeat the same sync. Confirm the second run counts existing orders, and check that a refund appears under its original order. Use a shorter range if TikTok exceeds the pilot page limit. Refunds for orders outside the selected range are fetched with their original order and appear in the report for that original order's date.
+
+Automatic sync starts when the Development API starts and checks the last seven Manila business dates on each run, including order and refund updates. A failed shop is retried on the next run. The dashboard shows the cadence and the last successful sync. **Sync orders and refunds** stays available for immediate refreshes and for older date ranges after extended downtime. Automatic and manual sync share the same company-scoped import and never use Save & Send Credits.
 
 The report separates paid order value from completed refund count. The pilot stores order identifiers, dates, status, PHP totals and refund identifiers and statuses. It does not store buyer contact details or issue documents. Consent callbacks, automatic token refresh, webhook processing, payout reconciliation, SKU mapping and invoice or Credit Memo issuance from TikTok data require additional sandbox and provider review before production activation.
 

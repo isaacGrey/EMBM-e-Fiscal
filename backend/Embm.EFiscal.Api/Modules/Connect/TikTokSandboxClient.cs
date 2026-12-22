@@ -19,15 +19,20 @@ internal sealed class TikTokSandboxClient(HttpClient http, IConfiguration config
     private const string Returns = "/return_refund/202610/returns/search";
     private static readonly TimeZoneInfo Manila = TimeZoneInfo.FindSystemTimeZoneById("Asia/Manila");
 
-    public TikTokShopBinding[] Shops(Guid subscriber, Guid company)
+    public TikTokShopBinding[] Shops(Guid subscriber, Guid company) =>
+        Bindings().Where(binding => binding.Subscriber == subscriber && binding.Company == company)
+            .Select(binding => binding.Shop).ToArray();
+
+    public (Guid Subscriber, Guid Company, TikTokShopBinding Shop)[] Bindings()
     {
         if (!config.GetValue<bool>("TikTokSandbox:Enabled")) return [];
         var rows = config.GetSection("TikTokSandbox:Shops").GetChildren().ToArray();
-        return rows.Where(row => Guid.TryParse(row["SubscriberId"], out var owner) && owner == subscriber &&
-                Guid.TryParse(row["CompanyId"], out var file) && file == company && IsIdentifier(row["ShopId"]) &&
+        return rows.Where(row => Guid.TryParse(row["SubscriberId"], out _) &&
+                Guid.TryParse(row["CompanyId"], out _) && IsIdentifier(row["ShopId"]) &&
                 !string.IsNullOrWhiteSpace(row["Name"]) && !string.IsNullOrWhiteSpace(row["AccessToken"]))
             .Where(row => rows.Count(other => other["ShopId"] == row["ShopId"]) == 1)
-            .Select(row => new TikTokShopBinding(row["ShopId"]!, row["Name"]!, row["AccessToken"]!)).ToArray();
+            .Select(row => (Guid.Parse(row["SubscriberId"]!), Guid.Parse(row["CompanyId"]!),
+                new TikTokShopBinding(row["ShopId"]!, row["Name"]!, row["AccessToken"]!))).ToArray();
     }
 
     private static bool IsIdentifier(string? value) => value is { Length: > 0 and <= 40 } && value.All(char.IsAsciiDigit);

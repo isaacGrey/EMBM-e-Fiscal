@@ -31,7 +31,7 @@ internal static partial class ClientConnectEndpoints
         connectors.MapGet("/source-orders/{id:guid}", SourceOrderDetail).AddEndpointFilter(Access(Manage));
         MapAccountingSuite(connectors);
         if (!app.Environment.IsDevelopment()) return;
-        MapTikTokSandbox(connectors);
+        if (app.Environment.IsDevelopment()) MapTikTokSandbox(connectors);
         MapBridge(connectors);
         AccountingSuiteBridge.Map(app);
         MapFieldMapping(connectors);

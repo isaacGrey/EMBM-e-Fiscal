@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace Embm.EFiscal.Api.Tests;
@@ -26,7 +27,7 @@ public sealed partial class IdentityTenantTests
         var date = ManilaToday();
         var transport = new TikTokFixtureTransport(date);
         var config = new Dictionary<string, string?> {
-            ["TikTokSandbox:Enabled"] = "true", ["TikTokSandbox:AppKey"] = "fixture-app",
+            ["TikTokSandbox:Enabled"] = "true", ["TikTokSandbox:AutoSyncMinutes"] = "1", ["TikTokSandbox:AppKey"] = "fixture-app",
             ["TikTokSandbox:AppSecret"] = "fixture-signing-secret"
         };
         Bind(0, first.Tenant, companyA, "101", "First seller", "fixture-one");
@@ -45,24 +46,29 @@ public sealed partial class IdentityTenantTests
         await Expect(sellerA.GetAsync(b + "/tiktok/sales"), HttpStatusCode.NotFound);
         await Expect(Mutate(sellerA, a + "/tiktok/sync/202"), HttpStatusCode.NotFound);
 
-        Assert.Equal(1, (await RequestJson(sellerA, a + "/tiktok/sync/101", new { })).GetProperty("imported").GetInt32());
-        Assert.Equal(1, (await RequestJson(sellerB, b + "/tiktok/sync/202", new { })).GetProperty("imported").GetInt32());
-        var originalA = (await Json(sellerA, a + "/tiktok/sales")).GetProperty("items")[0];
-        var originalB = (await Json(sellerB, b + "/tiktok/sales")).GetProperty("items")[0];
+        var worker = sandbox.Services.GetServices<IHostedService>().OfType<TikTokSalesWorker>().Single();
+        var originalA = await WaitForScheduledOrder(sellerA, a);
+        var originalB = await WaitForScheduledOrder(sellerB, b);
         Assert.Equal(originalA.GetProperty("orderId").GetString(), originalB.GetProperty("orderId").GetString());
         Assert.NotEqual(originalA.GetProperty("id").GetGuid(), originalB.GetProperty("id").GetGuid());
         Assert.Equal(125.50m, originalA.GetProperty("total").GetDecimal());
         Assert.Equal(370.25m, originalB.GetProperty("total").GetDecimal());
 
         transport.RefundAvailable = true;
-        var update = await RequestJson(sellerA, a + "/tiktok/sync/101", new { });
-        Assert.Equal(0, update.GetProperty("imported").GetInt32());
-        Assert.Equal(1, update.GetProperty("updated").GetInt32());
-        var repeated = await RequestJson(sellerA, a + "/tiktok/sync/101", new { });
+        await worker.RunOnce(CancellationToken.None);
+        var manual = RequestJson(sellerA, a + "/tiktok/sync/101", new { });
+        await Task.WhenAll(manual, worker.RunOnce(CancellationToken.None));
+        var repeated = await manual;
+        Assert.Equal(0, repeated.GetProperty("imported").GetInt32());
+        Assert.Equal(0, repeated.GetProperty("updated").GetInt32());
         Assert.Equal(1, repeated.GetProperty("alreadyPresent").GetInt32());
+        var repeatedB = await RequestJson(sellerB, b + "/tiktok/sync/202", new { });
+        Assert.Equal(0, repeatedB.GetProperty("imported").GetInt32());
+        Assert.Equal(1, repeatedB.GetProperty("alreadyPresent").GetInt32());
         var report = await Json(sellerA, a + "/tiktok/sales");
         Assert.Equal(1, report.GetProperty("totalOrders").GetInt32());
         Assert.Equal(125.50m, report.GetProperty("shops")[0].GetProperty("paidOrderValue").GetDecimal());
+        Assert.NotNull(report.GetProperty("shops")[0].GetProperty("lastSyncedAt").GetString());
         Assert.Equal(1, report.GetProperty("shops")[0].GetProperty("completedRefunds").GetInt32());
         var linked = report.GetProperty("items")[0];
         Assert.Equal(originalA.GetProperty("id").GetGuid(), linked.GetProperty("id").GetGuid());
@@ -71,6 +77,19 @@ public sealed partial class IdentityTenantTests
         await Expect(sellerB.GetAsync(b + "/source-orders/" + linked.GetProperty("id").GetGuid()), HttpStatusCode.NotFound);
         Assert.DoesNotContain("fixture-one", report.GetRawText());
         Assert.DoesNotContain("fixture-signing-secret", report.GetRawText());
+
+        static async Task<JsonElement> WaitForScheduledOrder(HttpClient seller, string path)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            while (true)
+            {
+                var report = await Json(seller, path + "/tiktok/sales");
+                Assert.Equal(1, report.GetProperty("autoSyncMinutes").GetInt32());
+                var orders = report.GetProperty("items");
+                if (orders.GetArrayLength() > 0) return Assert.Single(orders.EnumerateArray());
+                await Task.Delay(200, timeout.Token);
+            }
+        }
 
         void Bind(int index, Guid subscriber, Guid company, string shop, string name, string token)
         {

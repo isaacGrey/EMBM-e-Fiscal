@@ -5,9 +5,9 @@ import { Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } f
 import { api, errorMessage, manilaDate } from '@/lib/account-api'
 import { connectRoot } from '@/lib/connect-api'
 
-type Shop = { id: string; name: string; orders: number; paidOrders: number; paidOrderValue: number; completedRefunds: number }
+type Shop = { id: string; name: string; lastSyncedAt: string | null; orders: number; paidOrders: number; paidOrderValue: number; completedRefunds: number }
 type Sale = { id: string; shopId: string; orderId: string; date: string; status: string; total: number | null; refunds: { id: string; status: string }[] }
-type Sales = { enabled: false } | { enabled: true; from: string; through: string; shops: Shop[]; items: Sale[]; totalOrders: number }
+type Sales = { enabled: false } | { enabled: true; autoSyncMinutes: number; from: string; through: string; shops: Shop[]; items: Sale[]; totalOrders: number }
 type SyncResult = { imported: number; updated: number; alreadyPresent: number }
 const php = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' })
 
@@ -18,7 +18,8 @@ export function TikTokSales({ base }: { base: string }) {
   const cache = useQueryClient()
   const filters = new URLSearchParams(Object.entries(dates).filter(([, value]) => value))
   const query = useQuery({ queryKey: ['tiktok-sales', base, dates],
-    queryFn: () => api<Sales>(base + '/tiktok/sales?' + filters), retry: false })
+    queryFn: () => api<Sales>(base + '/tiktok/sales?' + filters), retry: false,
+    refetchInterval: ({ state }) => state.data?.enabled && state.data.autoSyncMinutes > 0 ? 30_000 : false })
   const sync = useMutation({
     mutationFn: (id: string) => api<SyncResult>(base + '/tiktok/sync/' + encodeURIComponent(id) + '?' + filters, 'POST'),
     onSuccess: () => cache.invalidateQueries({ queryKey: ['tiktok-sales', base] }),
@@ -56,6 +57,10 @@ export function TikTokSales({ base }: { base: string }) {
             {sync.isPending ? 'Syncing…' : 'Sync orders and refunds'}
           </Button></div>
         </div>
+        {data.autoSyncMinutes > 0 && <p>Automatic sync runs every {data.autoSyncMinutes} {data.autoSyncMinutes === 1 ? 'minute' : 'minutes'} and checks the last seven Manila business dates.</p>}
+        {selected?.lastSyncedAt && <p>Last successful sync <time dateTime={selected.lastSyncedAt}>
+          {new Date(selected.lastSyncedAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' })}
+        </time> (Manila time)</p>}
         {sync.error && <ErrorState>{errorMessage(sync.error)}</ErrorState>}
         {sync.data && <p role="status">{sync.data.imported} new, {sync.data.updated} updated, {sync.data.alreadyPresent} already current.</p>}
         {selected && <dl className="connect-grid">

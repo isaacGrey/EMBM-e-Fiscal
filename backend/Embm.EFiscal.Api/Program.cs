@@ -104,6 +104,8 @@ if (builder.Environment.IsDevelopment())
     builder.Services.AddHttpClient<TikTokSandboxClient>(client => client.MaxResponseContentBufferSize = 4 * 1024 * 1024)
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
         .RemoveAllLoggers();
+    builder.Services.AddScoped<TikTokSalesSync>();
+    builder.Services.AddHostedService<TikTokSalesWorker>();
 }
 builder.Services.AddScoped<ConnectionRuntime>();
 builder.Services.AddScoped<AccountingRouting>();
