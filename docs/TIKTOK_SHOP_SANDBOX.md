@@ -25,6 +25,8 @@ Sign into each company separately, then open **Integrations → TikTok Shop Phil
 
 The report separates paid order value from completed refund count. The pilot stores order identifiers, dates, status, PHP totals and refund identifiers and statuses. It does not store buyer contact details or issue documents. Consent callbacks, automatic token refresh, webhook processing, payout reconciliation, SKU mapping and invoice or Credit Memo issuance from TikTok data require additional sandbox and provider review before production activation.
 
+The live sandbox check confirmed one order per shop, zero duplicate orders after repeat sync, a completed refund linked to Seller A's original order, and no refunds for Seller B. Each company was denied access to the other company's report and sync operation.
+
 - [TikTok Development Shop testing](https://partner.tiktokshop.com/docv2/page/64f1998564ed2e0295f3d87d)
 - [Get Authorized Shops](https://partner.tiktokshop.com/docv2/page/6507ead7b99d5302be949ba9)
 - [Get Order List](https://partner.tiktokshop.com/docv2/page/get-order-list-202309)
