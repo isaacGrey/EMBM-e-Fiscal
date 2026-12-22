@@ -900,3 +900,9 @@ The Development host now syncs assigned shops automatically, at startup and ever
 ## Sales transaction lists
 
 The Sales cards open their corresponding Sales Order, Sales Invoice, and Credit Memo lists. Creation uses the plus action on each list. The register sorts on the server before paging and applies the same filters and order to Excel exports. The document link covers the entire row. The focused PostgreSQL test verified filtered sorting and Excel row order. Desktop and mobile Edge verified all three card routes, creation links, search, sorting, Excel downloads, and opening transactions from outside the number cell. No migration is required.
+
+## Client entry, Master Data, and dashboard
+
+Master Data groups Customer Groups with Customers, Item Categories with Items and Services, and Withholding references with EWT. Sales Order, Sales Invoice, and Credit Memo entry include dimension management and custom field creation. The line grid places Remove first and keeps memo and dimension fields with each line. The optional document-wide discount stays in Terms & References, and the separate Discounts tab, Excel line import control, and general Line options panel were removed. Conditional fiscal evidence remains available when applicable.
+
+Detailed custom reports and Excel exports can include scoped customer, item, and transaction custom fields from committed snapshots. The dashboard supports optional charts with browser preferences per user and company, Manila quarter filters, and links to matching accounting and audit reports. Five focused PostgreSQL tests passed. Desktop and mobile Edge verified grouped navigation, entry controls, saved chart choices, and quarter drill-down. The desktop check also created a customer custom field and verified it was available in the report builder. No database migration is required.

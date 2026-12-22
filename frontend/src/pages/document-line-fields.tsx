@@ -1,6 +1,8 @@
-import { Trash2 } from 'lucide-react'
+import { X } from 'lucide-react'
+import { useQueries } from '@tanstack/react-query'
 import { Button, Field, Input, Select } from '@/components/ui'
-import { asList, asText, optionLabel, type MasterFields, type MasterMenu, type MasterValue } from '@/lib/master-data'
+import { api } from '@/lib/account-api'
+import { asList, asText, masterQueryKey, optionLabel, type MasterDetail, type MasterFields, type MasterMenu, type MasterValue } from '@/lib/master-data'
 import { decimalEntry, transactionNumber, type DocumentLine, type DocumentType, type SourceLine } from '@/lib/document-api'
 import { EditorField, Reference } from './master-fields'
 
@@ -9,24 +11,29 @@ type ManualDiscount = { method: 'Percentage' | 'Fixed'; value: string }
 export type LineDraft = {
   key: number; itemId: string; unitId: string; quantity: string; unitPrice: string; taxGroupId: string; vatCodeSelection?: string; vatBasis?: string; vatPricing?: string; discountGroupIds: string[] | null; whtRate?: string
   manualDiscount?: ManualDiscount | null
-  sourceLineId: string; externalLineKey: string; adjustmentAmount: string; description: string
+  sourceLineId: string; externalLineKey: string; adjustmentAmount: string; description: string; memo: string
   projectId: string; departmentId: string; locationId: string; accountId: string; custom: MasterFields; eligibility: Eligibility
 }
 export const blankLine = (key: number): LineDraft => ({ key, itemId: '', unitId: '', quantity: '1.00', unitPrice: '', taxGroupId: '',
-  discountGroupIds: [], whtRate: '', sourceLineId: '', externalLineKey: '', adjustmentAmount: '', description: '', projectId: '', departmentId: '',
+  discountGroupIds: [], whtRate: '', sourceLineId: '', externalLineKey: '', adjustmentAmount: '', description: '', memo: '', projectId: '', departmentId: '',
   locationId: '', accountId: '', custom: {}, eligibility: { category: '', quantity: '', identityChecked: false, exclusiveUse: false,
     itemCovered: false, supportingEvidenceChecked: false, competingPromotion: false } })
 
 export function documentCustomKind(type: DocumentType, line: boolean) {
-  if (type === 'SalesOrder') return 'sales-order'
-  return (type === 'SalesInvoice' ? 'sales-invoice' : 'credit-memo') + (line ? '-line' : '-header')
+  return ({ SalesOrder: 'sales-order', SalesInvoice: 'sales-invoice', CreditMemo: 'credit-memo' }[type]) + (line ? '-line' : '-header')
+}
+
+export function documentCustomDefinitions(menu: MasterMenu | undefined, type: DocumentType, line: boolean) {
+  const kind = documentCustomKind(type, line)
+  return menu?.customFields.filter(field => asList(field.data.recordTypes).some(value =>
+    value === kind || type === 'SalesOrder' && value === 'sales-order')) ?? []
 }
 
 export function DocumentCustomFields({ id, type, line, values, change, master, menu }: {
   id: string; type: DocumentType; line: boolean; values: MasterFields; change: (values: MasterFields) => void; master: string; menu?: MasterMenu
 }) {
   const kind = documentCustomKind(type, line)
-  const definitions = menu?.customFields.filter(field => asList(field.data.recordTypes).includes(kind)) ?? []
+  const definitions = documentCustomDefinitions(menu, type, line)
   if (!menu || !definitions.length) return null
   return <details><summary>{line ? 'Line custom fields' : 'Header custom fields'}</summary>
     <div className="doc-grid">{definitions.map(row => {
@@ -57,10 +64,10 @@ export function DiscountSelections({ id, label, base, values, change, presets }:
   </div>
 }
 
-export function DocumentLineFields({ line, index, type, master, menu, source, linked, canEditVatPricing, canChangeInclusiveVatCode, amountOnly, calculated, showCwt, fixedVatLocked, change, remove, insert }: {
+export function DocumentLineFields({ line, index, type, master, menu, source, linked, canEditVatPricing, canChangeInclusiveVatCode, amountOnly, calculated, showCwt, fixedVatLocked, change, remove }: {
   line: LineDraft; index: number; type: DocumentType; master: string; menu?: MasterMenu; source?: SourceLine
   linked: boolean; canEditVatPricing: boolean; canChangeInclusiveVatCode: boolean; amountOnly: boolean; calculated?: DocumentLine; showCwt?: boolean; fixedVatLocked?: boolean
-  change: (value: Partial<LineDraft>) => void; remove?: () => void; insert?: () => void
+  change: (value: Partial<LineDraft>) => void; remove: () => void
 }) {
   const id = 'document-line-' + line.key
   const credit = type === 'CreditMemo'
@@ -80,6 +87,13 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
     ...(multiple ? [{ value: 'multiple', label: 'Multiple discounts' }] : []),
     ...(discounts === null ? [{ value: 'configured', label: 'Configured discount' }] : []), ...presets]
   const statutoryPreset = menu?.lineDiscountPresets?.find(x => x.transactionId && discounts?.includes(x.transactionId) && x.eligibilityCategory)
+  const selectedDiscounts = useQueries({ queries: (discounts ?? []).filter(value => /^[\da-f-]{36}$/i.test(value))
+    .map(value => ({ queryKey: [...masterQueryKey(master), 'record', 'discount-groups', value],
+      queryFn: () => api<MasterDetail>(master + '/discount-groups/' + value), retry: false })) })
+  const needsEligibility = selectedDiscounts.some(({ data }) => {
+    const category = asText(data?.record.data.category)
+    return category && category !== 'Commercial'
+  })
   const calculatedDiscount = (calculated?.terms?.originalTerms ?? calculated?.terms)?.discounts?.find(discount => discount.scope !== 'Document')?.rule
   const terms = calculatedDiscount?.terms
   const rate = statutoryPreset?.rate != null ? statutoryPreset.rate + '%'
@@ -98,11 +112,13 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
   return <fieldset className="doc-line">
     <legend>Line {index + 1}</legend>
     <div className="doc-line-grid">
+      <Button className="doc-remove-line" type="button" variant="ghost" aria-label={'Remove line ' + (index + 1)}
+        title={'Remove line ' + (index + 1)} onClick={remove}><X aria-hidden="true" size={16} /></Button>
       <div className="doc-item-cell">
         {source ? <span className="doc-line-value" data-field-label="Item or service" title={source.description}>{source.itemCode} · {source.description}</span>
           : credit ? <span className="doc-line-value" data-field-label="Item or service">Original invoice line</span> :
           <Reference base={master} kind="items" id={id + '-item'} label={'Item for line ' + (index + 1)}
-            value={line.itemId} onChange={itemId => change({ itemId, unitId: '', vatPricing: '', taxGroupId: '', vatCodeSelection: '', vatBasis: '',
+            value={line.itemId} emptyLabel="Select an item" onChange={itemId => change({ itemId, unitId: '', vatPricing: '', taxGroupId: '', vatCodeSelection: '', vatBasis: '',
               ...(statutoryPreset ? { eligibility: { ...blankLine(line.key).eligibility, category: statutoryPreset.eligibilityCategory! } } : {}) })} required disabled={linked} />}
       </div>
       {amountOnly ? <span className="doc-line-value" data-field-label="Quantity" aria-label="Quantity does not change">—</span> : <Field id={id + '-qty'} label="Quantity">
@@ -174,50 +190,38 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
           <Input id={id + '-amount'} value={line.adjustmentAmount} onChange={event => change({ adjustmentAmount: event.target.value })}
             onBlur={() => formatEntry('adjustmentAmount')} inputMode="decimal" placeholder={source ? transactionNumber(source.remainingAmount) : ''} required />
         </Field> : <output aria-label={'Amount for line ' + (index + 1)}>{calculated ? transactionNumber(calculated.total) : '—'}</output>}
-        {remove && <Button className="doc-remove-line" type="button" variant="ghost" aria-label={'Remove line ' + (index + 1)}
-          title={'Remove line ' + (index + 1)} onClick={remove}><Trash2 aria-hidden="true" size={15} /></Button>}
       </div>
+      <Field id={id + '-memo'} label={'Memo for line ' + (index + 1)}>
+        <Input id={id + '-memo'} value={line.memo} onChange={event => change({ memo: event.target.value })} maxLength={600} placeholder="Optional memo" />
+      </Field>
+      <LineDimensions line={line} index={index} master={master} change={change} />
     </div>
-    <details className="doc-line-options"><summary>Line options</summary>
-      <div className="doc-stack">
-        {source && <span>{transactionNumber(source.remainingQuantity)} {source.unitCode} remaining
-          {credit && ' · ' + transactionNumber(source.remainingAmount) + ' creditable'}</span>}
-        {calculated && <dl className="doc-line-amounts" aria-label={'Calculated amounts for line ' + (index + 1)}>
-          {[
-            ['Gross sales', calculated.gross], ['Discount', calculated.commercialDiscount],
-            ['Statutory discount', calculated.statutoryDiscount], ['Net sales', calculated.netSales],
-            [calculated.terms?.inclusive ? 'Embedded VAT' : 'VAT', calculated.vat],
-            ['WHT', calculated.incomeWithholding], ['Withholding VAT', calculated.vatWithholding],
-          ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{transactionNumber(value)}</dd></div>)}
-        </dl>}
-        {!credit && <>
-          <div className="doc-grid">
-            <Field id={id + '-description'} label={'Description for line ' + (index + 1)}>
-              <Input id={id + '-description'} value={line.description} onChange={event => change({ description: event.target.value })} maxLength={600} />
-            </Field>
-          </div>
-          {!statutoryPreset && !fixedVatLocked && <>
-          {multiple && discounts && <DiscountSelections base={master} id={id + '-discount'} label="Line discount" values={discounts}
-            change={changeDiscounts} presets={presets} />}
-          <details><summary>Statutory eligibility</summary>
-            <Proof id={id} proof={line.eligibility} change={eligibility => change({ eligibility })} />
-          </details></>}
-        </>}
-        <details><summary>Accounting dimensions</summary>
-          <div className="doc-grid">{(['projectId', 'departmentId', 'locationId', 'accountId'] as const).map((key, index) =>
-            <Reference key={key} base={master} kind={key === 'accountId' ? 'accounts' : 'dimensions'} id={id + '-' + key}
-              label={['Project', 'Department', 'Location', 'Accounting account'][index]} value={line[key]} onChange={value => change({ [key]: value })} />)}</div>
-        </details>
-        <DocumentCustomFields id={id + '-custom'} type={type} line values={line.custom} change={custom => change({ custom })} master={master} menu={menu} />
-        {insert && <Button type="button" variant="light" onClick={insert}>Insert after line {index + 1}</Button>}
-      </div>
-    </details>
+    {source && <span className="doc-note">{transactionNumber(source.remainingQuantity)} {source.unitCode} remaining
+      {credit && ' · ' + transactionNumber(source.remainingAmount) + ' creditable'}</span>}
+    {!credit && !fixedVatLocked && multiple && discounts && <DiscountSelections base={master} id={id + '-discount'}
+      label="Line discount" values={discounts} change={changeDiscounts} presets={presets} />}
+    {!credit && !fixedVatLocked && !statutoryPreset &&
+      (line.eligibility.category || ['ZRT', 'EXT'].includes(line.vatCodeSelection || calculatedCode) || needsEligibility ||
+        discounts === null && !!line.itemId) &&
+      <details className="doc-line-evidence"><summary>Eligibility evidence</summary>
+        <Proof id={id} proof={line.eligibility} change={eligibility => change({ eligibility })} />
+      </details>}
     {!credit && ['ZRT', 'EXT'].includes(line.vatCodeSelection ?? '') && !fixedVatLocked &&
       <div className="doc-vat-basis"><Field id={id + '-vat-basis'} label={line.vatCodeSelection === 'ZRT' ? 'Zero-rating basis' : 'VAT exemption basis'}>
         <Input id={id + '-vat-basis'} value={line.vatBasis ?? ''} maxLength={600}
           onChange={event => change({ vatBasis: event.target.value })} />
       </Field></div>}
   </fieldset>
+}
+
+function LineDimensions({ line, index, master, change }: { line: LineDraft; index: number; master: string; change: (values: Partial<LineDraft>) => void }) {
+  return <>
+    {([['projectId', 'Project'], ['departmentId', 'Department'], ['locationId', 'Location']] as const).map(([key, label]) =>
+      <Reference key={key} base={master} kind="dimensions" dimensionType={label} id={'dimension-' + line.key + '-' + key}
+        label={label + ' for line ' + (index + 1)} value={line[key]} onChange={value => change({ [key]: value })} emptyLabel="None" />)}
+    <Reference base={master} kind="accounts" id={'dimension-' + line.key + '-account'} label={'Accounting account for line ' + (index + 1)}
+      value={line.accountId} onChange={accountId => change({ accountId })} emptyLabel="None" />
+  </>
 }
 
 function Proof({ id, proof, change }: { id: string; proof: Eligibility; change: (value: Eligibility) => void }) {

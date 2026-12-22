@@ -28,3 +28,4 @@
   .report-print .table-scroll { overflow: visible; }
   .report-print tr { break-inside: avoid; }
 }
+.dashboard-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }

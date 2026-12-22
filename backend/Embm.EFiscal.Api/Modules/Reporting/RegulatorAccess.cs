@@ -266,17 +266,19 @@ internal static partial class RegulatorAccess
     internal static void MapCompanyAudit(this WebApplication app)
     {
         app.MapGet("/api/workspace/{subscriber:guid}/companies/{company:guid}/reports/audit",
-            async (Guid subscriber, Guid company, DateOnly from, DateOnly through, string? activity, string? q, int? page, bool? export, bool? all,
+            async (Guid subscriber, Guid company, DateOnly from, DateOnly through, Guid? branch, string? activity, string? q, int? page, bool? export, bool? all,
                 HttpContext http, EfiscalDbContext db, CancellationToken ct) =>
             {
                 var access = await TenantAccess.ResolveAsync(db, http, subscriber, "Reports.View", ct, existingRecords: true);
                 if (access is null || !await TenantAccess.Companies(db, subscriber, http.UserId(), access).AnyAsync(x => x.Id == company, ct) ||
-                    export == true && !access.Grants.Contains("Documents.Export")) return TenantAccess.Missing();
+                    export == true && !access.Grants.Contains("Documents.Export") ||
+                    branch.HasValue && !await db.Branches.AnyAsync(row => row.SubscriberId == subscriber &&
+                        row.CompanyId == company && row.Id == branch, ct)) return TenantAccess.Missing();
                 if (from.Year < 2000 || through < from || through.DayNumber - from.DayNumber > 366 || page is < 1 or > 10000 ||
                     activity is not (null or "session" or "access" or "action" or "navigation") || !ApiSupport.Optional(q, 120))
                     return ApiSupport.Invalid("scope", "Select up to one year and supported audit filters.");
                 var fullExport = export == true && all == true;
-                var result = await AuditPage(db, subscriber, company, null, null, from, through, activity, (q ?? "").Trim(),
+                var result = await AuditPage(db, subscriber, company, branch, null, from, through, activity, (q ?? "").Trim(),
                     fullExport ? 1 : page ?? 1, ct, fullExport ? 1000 : PageSize, access.Grants.ToArray());
                 if (fullExport && result.HasMore)
                     return ApiSupport.Invalid("export", "Narrow your audit filters to 1,000 events or fewer.");

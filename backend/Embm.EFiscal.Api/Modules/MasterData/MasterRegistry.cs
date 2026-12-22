@@ -326,7 +326,8 @@ internal sealed partial class MasterRegistry(EfiscalDbContext db)
     internal async Task<Dictionary<string, object>> CustomValues(Guid subscriber, Guid company, string kind, JsonElement data, CancellationToken ct)
     {
         var fields = await Scope(subscriber, company).Where(x => x.Kind == "custom-fields" && x.Active).ToArrayAsync(ct);
-        var applicable = fields.Where(x => x.Data.Array("recordTypes").Any(y => y.GetString() == kind)).ToDictionary(x => x.Code);
+        var applicable = fields.Where(x => x.Data.Array("recordTypes").Any(y => y.GetString() == kind ||
+            (kind is "sales-order-header" or "sales-order-line") && y.GetString() == "sales-order")).ToDictionary(x => x.Code);
         var supplied = data.TryGetProperty("custom", out var custom) ? custom.EnumerateObject().ToDictionary(x => x.Name, x => x.Value) : [];
         Need(supplied.Keys.All(applicable.ContainsKey), "custom", "One or more custom fields do not apply to this record.");
         var result = new Dictionary<string, object>();

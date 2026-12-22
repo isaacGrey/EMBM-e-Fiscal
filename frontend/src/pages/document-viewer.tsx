@@ -54,12 +54,17 @@ export function CalculationDetails({ lines, currency }: { lines: DocumentLine[];
 }
 
 export function LineTable({ lines }: { lines: DocumentLine[] }) {
+  const hasMemos = lines.some(line => line.terms?.memo)
+  const dimensions = (line: DocumentLine) => line.terms?.extensions?.dimensions ?? line.terms?.extra?.dimensions ?? []
+  const hasDimensions = lines.some(line => dimensions(line).length > 0)
   return <div className="doc-table doc-values-table" role="region" aria-label="Document line breakdown" tabIndex={0}>
-    <Table><thead><tr>{['Item', 'Description', 'Quantity', 'Unit price', 'Gross sales', 'Discount', 'Net sales', 'VAT', 'CWT', 'Withholding VAT', 'Amount'].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
-      <tbody>{lines.map(line => <tr key={line.id}><td>{line.itemCode}</td><td>{line.description}</td><td>{transactionNumber(line.quantity)} {line.unitCode}</td>
+    <Table><thead><tr>{['Item', 'Description', ...(hasMemos ? ['Memo'] : []), 'Quantity', 'Unit price', 'Gross sales', 'Discount', 'Net sales', 'VAT', 'CWT', 'Withholding VAT', 'Amount',
+      ...(hasDimensions ? ['Accounting dimensions'] : [])].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
+      <tbody>{lines.map(line => <tr key={line.id}><td>{line.itemCode}</td><td>{line.description}</td>{hasMemos && <td>{line.terms?.memo}</td>}<td>{transactionNumber(line.quantity)} {line.unitCode}</td>
         <td>{transactionNumber(line.unitPrice)}</td><td>{transactionNumber(line.gross)}</td>
         <td>{transactionNumber(line.commercialDiscount)}{isNonzero(line.statutoryDiscount) && ' + ' + transactionNumber(line.statutoryDiscount)}</td>
-        {[line.netSales, line.vat, line.incomeWithholding, line.vatWithholding, line.total].map((value, index) => <td key={index}>{transactionNumber(value)}</td>)}</tr>)}</tbody>
+        {[line.netSales, line.vat, line.incomeWithholding, line.vatWithholding, line.total].map((value, index) => <td key={index}>{transactionNumber(value)}</td>)}
+        {hasDimensions && <td>{dimensions(line).map(value => <div key={value.id}>{value.code} · {value.name}</div>)}</td>}</tr>)}</tbody>
     </Table>
   </div>
 }

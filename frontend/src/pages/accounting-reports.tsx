@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { FileBarChart, Download, Printer } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, apiBlob, errorMessage, manilaDate } from '@/lib/account-api'
 import { documentPath, transactionNumber, type DocumentType } from '@/lib/document-api'
@@ -47,14 +47,22 @@ export function AccountingReports({ base, branch, branches = [], grants, reconci
   base: string; branch?: string; branches?: Branch[]; grants: string[]; reconciliation: boolean; initialCustom: boolean
 }) {
   const navigate = useNavigate()
+  const [incoming] = useSearchParams()
   const invoices = grants.includes('Invoice.View')
   const memos = grants.includes('CreditMemo.View')
   const available = reportChoices.filter(([key]) => key === 'order-register' ? grants.includes('SalesOrder.View')
     : key === 'memo-register' ? memos : key === 'sales-register' ? invoices : invoices || memos)
-  const [kind, setKind] = useState<string>(initialCustom ? 'custom' : available[0]?.[0] ?? 'custom')
+  const initialKind = available.find(([key]) => key === incoming.get('report'))?.[0]
+  const requestedPeriod = { from: incoming.get('from') ?? '', through: incoming.get('through') ?? '' }
+  const hasPeriod = !!initialKind && Object.values(requestedPeriod).every(value => /^\d{4}-\d{2}-\d{2}$/.test(value))
+  const requestedBranch = branches.find(row => row.id === incoming.get('branch'))?.id
+  const requestedCurrency = incoming.get('currency')?.match(/^[A-Z]{3}$/)?.[0]
+  const [kind, setKind] = useState<string>(initialCustom ? 'custom' : initialKind ?? available[0]?.[0] ?? 'custom')
   const [customer, setCustomer] = useState('')
   const [item, setItem] = useState('')
-  const [report, setReport] = useState('')
+  const [report, setReport] = useState(() => !initialCustom && hasPeriod && initialKind
+    ? new URLSearchParams({ report: initialKind, ...requestedPeriod, ...(requestedBranch ? { branch: requestedBranch } : {}),
+      ...(requestedCurrency ? { currency: requestedCurrency } : {}) }).toString() : '')
   const [drill, setDrill] = useState('')
   const [page, setPage] = useState(1)
   const [exportError, setExportError] = useState('')
@@ -121,13 +129,14 @@ export function AccountingReports({ base, branch, branches = [], grants, reconci
       </Select></Field>
       {kind === 'reconciliation' ? <div><Button asChild><Link to="/portal/client/reconciliation/reports"><FileBarChart size={16} /> Open reconciliation reports</Link></Button></div>
         : kind !== 'custom' && <form className="report-panel" onSubmit={run}>
-          <div className="form-grid"><PeriodFields prefix="accounting-report" initial={recentPeriod()} branch={branch} branches={branches} />
+          <div className="form-grid"><PeriodFields prefix="accounting-report" initial={hasPeriod ? requestedPeriod : recentPeriod()}
+            branch={hasPeriod ? requestedBranch : branch} branches={branches} />
             {grants.includes('Customers.View') && <Reference id="accounting-report-customer" label="Customer" base={base + '/master-data'}
               kind="customers" emptyLabel="All customers" value={customer} onChange={setCustomer} />}
             {kind === 'sales-item' && grants.includes('Items.View') && <Reference id="accounting-report-item" label="Item" base={base + '/master-data'}
               kind="items" emptyLabel="All items" value={item} onChange={setItem} />}
             <Field id="accounting-report-currency" label="Currency code"><Input id="accounting-report-currency" name="currency"
-              maxLength={3} pattern="[A-Za-z]{3}" placeholder="All currencies" /></Field>
+              maxLength={3} pattern="[A-Za-z]{3}" placeholder="All currencies" defaultValue={requestedCurrency} /></Field>
           </div>
           <div><Button type="submit">Run report</Button></div>
         </form>}

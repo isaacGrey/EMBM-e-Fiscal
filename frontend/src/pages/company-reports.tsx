@@ -60,6 +60,7 @@ export function ReportBuilder({ base, branch, grants, branches = [] }: { base: s
   const types = documentTypes.filter(type => grants.includes(typePermissions[type]))
   const availableModes = reportModes.filter(item => !item.type || types.includes(item.type))
   const [mode, setMode] = useState<(typeof reportModes)[number]>(availableModes[0])
+  const [reportType, setReportType] = useState<string>(availableModes[0].type)
   const [layout, setLayout] = useState('detail')
   const [customer, setCustomer] = useState('')
   const [built, setBuilt] = useState('')
@@ -67,13 +68,20 @@ export function ReportBuilder({ base, branch, grants, branches = [] }: { base: s
   const [error, setError] = useState('')
   const path = base + '/reports/builder?' + built + '&' + new URLSearchParams({ page: String(page) })
   const report = useQuery({ queryKey: ['report-builder', path], queryFn: () => api<ReportPage>(path), enabled: !!built, retry: false })
+  const reportFields = useQuery({ queryKey: ['report-builder-fields', base], enabled: layout === 'detail',
+    queryFn: () => api<{ key: string; label: string }[]>(base + '/reports/builder/columns'), retry: false })
+  const typeScope = ({ SalesOrder: 'sales-order', SalesInvoice: 'sales-invoice', CreditMemo: 'credit-memo' } as Record<string, string>)[reportType]
+  const customFields = reportFields.data?.filter(({ key }) => {
+    const kind = key.split('.')[1]
+    return !typeScope || kind === 'customers' || kind === 'items' || kind === typeScope || kind.startsWith(typeScope + '-')
+  }) ?? []
   function build(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
     const data = new FormData(form)
     const dataColumns = data.getAll('columns')
     setError('')
-    if (layout === 'detail' && !dataColumns.length) { setError('Select at least one column.'); return }
+    if (layout === 'detail' && (!dataColumns.length || dataColumns.length > 40)) { setError('Select one to 40 columns.'); return }
     const params = filters(form)
     for (const name of ['type', 'layout', 'groupBy', 'branch', 'delivery']) {
       const value = data.get(name)
@@ -89,14 +97,15 @@ export function ReportBuilder({ base, branch, grants, branches = [] }: { base: s
     <Card className="workspace-card report-panel report-controls"><h2>Report workspace</h2>
       <Field id="report-category" label="Report"><Select id="report-category" value={mode.id} onChange={event => {
         const next = reportModes.find(item => item.id === event.target.value)!
-        setMode(next); setLayout(next.layout); setBuilt(''); setPage(1)
+        setMode(next); setReportType(next.type); setLayout(next.layout); setBuilt(''); setPage(1)
       }}>
         {availableModes.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
       </Select></Field>
       {grants.includes('Reconciliation.View') && <Link className="text-link" to={root + '/reconciliation'}>Accounting Reconciliation Reports</Link>}
       <form className="report-panel" onSubmit={build} key={mode.id}>
         <div className="form-grid"><Dates initial={dateRange()} />
-          <Field id="report-type" label="Transaction type"><Select id="report-type" name="type" defaultValue={mode.type}><option value="">All permitted types</option>
+          <Field id="report-type" label="Transaction type"><Select id="report-type" name="type" value={reportType}
+            onChange={event => setReportType(event.target.value)}><option value="">All permitted types</option>
             {types.map(type => <option key={type} value={type}>{documentLabels[type]}</option>)}
           </Select></Field>
           {grants.includes('Customers.View') && <Reference id="report-customer" label="Customer" base={base + '/master-data'} kind="customers"
@@ -120,6 +129,9 @@ export function ReportBuilder({ base, branch, grants, branches = [] }: { base: s
         {layout === 'detail' && <fieldset className="report-columns"><legend>Columns</legend>{fields.map(([key, title]) => <label key={key}>
           <input type="checkbox" name="columns" value={key} defaultChecked={defaultFields.includes(key)} /> {title}
         </label>)}</fieldset>}
+        {layout === 'detail' && customFields.length > 0 && <fieldset className="report-columns"><legend>Custom fields</legend>
+          {customFields.map(field => <label key={field.key}><input type="checkbox" name="columns" value={field.key} /> {field.label}</label>)}
+        </fieldset>}
         {error && <ErrorState>{error}</ErrorState>}
         <div><Button type="submit">{built ? 'Refresh report' : 'Generate report'}</Button></div>
       </form>

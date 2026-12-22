@@ -196,9 +196,9 @@ function Overview({ details, subscriber, branches, active }: { details: CompanyD
   </Card>
 }
 
-function SubscriberWorkspace({ subscriber, active, section, connections, bridge, loadingConnections }: {
+function SubscriberWorkspace({ subscriber, active, section, connections, bridge, loadingConnections, userId }: {
   subscriber: Subscriber; active: ActiveContext | null; section: string
-  connections: Connection[]; bridge: boolean; loadingConnections: boolean
+  connections: Connection[]; bridge: boolean; loadingConnections: boolean; userId: string
 }) {
   const base = '/workspace/' + subscriber.id
   const companyPath = base + '/companies/' + active?.companyId
@@ -294,7 +294,8 @@ function SubscriberWorkspace({ subscriber, active, section, connections, bridge,
     else if (section === 'company' || section === 'taxpayer') content = <Overview details={details.data} subscriber={subscriber} branches={branches.data} active={active} />
     else if (section === 'rdo') content = <RdoHistory details={details.data} />
     else if (section === 'branches') content = <BranchSettings key={companyPath} {...config} branches={branches.data} rdos={rdos.data ?? []} editable={false} />
-    else content = <CompanyDashboard key={companyPath} base={companyPath} branch={active.branchId ?? undefined} branches={branches.data} />
+    else content = <CompanyDashboard key={userId + companyPath} base={companyPath} branch={active.branchId ?? undefined}
+      branches={branches.data} userId={userId} canReport={grants.includes('Reports.View')} />
   }
   return content
 }
@@ -409,7 +410,7 @@ function WorkspaceShell({ user }: { user: Session }) {
         {checkoutId && checkout ? <HostedCheckout key={checkoutId} id={checkoutId} />
           : query.isPending ? <LoadingState label="Loading subscriber status…" />
           : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState>
-          : subscriber ? <SubscriberWorkspace key={subscriber.id} subscriber={subscriber} section={section}
+          : subscriber ? <SubscriberWorkspace key={subscriber.id} subscriber={subscriber} section={section} userId={user.id}
             active={active} connections={connections.data?.items ?? []} bridge={connectedBridge}
             loadingConnections={connections.isLoading || bridges.isLoading} />
           : query.data.pending ? <PendingPayment pending={query.data.pending} />

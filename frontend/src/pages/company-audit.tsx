@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Download } from 'lucide-react'
 import { Button, Card, Dialog, DialogContent, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, apiBlob, errorMessage, manilaDate } from '@/lib/account-api'
@@ -17,7 +17,12 @@ const auditTime = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeSt
 
 export function CompanyAudit({ base, grants }: { base: string; grants: string[] }) {
   const navigate = useNavigate()
-  const [period, setPeriod] = useState({ from: manilaDate(), through: manilaDate() })
+  const [params] = useSearchParams()
+  const branch = params.get('branch')?.match(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i)?.[0]
+  const [period, setPeriod] = useState(() => ({
+    from: params.get('from')?.match(/^\d{4}-\d{2}-\d{2}$/)?.[0] ?? manilaDate(),
+    through: params.get('through')?.match(/^\d{4}-\d{2}-\d{2}$/)?.[0] ?? manilaDate(),
+  }))
   const [activity, setActivity] = useState('')
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<AuditRow>()
@@ -25,7 +30,7 @@ export function CompanyAudit({ base, grants }: { base: string; grants: string[] 
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
   const path = base + '/reports/audit?' + new URLSearchParams({ ...period, page: String(page),
-    ...(activity ? { activity } : {}), ...(search ? { q: search } : {}) })
+    ...(activity ? { activity } : {}), ...(search ? { q: search } : {}), ...(branch ? { branch } : {}) })
   const query = useQuery({ queryKey: ['company-audit', path], queryFn: () => api<AuditPage>(path), retry: false })
   const permissions = { SalesOrder: 'SalesOrder.View', SalesInvoice: 'Invoice.View', CreditMemo: 'CreditMemo.View' }
   async function exportAudit() {

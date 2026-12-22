@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowDown, ArrowUp, Plus } from 'lucide-react'
-import { Badge, Button, Dialog, DialogContent, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
+import { Badge, Button, Dialog, DialogContent, DialogTrigger, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
 import { masterQueryKey, masterRoot, optionLabel, type MasterDefinition, type MasterDetail, type MasterMenu, type MasterPage } from '@/lib/master-data'
 import { MasterRecordPanel, singular } from './master-record'
@@ -10,7 +10,12 @@ import { MasterImportPanel } from './master-import'
 import { CalculationPreview } from './master-calculation'
 import './master-data.css'
 
-const fiscalSetup = ['tax-groups', 'discount-groups', 'ewt-codes', 'withholding-reference']
+const fiscalSetup = ['tax-groups', 'discount-groups', 'ewt-codes']
+const groupedAreas: Record<string, string> = {
+  'customer-groups': 'customers',
+  'item-categories': 'items',
+  'withholding-reference': 'ewt-codes',
+}
 
 export function MasterData({ base, section }: { base: string; section: string }) {
   const navigate = useNavigate()
@@ -19,24 +24,32 @@ export function MasterData({ base, section }: { base: string; section: string })
   if (menu.isError) return <ErrorState>{errorMessage(menu.error)}</ErrorState>
   const data = menu.data
   const calculation = section === 'calculator'
-  const tax = data.definitions.find(item => item.key === 'tax-groups')
-  const withholding = section === 'withholding-reference' && !!tax
+  const withholding = section === 'withholding-reference' && data.definitions.some(item => item.key === 'ewt-codes')
   const withholdingChoices = data.fiscalChoices.filter(choice => choice.group === 'WHT')
   const definition = data.definitions.find(item => item.key === section) ?? data.definitions[0]
   if (!definition) return <ErrorState>Master data is unavailable for this role.</ErrorState>
+  const selected = withholding ? section : definition.key
+  const area = groupedAreas[selected] ?? selected
+  const sections = data.definitions.filter(item => item.key === area || groupedAreas[item.key] === area)
+    .map(item => ({ key: item.key, label: item.label }))
+  if (area === 'ewt-codes') sections.push({ key: 'withholding-reference', label: 'Withholding references' })
   return <div className="master-stack">
     <div className="master-navigation">
-      <Field id="master-area" label="Master data area"><Select id="master-area" value={calculation || withholding ? section : definition.key}
+      <Field id="master-area" label="Master data area"><Select id="master-area" value={calculation ? section : area}
         onChange={event => navigate(masterRoot + '/' + event.target.value)}>
-        <optgroup label="Company records">{data.definitions.filter(item => !fiscalSetup.includes(item.key)).map(item =>
+        <optgroup label="Company records">{data.definitions.filter(item => !fiscalSetup.includes(item.key) &&
+          !groupedAreas[item.key] && (item.key !== 'dimensions' || area === 'dimensions')).map(item =>
           <option key={item.key} value={item.key}>{item.label}</option>)}</optgroup>
         <optgroup label="Philippine tax and discount setup">{data.definitions.filter(item => fiscalSetup.includes(item.key)).map(item =>
           <option key={item.key} value={item.key}>{item.label}</option>)}
-          {tax && <option value="withholding-reference">Withholding references</option>}
         </optgroup>
         {data.canCalculate && <option value="calculator">Calculation Preview</option>}
       </Select></Field>
     </div>
+    {!calculation && sections.length > 1 && <nav className="master-area-tabs" aria-label={sections[0].label}>
+      {sections.map(item => <Link key={item.key} to={masterRoot + '/' + item.key}
+        aria-current={item.key === selected ? 'page' : undefined}>{item.label}</Link>)}
+    </nav>}
     {withholding ? <section className="master-panel"><h2>Withholding Tax</h2>
       <p>Use these references to review transactions where withholding may apply.</p>
       {withholdingChoices.length > 0 ? <ul>{withholdingChoices.map(choice => <li key={choice.id}>
@@ -44,7 +57,6 @@ export function MasterData({ base, section }: { base: string; section: string })
           target="_blank" rel="noreferrer">Official source</a>}
       </li>)}</ul> : <p>There are no published withholding references.</p>}
       <p>Confirm the payer, payment type and applicable rate. Special categories have their own rates.</p>
-      {tax?.canWrite && <p>Use <Link className="text-link" to={masterRoot + '/ewt-codes'}>EWT</Link> to configure a code for an authorized payment classification.</p>}
     </section>
       : calculation ? data.canCalculate ? <CalculationPreview key={base} base={base} /> : <ErrorState>Calculation preview is unavailable for this role.</ErrorState>
       : <Records key={base + definition.key} base={base} menu={data} definition={definition} />}
@@ -53,7 +65,7 @@ export function MasterData({ base, section }: { base: string; section: string })
 
 type SortKey = 'code' | 'name' | 'active' | 'updatedAt'
 
-function Records({ base, menu, definition }: { base: string; menu: MasterMenu; definition: MasterDefinition }) {
+export function Records({ base, menu, definition }: { base: string; menu: MasterMenu; definition: MasterDefinition }) {
   const client = useQueryClient()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
@@ -95,6 +107,7 @@ function Records({ base, menu, definition }: { base: string; menu: MasterMenu; d
         {list.data && <p>{list.data.total + Number(includesPhp)} {list.data.total + Number(includesPhp) === 1 ? 'record' : 'records'}</p>}</div>
         <div className="master-actions">
           {definition.canWrite && <Button type="button" onClick={() => open('create')}><Plus size={16} /> New {singular(definition.label)}</Button>}
+          {['customers', 'items'].includes(definition.key) && <AddCustomField base={base} menu={menu} recordTypes={[definition.key]} />}
           {definition.canImport && <>
             <Button type="button" variant="light" onClick={() => open('import')}>Import</Button>
             <a className="text-link" href={'/api' + path + '/file?format=xlsx&template=true'} download>Download Excel template</a>
@@ -154,5 +167,20 @@ function Records({ base, menu, definition }: { base: string; menu: MasterMenu; d
       </DialogContent>
     </Dialog>
   </div>
+}
+
+export function AddCustomField({ base, menu, recordTypes }: { base: string; menu: MasterMenu; recordTypes: string[] }) {
+  const client = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const definition = menu.definitions.find(item => item.key === 'custom-fields' && item.canWrite)
+  if (!definition) return null
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <DialogTrigger asChild><Button type="button" variant="light"><Plus size={16} aria-hidden="true" /> Add custom field</Button></DialogTrigger>
+    <DialogContent className="master-record-dialog" title="Add custom field" description="Use this field as a column in detailed reports.">
+      <MasterRecordPanel definition={definition} menu={menu} base={base} editing initialValues={{ recordTypes: [recordTypes[0]], displayOrder: '0' }}
+        allowedRecordTypes={recordTypes} startEdit={() => {}} close={() => setOpen(false)}
+        saved={async () => { await client.invalidateQueries({ queryKey: masterQueryKey(base) }); setOpen(false) }} />
+    </DialogContent>
+  </Dialog>
 }
 

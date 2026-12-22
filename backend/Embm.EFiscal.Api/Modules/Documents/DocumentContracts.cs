@@ -16,7 +16,8 @@ internal record DocumentLineInput(Guid ItemId, Guid? UnitId, string? Quantity, s
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? WhtRate = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VatCode = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VatBasis = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ManualLineDiscount? ManualDiscount = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ManualLineDiscount? ManualDiscount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Memo = null);
 internal record DocumentInput(string? Action, DateOnly Date, Guid BranchId, Guid? CustomerId, string? Currency, Guid? PriceListId,
     DocumentLineInput[]? Lines, Guid[]? DocumentDiscountIds = null, Guid? SourceDocumentId = null, string? ExternalOrderKey = null,
     string? Recipient = null, Guid? PdfTemplateId = null, Guid? EmailTemplateId = null, string? Remarks = null,
@@ -55,7 +56,8 @@ internal record DocumentHeader(string? Remarks, string? AdjustmentReason, string
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InvoicePermitStamp? InvoicePermit = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SalePayment = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DocumentClass? Class = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FixedWithholdingSnapshot? FixedWithholding = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FixedWithholdingSnapshot? FixedWithholding = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? CustomerReportFields = null);
 internal sealed record DocumentClass(Guid Id, string Code, string Name, int Revision);
 
 internal static class DocumentRules
@@ -85,7 +87,8 @@ internal static class DocumentRules
     public static JsonElement Freeze<T>(T value) => JsonSerializer.SerializeToElement(value, Json);
     public static T Read<T>(JsonElement value) => value.Deserialize<T>(Json) ?? throw new InvalidOperationException("The committed snapshot is incomplete.");
     public static JsonElement HeaderWithoutSignature(JsonElement header) =>
-        header.TryGetProperty("statutoryIdentity", out _) ? Freeze(Read<DocumentHeader>(header) with { StatutoryIdentity = null }) : header;
+        header.TryGetProperty("statutoryIdentity", out _) || header.TryGetProperty("customerReportFields", out _)
+            ? Freeze(Read<DocumentHeader>(header) with { StatutoryIdentity = null, CustomerReportFields = null }) : header;
 
     public static string Digest<T>(T value)
         => Convert.ToHexString(SHA256.HashData(CanonicalBytes(value)));

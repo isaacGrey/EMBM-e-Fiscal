@@ -21,6 +21,43 @@ public sealed partial class IdentityTenantTests
     private sealed record DocumentFixture(Guid Subscriber, Guid Company, Guid Branch, Guid Customer, Guid Item, Guid Unit, string Path);
 
     [PostgresFact]
+    public async Task SalesReportUsesCommittedCustomFieldsAndKeepsLineMemoSeparateFromDescription()
+    {
+        using var owner = await BillingBuyer();
+        var fixture = await PaidCompany(owner, "REPORT-FIELDS");
+        var master = MasterPath(fixture.Subscriber, fixture.Company);
+        foreach (var (code, kind) in new[] { ("REGION", "customers"), ("FAMILY", "items"), ("REQUEST", "sales-order-header"), ("NOTE", "sales-order-line") })
+            await MasterCreate(owner, master, "custom-fields", code, code, new { recordTypes = new[] { kind }, valueType = "Text", displayOrder = "0" });
+        var customer = await Add(owner, master, "customers", "FIELD-BUYER", new { classification = "Corporate",
+            custom = new Dictionary<string, string> { ["REGION"] = "North" } });
+        var item = await Add(owner, master, "items", "FIELD-SERVICE", new { itemType = "Services", unit = fixture.Unit, price = "100",
+            custom = new Dictionary<string, string> { ["FAMILY"] = "Consulting" } });
+        var project = await Add(owner, master, "dimensions", "FIELD-PROJECT", new { dimensionType = "Project" });
+        const string type = "SalesOrder";
+        var order = Input(fixture, type) with { CustomerId = customer,
+            Custom = DocumentRules.Freeze(new Dictionary<string, string> { ["REQUEST"] = "REQ-1" }),
+            Lines = [new(item, fixture.Unit, "1", null, null, null, null, Description: "Service description",
+                ProjectId: project, Custom: DocumentRules.Freeze(new Dictionary<string, string> { ["NOTE"] = "Line field" }), Memo: "Internal memo")] };
+        var saved = await CommitDocument(owner, fixture, type, order, await DocPreview(owner, fixture, type, order));
+        var view = await Json(owner, fixture.Path + "/SalesOrder/" + saved.GetProperty("id").GetGuid());
+        var line = view.GetProperty("lines")[0];
+        Assert.Equal("Service description", line.GetProperty("description").GetString());
+        Assert.Equal("Internal memo", line.GetProperty("terms").GetProperty("memo").GetString());
+        Assert.Equal(project, line.GetProperty("terms").GetProperty("extra").GetProperty("dimensions")[0].GetProperty("id").GetGuid());
+        Assert.False(view.GetProperty("header").TryGetProperty("customerReportFields", out _));
+        var reports = fixture.Path.Replace("/documents", "/reports");
+        var available = await Json(owner, reports + "/builder/columns");
+        Assert.Contains(available.EnumerateArray(), field => field.GetProperty("key").GetString() == "custom.sales-order-line.NOTE");
+        var date = order.Date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var path = $"{reports}/builder?from={date}&through={date}&type=SalesOrder&columns=custom.customers.REGION,custom.items.FAMILY,custom.sales-order-header.REQUEST,custom.sales-order-line.NOTE";
+        var expected = new[] { "North", "Consulting", "REQ-1", "Line field" };
+        var result = await Json(owner, path);
+        Assert.Equal(expected, result.GetProperty("items")[0].GetProperty("values").EnumerateArray().Select(value => value.GetString()));
+        Assert.Equal(expected, MasterSpreadsheet.Read(await owner.GetByteArrayAsync(path + "&export=true"), "xlsx")[1]);
+        await Expect(owner.GetAsync(path.Replace("custom.items.FAMILY", "custom.items.UNKNOWN")), HttpStatusCode.BadRequest);
+    }
+
+    [PostgresFact]
     public async Task TransactionRegisterSortsFilteredRecordsAndExcelInTheSameOrder()
     {
         using var owner = await BillingBuyer();

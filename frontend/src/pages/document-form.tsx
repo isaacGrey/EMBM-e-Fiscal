@@ -13,11 +13,11 @@ import {
 } from '@/lib/document-api'
 import { Reference } from './master-fields'
 import { MasterRecordPanel } from './master-record'
+import { AddCustomField, Records } from './master-data'
 import { SearchDropdown } from '@/components/search-dropdown'
 import { TemplateVariableEditor } from '@/components/template-variable-editor'
-import { blankLine, DiscountSelections, DocumentCustomFields, DocumentLineFields, type LineDraft } from './document-line-fields'
+import { blankLine, DiscountSelections, documentCustomDefinitions, documentCustomKind, DocumentCustomFields, DocumentLineFields, type LineDraft } from './document-line-fields'
 import { DocumentSourcePicker } from './document-source-picker'
-import { DocumentLineImport } from './document-line-import'
 import { CalculationDetails, DocumentTotals, LineTable } from './document-viewer'
 
 const optional = (value: string) => value.trim() || null
@@ -96,6 +96,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const form = useRef<HTMLFormElement>(null)
   const nextLine = useRef(2)
   const menu = useQuery({ queryKey: ['master-data', master, 'menu'], queryFn: () => api<MasterMenu>(master), retry: false })
+  const dimensionSetup = menu.data?.definitions.find(definition => definition.key === 'dimensions')
   const statutoryPresets = menu.data?.lineDiscountPresets?.filter(x => x.transactionId && x.eligibilityCategory) ?? []
   const compactCategory = !credit && statutoryPresets.find(preset => lines.some(line =>
     line.discountGroupIds?.includes(preset.transactionId!)))?.eligibilityCategory
@@ -120,12 +121,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const customerCurrency = options.currencies.find(choice => choice.id === customerCurrencyId)?.code
   const defaultCurrencyLabel = customer.isFetching && !customerFields ? 'Loading customer default…' : customerCurrencyId
     ? customerCurrency ? customerCurrency + ' · Customer default' : 'Customer default' : 'PHP · Default'
-  const firstLine = lines[0]
-  const replaceEmptyLine = lines.length === 1 && !firstLine.itemId && firstLine.quantity === '1.00' && !firstLine.unitPrice &&
-    !firstLine.unitId && !firstLine.taxGroupId && !firstLine.vatCodeSelection && !firstLine.vatBasis && !firstLine.whtRate && !firstLine.description &&
-    !firstLine.manualDiscount && !firstLine.discountGroupIds?.length &&
-    !firstLine.accountId && !firstLine.projectId && !firstLine.departmentId && !firstLine.locationId && !firstLine.eligibility.category &&
-    !Object.keys(firstLine.custom).length
   const amountOnly = credit && header.adjustmentKind === 'PriceAdjustment'
   const openSources = !order && !!selectedCustomer && !!branchId && !!date
   const sourceFilters = new URLSearchParams({ customer: selectedCustomer, branch: branchId,
@@ -323,15 +318,10 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   function changeHeader(key: keyof typeof header, value: string) {
     modify(); setHeader(previous => ({ ...previous, [key]: value }))
   }
-  function append(line: Partial<LineDraft> = {}, after?: number) {
+  function append(line: Partial<LineDraft> = {}) {
     modify()
     const row = { ...blankLine(nextLine.current++), ...line }
-    setLines(previous => {
-      if (previous.length >= 100) return previous
-      if (after === undefined) return [...previous, row]
-      const position = previous.findIndex(item => item.key === after) + 1
-      return [...previous.slice(0, position), row, ...previous.slice(position)]
-    })
+    setLines(previous => previous.length >= 100 ? previous : [...previous, row])
     if (sourcing === 'direct') requestAnimationFrame(() => document.getElementById('document-line-' + row.key + '-item')?.focus())
   }
   function input() {
@@ -368,7 +358,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         eligibility: !credit && line.eligibility.category ? { ...line.eligibility, quantity: optional(line.eligibility.quantity) } : null,
         sourceLineId: optional(line.sourceLineId), externalLineKey: optional(line.externalLineKey),
         whtRate: !credit && line.whtRate ? Number(line.whtRate) : null,
-        adjustmentAmount: amountOnly ? optional(decimalEntry(line.adjustmentAmount.trim())) : null, description: optional(line.description),
+        adjustmentAmount: amountOnly ? optional(decimalEntry(line.adjustmentAmount.trim())) : null, description: optional(line.description), memo: optional(line.memo),
         projectId: optional(line.projectId), departmentId: optional(line.departmentId), locationId: optional(line.locationId),
         accountId: optional(line.accountId), custom: line.custom,
       })),
@@ -539,7 +529,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
           <div className="doc-entry-fields doc-stack">
             <div className="doc-compact-header" role="group" aria-label="Transaction header">
                 <Reference base={master} id="doc-customer" label="Customer" kind="customers"
-                  value={enteredCustomer} required onChange={changeCustomer} />
+                  value={enteredCustomer} required emptyLabel="Choose customer" onChange={changeCustomer} />
                 <Field id="doc-date" label="Document date"><Input id="doc-date" type="date" value={date}
                   onChange={e => {
                     modify()
@@ -593,7 +583,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               <Tabs.List className="doc-entry-tablist" aria-label="Transaction entry">
                 <Tabs.Trigger value="items">Items</Tabs.Trigger>
                 <Tabs.Trigger value="terms">Terms &amp; references</Tabs.Trigger>
-                {order && <Tabs.Trigger value="tax">Discounts</Tabs.Trigger>}
+                <Tabs.Trigger value="fields">Dimensions &amp; fields</Tabs.Trigger>
                 {!order && <Tabs.Trigger value="delivery">Delivery</Tabs.Trigger>}
               </Tabs.List>
               <Tabs.Content value="items" className="doc-entry-tabpanel" data-document-tab="items" forceMount>
@@ -634,16 +624,16 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               <div className={showCwht ? 'doc-grid-scroll doc-grid-with-cwt' : 'doc-grid-scroll'} role="region" aria-label="Transaction line grid"
                 aria-describedby={gridErrors.length ? 'doc-line-errors' : undefined} tabIndex={0}>
               <div className="doc-line-grid doc-column-headings" aria-hidden="true">
-                <span>Item or Service</span><span>Qty</span>
+                <span></span><span>Item or Service</span><span>Qty</span>
                 <span>UOM</span><span>Unit Price</span><span>Discount Preset</span><span>Discount Rate / Amount</span><span>VAT Inclusive/Exclusive</span><span>VAT Code</span><span>WHT</span>
                 {showCwht && <span className="doc-cwt-amount">{credit ? 'CWHT' : 'CWHT (5%)'}</span>}
                 <span>Amount{review ? ' (' + review.currency + ')' : ''}</span>
+                <span>Memo</span><span>Project</span><span>Department</span><span>Location</span><span>Accounting account</span>
               </div>
               {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} calculated={review?.lines.find(result => result.position === index + 1)} type={type} master={master} menu={menu.data} showCwt={showCwht}
                 fixedVatLocked={!!external.data?.marketplace}
                 linked={sourcing !== 'direct'} canEditVatPricing={sourcing === 'direct' || nativeOrderInvoice}
                 canChangeInclusiveVatCode={nativeOrderInvoice}
-                insert={sourcing === 'direct' && lines.length < 100 ? () => append({}, line.key) : undefined}
                 source={line.sourceLineId ? linked.data?.lines.find(x => x.id === line.sourceLineId) :
                   credit && line.externalLineKey ? externalCreditLine(line.externalLineKey) : undefined} amountOnly={amountOnly}
                 change={value => {
@@ -661,10 +651,10 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   }
                   setLines(current => current.map(item => item.key === line.key ? { ...item, ...value } : item))
                 }}
-                remove={lines.length > 1 || sourcing !== 'direct' ? () => {
+                remove={() => {
                   modify()
                   setLines(previous => previous.filter(x => x.key !== line.key))
-                } : undefined} />)}
+                }} />)}
               </div>
               {discountIdCategory && <div className="doc-entry-footer">
                 <Field id="doc-discount-buyer-id" label="Discount ID number">
@@ -680,15 +670,10 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                     : 'A user with Manage Discount Groups permission must verify the ID and eligibility.'}
                 </p>}
               </div>}
-              {!lines.length && <p className="doc-entry-empty">{sourcing === 'internal' && !selectedCustomer
+              {!lines.length && <p className="doc-entry-empty">{sourcing === 'direct' ? 'Add a line to enter an item or service.' : sourcing === 'internal' && !selectedCustomer
                 ? 'Select a customer to find source documents.' : 'Add the lines to include from the source document.'}</p>}
               {sourcing === 'direct' && <div className="doc-entry-footer">
                 <Button type="button" variant="light" disabled={lines.length >= 100} onClick={() => append()}><Plus size={15} aria-hidden="true" /> Add line</Button>
-                <DocumentLineImport path={path} available={100 - lines.length + Number(replaceEmptyLine)} append={rows => {
-                  modify()
-                  const imported = rows.map(row => ({ ...blankLine(nextLine.current++), ...row }))
-                  setLines(previous => replaceEmptyLine ? imported : [...previous, ...imported])
-                }} />
               </div>}
             </section>
             {discountNotice && <p role="status">{discountNotice}</p>}
@@ -709,13 +694,16 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   }} />{title}
                 </label>)}
             </fieldset>}
-            <div className="doc-grid">
+            <div className="doc-grid doc-core-terms">
               {!credit && <>
                 <Reference base={master} id="doc-price-list" label="Price list" kind="price-lists" value={priceListId}
                   onChange={value => { modify(); setPriceListId(value) }} emptyLabel="Use default price list" />
                 {salePayment !== 'Cash' && <Reference base={master} id="doc-payment-term" label="Payment terms" kind="payment-terms" value={paymentTermId}
                   onChange={value => { modify(); setPaymentTermId(value) }} emptyLabel="Customer defaults" />}
               </>}
+            </div>
+            <details className="doc-extra-terms"><summary>Additional references</summary>
+            <div className="doc-grid">
               {(['salesperson', 'purchaseOrderReference'] as const).map((key, index) =>
                 <Field key={key} id={'doc-' + key} label={['Salesperson', 'Purchase order reference'][index]}>
                   <Input id={'doc-' + key} value={header[key]} maxLength={120} onChange={e => changeHeader(key, e.target.value)} /></Field>)}
@@ -733,7 +721,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             </div>
             {order && <label className="doc-check"><input type="checkbox" checked={allowPartial} onChange={e => { modify(); setAllowPartial(e.target.checked) }} />
               Allow partial invoicing</label>}
-            <DocumentCustomFields id="doc-custom" type={type} line={false} values={custom} change={value => { modify(); setCustom(value) }} master={master} menu={menu.data} />
+            </details>
             {customerFields && !credit && <dl className="doc-customer-details">
               {[
                 ['Billing address', asText(customerFields.billingAddress) || asText(customerFields.registeredAddress)],
@@ -746,20 +734,33 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 <Link className="text-link" to={masterRoot + '/customers'} target="_blank" rel="noreferrer">Manage customers</Link>}
               {canManageCompany && <Link className="text-link" to={numberingPath} target="_blank" rel="noreferrer">Document numbering</Link>}
             </div>
-              {type === 'SalesInvoice' && <DiscountSelections id="doc-invoice-discounts" label="Document discount" base={master} values={discounts}
-                change={values => { modify(); setDiscounts(values) }} />}
+              {!credit && <details><summary>Document-wide discounts</summary>
+                <DiscountSelections id="doc-document-discounts" label="Document discount" base={master} values={discounts}
+                  change={values => { modify(); setDiscounts(values) }} />
+              </details>}
             </Tabs.Content>
-            {order && <Tabs.Content value="tax" className="doc-entry-tabpanel doc-options-panel" data-document-tab="tax" forceMount>
-              <DiscountSelections id="doc-document-discounts" label="Document discount" base={master} values={discounts}
-                change={values => { modify(); setDiscounts(values) }} />
-              <nav aria-label="Fiscal setup" className="doc-fiscal-links">
-                {[
-                  ['tax-groups', 'VAT codes'], ['discount-groups', 'Discount groups'], ['withholding-reference', 'Withholding tax'],
-                ].filter(([section]) => menu.data?.definitions.some(definition => definition.key === (section === 'withholding-reference' ? 'tax-groups' : section)))
-                  .map(([section, title]) => <Link className="text-link" key={section} to={masterRoot + '/' + section}
-                    target="_blank" rel="noreferrer">{title}</Link>)}
-              </nav>
-            </Tabs.Content>}
+            <Tabs.Content value="fields" className="doc-entry-tabpanel doc-options-panel" data-document-tab="fields" forceMount>
+              {menu.data && <div className="doc-actions">
+                {dimensionSetup?.canWrite && <Dialog>
+                  <DialogTrigger asChild><Button type="button" variant="light">Manage accounting dimensions</Button></DialogTrigger>
+                  <DialogContent className="master-record-dialog" title="Accounting dimensions" description="Manage dimensions for this company.">
+                    <Records base={master} menu={menu.data} definition={dimensionSetup} />
+                  </DialogContent>
+                </Dialog>}
+                <AddCustomField base={master} menu={menu.data} recordTypes={[...new Set([documentCustomKind(type, false), documentCustomKind(type, true)])]} />
+              </div>}
+              <DocumentCustomFields id="doc-custom" type={type} line={false} values={custom}
+                change={value => { modify(); setCustom(value) }} master={master} menu={menu.data} />
+              {documentCustomDefinitions(menu.data, type, true).length > 0 && lines.map((line, index) => {
+                return <fieldset className="doc-line" key={line.key}><legend>Line {index + 1}</legend>
+                  <DocumentCustomFields id={'doc-line-fields-' + line.key} type={type} line values={line.custom}
+                    change={custom => {
+                      modify()
+                      setLines(current => current.map(item => item.key === line.key ? { ...item, custom } : item))
+                    }} master={master} menu={menu.data} />
+                </fieldset>
+              })}
+            </Tabs.Content>
             {!order && <Tabs.Content value="delivery" className="doc-entry-tabpanel doc-options-panel" data-document-tab="delivery" forceMount>
               <div className="doc-grid">{emailChoice}
                 <Field id="doc-recipient" label="Authorized recipient"><Select id="doc-recipient" value={recipient}

@@ -51,7 +51,8 @@
 .doc-compact-header { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: .65rem .75rem; background: var(--desk-stone);
   border: 1px solid var(--desk-line); border-radius: .4rem; }
 .doc-compact-header :is(.field, .master-reference), .doc-source-header .field { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: .25rem; }
-.doc-compact-header .field > label, .doc-source-header .field > label { font-size: .8rem; }
+.doc-compact-header .field > label, .doc-source-header .field > label { font-size: .875rem; font-weight: 700; }
+.doc-compact-header .record-search-trigger, .doc-line-grid .record-search-trigger { width: 100%; justify-content: space-between; }
 .doc-compact-header .control, .doc-source-header .control { min-height: 2.3rem; min-width: 0; max-width: 100%; font-size: .85rem; }
 .doc-compact-header > :first-child { grid-column: 1 / -1; }
 .doc-class-with-cwt { display: flex; align-items: end; gap: .5rem; min-width: 0; }
@@ -103,8 +104,8 @@
 .doc-editor details[open] > summary { margin-bottom: .6rem; }
 .doc-option { padding: .6rem .75rem; border: 1px solid var(--desk-line); border-radius: .35rem; }
 .doc-option .doc-check { margin-top: .65rem; }
-.doc-line-options > summary { width: fit-content; }
-.doc-line-options > .doc-stack { padding: .7rem; background: var(--desk-stone); border-radius: .35rem; }
+.doc-line-evidence { max-width: 34rem; }
+.doc-extra-terms > .doc-grid { margin-block: .5rem; }
 .doc-review { width: 100%; display: grid; gap: .65rem; min-width: 0; padding: .85rem;
   background: var(--desk-stone); border: 1px solid var(--desk-line); border-radius: .5rem; }
 .doc-review h3 { font-size: .9rem; }
@@ -146,18 +147,19 @@
 /* The horizontal viewport keeps all transaction columns aligned on narrow screens. */
 .doc-grid-scroll { position: relative; min-width: 0; overflow-x: auto; container-type: inline-size; }
 .doc-line-grid {
+  --entry-columns: 2.25rem minmax(12rem, 1.6fr) 4.3rem minmax(6rem, .7fr) minmax(6.5rem, .8fr)
+    minmax(8.5rem, 1fr) minmax(8.5rem, 1fr) minmax(8.5rem, 1fr) minmax(6rem, .7fr) minmax(5.5rem, .7fr);
+  --entry-tail: minmax(6.5rem, .85fr) minmax(12rem, 1.35fr) repeat(3, minmax(9rem, 1fr)) minmax(10rem, 1.15fr);
   display: grid;
-  grid-template-columns: minmax(10rem, 2fr) 3.9rem minmax(5rem, .7fr) minmax(5.5rem, .8fr)
-    minmax(8.2rem, 1fr) minmax(8.2rem, 1fr) minmax(8rem, 1.05fr) minmax(5rem, .7fr) minmax(5rem, .7fr) minmax(6.8rem, .92fr);
+  grid-template-columns: var(--entry-columns) var(--entry-tail);
   align-items: center;
   gap: .35rem;
 }
-.doc-column-headings, .doc-entry .doc-line { min-inline-size: 71rem; padding-inline: .65rem; }
+.doc-column-headings, .doc-entry .doc-line { min-inline-size: 132rem; padding-inline: .65rem; }
 .doc-grid-with-cwt .doc-line-grid {
-  grid-template-columns: minmax(10rem, 2fr) 3.9rem minmax(5rem, .7fr) minmax(5.5rem, .8fr)
-    minmax(8.2rem, 1fr) minmax(8.2rem, 1fr) minmax(8rem, 1.05fr) minmax(5rem, .7fr) minmax(5rem, .7fr) minmax(6rem, .85fr) minmax(6.8rem, .92fr);
+  grid-template-columns: var(--entry-columns) minmax(6rem, .85fr) var(--entry-tail);
 }
-.doc-grid-with-cwt :is(.doc-column-headings, .doc-line) { min-inline-size: 77.5rem; }
+.doc-grid-with-cwt :is(.doc-column-headings, .doc-line) { min-inline-size: 139rem; }
 .doc-manual-discount { display: grid; grid-template-columns: minmax(0, 1fr) 4.6rem; gap: .22rem; }
 .doc-line-errors { margin: 0; padding: .55rem .7rem .55rem 1.8rem; color: var(--danger-ink); font-size: .86rem; }
 .doc-vat-basis { max-inline-size: 25rem; }
@@ -175,15 +177,11 @@ output.doc-cwt-amount { font-size: .83rem; }
 .doc-line-value { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .83rem; }
 .doc-line-total { display: flex; min-width: 0; justify-content: flex-end; align-items: center; gap: .2rem; font-variant-numeric: tabular-nums; font-weight: 650; font-size: .83rem; }
 .doc-line-total output { overflow-wrap: anywhere; }
-.doc-line-total .doc-remove-line { flex: none; align-self: center; padding: .25rem; min-height: 1.75rem; }
-.doc-column-headings span:last-of-type { text-align: right; }
-.doc-line-amounts { display: flex; flex-wrap: wrap; gap: .35rem 1rem; margin: 0; padding: .4rem .55rem; background: var(--desk-stone); border-radius: .28rem; font-size: .75rem; }
-.doc-line-amounts div { display: flex; flex-wrap: wrap; gap: 0 .35rem; align-items: baseline; }
-.doc-line-amounts dt { color: var(--desk-muted); }
-.doc-line-amounts dd { margin: 0; color: var(--desk-ink); font-weight: 650; font-variant-numeric: tabular-nums; }
-.doc-line-options > summary { font-size: .78rem; color: var(--desk-muted); }
+.doc-line-grid .doc-remove-line { padding-inline: .38rem; justify-self: start; }
+.doc-column-headings span:nth-last-child(6) { text-align: right; }
+.doc-line-evidence > summary { font-size: .78rem; color: var(--desk-muted); }
 
-@container (width < 78rem) {
+@container (width < 40rem) {
   .doc-entry :is(.doc-column-headings, .doc-grid-with-cwt .doc-column-headings) { display: none; }
   .doc-entry .doc-grid-scroll .doc-line {
     min-inline-size: 0; padding: .65rem .75rem .8rem; gap: .55rem;
@@ -196,7 +194,7 @@ output.doc-cwt-amount { font-size: .83rem; }
     position: static; inline-size: auto; block-size: auto; overflow: visible; clip-path: none; white-space: normal;
   }
   .doc-line-grid .field > label { font-size: .78rem; line-height: 1.25; }
-  .doc-line-grid .doc-item-cell { grid-column: span 2; }
+  .doc-line-grid .doc-item-cell { grid-column: 2 / -1; }
   .doc-line-grid .doc-line-total { min-height: 2.375rem; justify-content: flex-start; }
   .doc-line-grid [data-field-label]::before {
     content: attr(data-field-label); display: block; margin-bottom: .25rem; color: var(--desk-muted);

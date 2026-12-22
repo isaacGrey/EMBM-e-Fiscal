@@ -84,9 +84,10 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
         object? term;
         object? exchange;
         string? salePayment = null;
+        JsonElement? customerReportFields = null;
         DocumentAllocation[] links;
         var customKind = type switch { "SalesInvoice" => "sales-invoice", "CreditMemo" => "credit-memo", _ => "sales-order" };
-        var headerCustom = await Custom(subscriber, companyId, type == "SalesOrder" ? customKind : customKind + "-header", input.Custom, ct);
+        var headerCustom = await Custom(subscriber, companyId, customKind + "-header", input.Custom, ct);
         if (type == "CreditMemo")
         {
             Need(input.PaymentTermId is null, "paymentTerm", "Keep the original payment terms for a Credit Memo.");
@@ -94,6 +95,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             {
                 var parties = Read<DocumentParties>(source.Snapshot.Parties);
                 var header = Read<DocumentHeader>(source.Snapshot.Header);
+                customerReportFields = header.CustomerReportFields;
                 customer = parties.Customer;
                 term = header.PaymentTerm;
                 exchange = header.ExchangeRate;
@@ -118,7 +120,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             {
                 var originalTerms = document.Lines[i].Terms;
                 var extensions = await Extensions(subscriber, companyId, customKind + "-line", input.Lines![i], ct);
-                document.Lines[i].Terms = Freeze(new { originalTerms, extensions });
+                document.Lines[i].Terms = Freeze(new { originalTerms, extensions, memo = Text(input.Lines[i].Memo, 600, "memo") });
             }
         }
         else
@@ -138,6 +140,9 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
                 useDefaultPaymentTerm: input.SalePayment != "Cash", canAuthorizeDiscount: canAuthorizeDiscount, requireVatBasis: committing && type == "SalesInvoice");
             external?.Marketplace?.Verify(input, financial);
             var person = financial.Customer!;
+            if (person.Data.TryGetProperty("custom", out var customerCustom) && customerCustom.ValueKind == JsonValueKind.Object &&
+                customerCustom.EnumerateObject().Any())
+                customerReportFields = customerCustom;
             customer = new(person.Code, person.Data.Str("registeredName") ?? person.Name, person.Data.Str("tradeName"), person.Data.Str("tin"),
                 person.Data.Str("rdo"), person.Data.Str("registeredAddress"), person.Data.Str("billingAddress"), person.Data.Str("shippingAddress"),
                 person.Data.Str("contact") ?? person.Data.Str("mobile"), person.Data.Str("email"), person.Data.Str("vatStatus"),
@@ -171,7 +176,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
                 var amounts = financial.Amounts[i];
                 var unit = units[line.Price.UnitId];
                 var request = input.Lines![i];
-                var extra = await Extensions(subscriber, companyId, type == "SalesOrder" ? customKind : customKind + "-line", request, ct);
+                var extra = await Extensions(subscriber, companyId, customKind + "-line", request, ct);
                 var statutoryVatRelief = line.StatutoryPortion == 0 ? 0m : line.Tax.Inclusive
                     ? line.StatutoryPortion - line.StatutoryBase
                     : FinancialMath.Round(line.StatutoryBase * line.Tax.Components.Single(x => x.Kind == "VAT").Rate / 100m,
@@ -187,7 +192,8 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
                     Terms = Freeze(new { item = new { line.Item.Id, line.Item.Code, line.Item.Name, line.Item.Revision, values = SafeData(line.Item.Data) },
                         unit = new { unit.Id, unit.Code, unit.Name, unit.Revision }, line.Tax.Rule, line.Tax.Classification, line.Tax.Inclusive, statutoryVatRelief, excludeFromCwt = request.ExcludeFromCwt,
                         line.Price.PriceEntryId, line.Price.PriceListId, line.Price.PriceEntryRevision, line.Price.PriceListRevision,
-                        discounts = line.Discounts.Select(x => new { x.Rule, amount = Money(x.Amount), eligible = Money(x.EligibleAmount), x.Scope }), extra })
+                        discounts = line.Discounts.Select(x => new { x.Rule, amount = Money(x.Amount), eligible = Money(x.EligibleAmount), x.Scope }),
+                        extra, memo = Text(request.Memo, 600, "memo") })
                 });
             }
             links = await relationships.InvoiceOrder(document, input.Lines!, source, external, ct);
@@ -228,7 +234,8 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             source?.Number ?? historical?.Number ?? external?.Number, term, exchange, headerCustom,
             external is null ? historical?.Evidence : new { external.Connector, external.Account, external.ExternalCompany, external.RecordId, external.SourceAt, external.Number, marketplace = external.Marketplace,
                 lines = external.Lines.Select(x => new { x.Key, x.Quantity, x.PreviouslyInvoiced }) }, ExactPdfUnitPrice: true,
-            Cwt: cwt, StatutoryIdentity: identity, InvoicePermit: permitBlock is null ? permit : null, SalePayment: salePayment, Class: classification, FixedWithholding: fixedSnapshot);
+            Cwt: cwt, StatutoryIdentity: identity, InvoicePermit: permitBlock is null ? permit : null, SalePayment: salePayment,
+            Class: classification, FixedWithholding: fixedSnapshot, CustomerReportFields: customerReportFields);
         document.Snapshot = new FiscalDocumentSnapshot { SubscriberId = subscriber, CompanyId = companyId, DocumentId = document.Id,
             Parties = Freeze(new DocumentParties(seller, customer, branch.Code, branch.Name, branch.Address)), Header = Freeze(headerSnap),
             Templates = Freeze(templates), Delivery = Freeze(delivery), Numbering = Freeze(series is null ? null : new

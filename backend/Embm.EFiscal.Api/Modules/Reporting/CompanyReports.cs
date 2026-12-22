@@ -24,6 +24,7 @@ internal static partial class CompanyReports
             .RequireAuthorization("customer").AddEndpointFilter(ApiSupport.Protect).WithTags("Company reports");
         group.MapGet("/dashboard", Dashboard);
         group.MapGet("/builder", Build);
+        group.MapGet("/builder/columns", BuilderColumns);
         group.MapGet("/accounting", Accounting);
     }
 
@@ -65,6 +66,9 @@ internal static partial class CompanyReports
         var sales = SaleValues(docs.Where(x => x.Type != "SalesOrder"));
         var revenue = await Summarize(sales.GroupBy(x => x.Currency)).OrderBy(x => x.Key).ToArrayAsync(ct);
         var monthly = await Summarize(sales.GroupBy(x => new { x.Currency, x.Month })).OrderBy(x => x.Key.Month).ToArrayAsync(ct);
+        var monthlyInvoices = await docs.Where(x => x.Type == "SalesInvoice").GroupBy(x => new { x.Currency, Month = x.Date.Year * 100 + x.Date.Month })
+            .OrderBy(group => group.Key.Month).Select(group => new { group.Key.Currency, group.Key.Month,
+                netSales = group.Sum(x => x.Total - x.Vat) }).ToArrayAsync(ct);
         var rankingCurrency = revenue.Any(x => x.Key == currency) ? currency : revenue.FirstOrDefault()?.Key;
         var customers = await Summarize(sales.Where(x => x.Currency == rankingCurrency).GroupBy(x => new { x.Currency, x.ReferenceId }))
             .OrderByDescending(x => x.NetSales).ThenBy(x => x.Key.ReferenceId).Take(5).ToArrayAsync(ct);
@@ -73,7 +77,7 @@ internal static partial class CompanyReports
             .Take(5).ToArrayAsync(ct);
         var wallet = await db.CreditWallets.Where(x => x.SubscriberId == subscriber).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
         var credits = wallet is Guid id ? await http.RequestServices.GetRequiredService<CreditEngine>().Available(id, DateTimeOffset.UtcNow, ct) : 0;
-        return Results.Ok(new { types, totals, trend, recent, revenue, monthly, customers, items, credits });
+        return Results.Ok(new { types, totals, trend, recent, revenue, monthly, monthlyInvoices, customers, items, credits });
     }
 
     private static async Task<IResult> Build(Guid subscriber, Guid company, Guid? branch, DateOnly from, DateOnly through,
@@ -89,13 +93,17 @@ internal static partial class CompanyReports
             groupBy is not (null or "type" or "date" or "month" or "customer" or "branch") ||
             delivery is not (null or "AcceptedByProvider" or "Delivered" or "RequiresReview" or "PendingPdf" or "Queued" or
                 "Sending" or "Failed" or "RetryScheduled" or "Bounced") ||
-            !ApiSupport.Optional(columns, 150))
+            !ApiSupport.Optional(columns, 3000))
             return ApiSupport.Invalid("report", "Choose a supported report layout, filters and date range of up to one year.");
         var keys = columns?.Split(',') ?? Columns.Select(x => x.Key).ToArray();
-        if (keys.Distinct().Count() != keys.Length || !keys.All(key => Columns.Any(x => x.Key == key)))
+        var documentTypes = type is null ? types : [type];
+        var custom = layout != "summary" && keys.Any(key => key.StartsWith("custom.", StringComparison.Ordinal))
+            ? await CustomColumns(db, subscriber, company, scope, documentTypes, ct) : [];
+        var allowed = Columns.Concat(custom.Select(field => (field.Key, field.Label, false))).ToDictionary(column => column.Key);
+        if (keys.Length > 40 || keys.Distinct().Count() != keys.Length || !keys.All(allowed.ContainsKey))
             return ApiSupport.Invalid("columns", "Choose supported report columns.");
-        var chosen = keys.Select(key => Columns.Single(x => x.Key == key)).ToArray();
-        var docs = Documents(db, subscriber, company, branch, from, through, type is null ? types : [type]);
+        var chosen = keys.Select(key => allowed[key]).ToArray();
+        var docs = Documents(db, subscriber, company, branch, from, through, documentTypes);
         if (customer.HasValue) docs = docs.Where(x => x.CustomerId == customer);
         if (delivery is not null) docs = docs.Where(x => db.DocumentProcessing.Any(p => p.SubscriberId == subscriber &&
             p.CompanyId == company && p.DocumentId == x.Id && p.ElectronicDelivery == delivery));
@@ -105,7 +113,7 @@ internal static partial class CompanyReports
         var rows = layout == "summary"
             ? await Summary(docs, db.Branches.Where(x => x.SubscriberId == subscriber && x.CompanyId == company),
                 groupBy ?? "type", offset, size + 1, ct)
-            : await Details(docs, db, chosen, offset, size + 1, ct);
+            : await Details(docs, db, chosen, offset, size + 1, ct, custom: custom.ToDictionary(field => field.Key));
         var totals = await docs.GroupBy(x => x.Currency).OrderBy(g => g.Key)
             .Select(g => new { currency = g.Key, count = g.LongCount(), credits = g.Sum(x => (long)x.Credits),
                 gross = g.Sum(x => x.GrossSales), discount = g.Sum(x => x.CommercialDiscount + x.StatutoryDiscount),
@@ -151,7 +159,7 @@ internal static partial class CompanyReports
 
     private static async Task<Report> Details(IQueryable<FiscalDocument> docs, EfiscalDbContext db,
         (string Key, string Label, bool Numeric)[] columns, int skip, int take, CancellationToken ct,
-        bool includeGrossVat = false, bool signedCredits = false)
+        bool includeGrossVat = false, bool signedCredits = false, Dictionary<string, CustomColumn>? custom = null)
     {
         var items = await ReportDocuments(docs.OrderByDescending(x => x.Date).ThenByDescending(x => x.CommittedAt).ThenBy(x => x.Id)
             .Skip(skip).Take(take), includeGrossVat).Select(x => new
@@ -160,6 +168,19 @@ internal static partial class CompanyReports
                 branch = db.Branches.Where(b => b.SubscriberId == x.Document.SubscriberId && b.CompanyId == x.Document.CompanyId && b.Id == x.Document.BranchId)
                     .Select(b => b.Name).FirstOrDefault()
             }).ToArrayAsync(ct);
+        var headers = new Dictionary<Guid, System.Text.Json.JsonElement>();
+        var lines = Enumerable.Empty<System.Text.Json.JsonElement>().ToLookup(_ => Guid.Empty);
+        if (custom?.Count > 0 && items.Length > 0)
+        {
+            var ids = items.Select(item => item.Document.Id).ToArray();
+            var subscriber = items[0].Document.SubscriberId;
+            var company = items[0].Document.CompanyId;
+            headers = await db.Set<FiscalDocumentSnapshot>().Where(row => row.SubscriberId == subscriber && row.CompanyId == company &&
+                ids.Contains(row.DocumentId)).ToDictionaryAsync(row => row.DocumentId, row => row.Header, ct);
+            lines = (await db.Set<FiscalDocumentLine>().Where(row => row.SubscriberId == subscriber && row.CompanyId == company &&
+                ids.Contains(row.DocumentId)).OrderBy(row => row.Position).Select(row => new { row.DocumentId, row.Terms })
+                .ToArrayAsync(ct)).ToLookup(row => row.DocumentId, row => row.Terms);
+        }
         return new Report(columns, items.Select(item =>
         {
             var x = item.Document;
@@ -173,7 +194,8 @@ internal static partial class CompanyReports
                 "netSales" => Money(sign * (x.Total - x.Vat)),
                 "withholding" => Money(x.VatWithholding + x.IncomeWithholding), "total" => Money(sign * x.Total), "amountDue" => Money(sign * x.AmountDue),
                 "credits" => x.Credits.ToString(CultureInfo.InvariantCulture),
-                _ => throw new InvalidOperationException()
+                _ => custom?.TryGetValue(col.Key, out var field) == true
+                    ? ReportField(field, x.Type, headers.GetValueOrDefault(x.Id), lines[x.Id]) : throw new InvalidOperationException()
             }).ToArray(), x.Id, x.Type);
         }).ToArray());
     }

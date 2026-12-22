@@ -1,14 +1,16 @@
 import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts'
+import { Link } from 'react-router-dom'
 import { Card, Table } from './ui'
 
 type Series = { key: string; label: string; color: string }
 type Point = { label: string; id?: string; [key: string]: string | number | undefined }
 
-export function ActivityChart({ title, data, series, formatValue }: {
-  title: string; data: Point[]; series: Series[]; formatValue?: (value: number) => string
+export function ActivityChart({ title, data, series, formatValue, reportLink }: {
+  title: string; data: Point[]; series: Series[]; formatValue?: (value: number) => string; reportLink?: string
 }) {
   return <Card className="workspace-card report-panel">
     <h2>{title}</h2>
+    {reportLink && <Link className="text-link" to={reportLink}>Open accounting report</Link>}
     {data.length ? <>
       <div aria-hidden="true" className="report-chart">
         <BarChart responsive width="100%" height={245} data={data} accessibilityLayer={false} margin={{ top: 10, right: 10 }}>

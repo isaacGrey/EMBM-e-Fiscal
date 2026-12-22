@@ -27,7 +27,10 @@ export type DocumentLine = {
   incomeWithholding: string; vatWithholding: string
   netSales?: string
   terms: { originalTerms?: DocumentLine['terms']; classification?: string; inclusive?: boolean
-    discounts?: { scope: string; rule: { code: string; name?: string; terms?: { method?: string; amount?: string } } }[]
+    memo?: string | null
+    extra?: { dimensions?: { id: string; code: string; name: string; category: string }[] }
+    extensions?: { dimensions?: { id: string; code: string; name: string; category: string }[] }
+    discounts?: { scope: string; rule: { code: string; name?: string; terms?: { method?: string; amount?: string; category?: string } } }[]
     rule?: { code: string; version: number; terms?: { rounding?: string } } } | null
 }
 export type DocumentPreview = {

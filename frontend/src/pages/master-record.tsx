@@ -4,14 +4,15 @@ import { api, ApiError, errorMessage, manilaDate, manilaTimestamp } from '@/lib/
 import { asList, asObject, asText, optionLabel, type AuditRow, type MasterDefinition, type MasterField, type MasterFields, type MasterMenu, type MasterRow, type MasterValue } from '@/lib/master-data'
 import { EditorField } from './master-fields'
 
-export function MasterRecordPanel({ initial, definition, menu, base, history = [], editing, close, saved, startEdit }: {
+export function MasterRecordPanel({ initial, initialValues, allowedRecordTypes, definition, menu, base, history = [], editing, close, saved, startEdit }: {
   initial?: MasterRow; definition: MasterDefinition; menu: MasterMenu; base: string; history?: AuditRow[]
+  initialValues?: MasterFields; allowedRecordTypes?: string[]
   editing: boolean; close: () => void; saved: (record: MasterRow, message: string) => Promise<void>; startEdit: () => void
 }) {
   const [code, setCode] = useState(initial?.code ?? '')
   const [name, setName] = useState(initial?.name ?? '')
   const [active, setActive] = useState(initial?.active ?? true)
-  const [values, setValues] = useState<MasterFields>(initial?.data ?? (definition.fields.some(x => x.key === 'effectiveFrom') ? { effectiveFrom: manilaDate() } : {}))
+  const [values, setValues] = useState<MasterFields>(initial?.data ?? initialValues ?? (definition.fields.some(x => x.key === 'effectiveFrom') ? { effectiveFrom: manilaDate() } : {}))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [errors, setErrors] = useState<Record<string, string[]>>({})
@@ -36,7 +37,8 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
     (editing || values[field.key] != null))
   function editor(field: MasterField) {
     return <EditorField key={field.key} field={field} id={'master-record-' + field.key}
-      value={values[field.key]} change={value => change(field.key, value)} base={base} menu={menu} kind={definition.key}
+      value={values[field.key]} change={value => change(field.key, value)} base={base}
+      menu={allowedRecordTypes && field.type === 'record-types' ? { ...menu, recordTypes: allowedRecordTypes } : menu} kind={definition.key}
       disabled={disabled} error={errors[field.key]?.[0]} />
   }
 
@@ -91,6 +93,7 @@ export function MasterRecordPanel({ initial, definition, menu, base, history = [
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    event.stopPropagation()
     setBusy(true); setError(''); setErrors({})
     try {
       const data = { ...values }

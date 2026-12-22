@@ -117,7 +117,7 @@ internal static class MasterSchema
     ];
 
     public static readonly string[] RecordTypes = ["customers", "items", "sales-invoice-header", "sales-invoice-line",
-        "credit-memo-header", "credit-memo-line", "sales-order"];
+        "credit-memo-header", "credit-memo-line", "sales-order-header", "sales-order-line", "sales-order"];
     public static string ImportPermission(MasterDefinition definition) => definition.Key switch
     {
         "customers" => "Customers.Import",

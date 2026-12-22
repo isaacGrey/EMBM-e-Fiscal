@@ -26,6 +26,12 @@ The authenticated client shell shares the public palette. Group document registe
 
 Each Sales card opens its document list. Place the plus action for a new transaction on the list and show it when the active role can create that document. Use a table with search, filters, and sortable column headings. The document link covers the full row and remains keyboard accessible. Excel exports use the same filters and sort order as the list, with the existing export grant and row limit.
 
+Group Customer Groups under Customers, Item Categories under Items and Services, and Withholding references under EWT. Transaction entry puts the remove control first and includes Memo, Project, Department, Location, and Accounting account in the line grid. On narrow screens the same controls appear in labeled rows. Show eligibility evidence when the selected tax or discount needs it. Keep payment terms accessible and group optional source references and document-wide discounts under Terms & references.
+
+The Dimensions & fields tab provides scoped dimension setup and custom field creation. Customers and Items can also define their own fields from Master Data. Detailed custom reports and Excel can include these fields using saved transaction snapshots. Line values are combined in line order in each document row. Customer values on older documents may be blank when the original snapshot did not capture them.
+
+Dashboard chart choices are stored per signed-in user and company in the current browser. The dashboard supports Manila calendar quarters, custom dates and the branch filter. Chart and audit links carry their applicable filters into the report workspace.
+
 Place the shared Company File and workspace Branch selectors at the top of the sidebar. The active company carries across modules. Show its name in the header when navigation is closed. Label the transaction's own posting branch Document branch.
 
 The shared editor puts the customer, date, document branch, and currency in a compact header above the item grid. Show eligible Sales Order references for invoices and the original invoice and adjustment fields for Credit Memos. Start on Items and place optional Terms & references, Tax & discounts, and Delivery controls in nearby tabs when applicable. Keep entered values when switching tabs. On wide screens align the line number, item, quantity, unit, unit price, discount, tax group, and amount. Stack the same fields with visible labels on narrow screens.
