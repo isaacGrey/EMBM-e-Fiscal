@@ -83,7 +83,6 @@ export function Records({ base, menu, definition }: { base: string; menu: Master
     queryFn: () => api<MasterPage>(path + '?' + params), retry: false })
   const detail = useQuery({ queryKey: [...masterQueryKey(base), 'record', definition.key, selected],
     queryFn: () => api<MasterDetail>(path + '/' + selected), enabled: !!selected && (mode === 'view' || mode === 'edit'), retry: false })
-  const bulk = ['customers', 'items', 'accounts'].includes(definition.key)
   const includesPhp = definition.key === 'currencies' && status !== 'false' &&
     ['php', 'philippine peso'].some(value => value.includes(search.trim().toLowerCase()))
   const showPhp = includesPhp && page === 1
@@ -106,13 +105,13 @@ export function Records({ base, menu, definition }: { base: string; menu: Master
       <div className="master-toolbar"><div><h2 id="master-list-heading">{definition.label}</h2>
         {list.data && <p>{list.data.total + Number(includesPhp)} {list.data.total + Number(includesPhp) === 1 ? 'record' : 'records'}</p>}</div>
         <div className="master-actions">
-          {definition.canWrite && <Button type="button" onClick={() => open('create')}><Plus size={16} /> New {singular(definition.label)}</Button>}
+          {definition.canWrite && <Button type="button" onClick={() => open('create')}><Plus size={16} aria-hidden="true" /> Add {singular(definition.label)}</Button>}
           {['customers', 'items'].includes(definition.key) && <AddCustomField base={base} menu={menu} recordTypes={[definition.key]} />}
           {definition.canImport && <>
             <Button type="button" variant="light" onClick={() => open('import')}>Import</Button>
             <a className="text-link" href={'/api' + path + '/file?format=xlsx&template=true'} download>Download Excel template</a>
           </>}
-          {bulk && definition.canExport && <>
+          {definition.canExport && <>
             <a className="text-link" href={'/api' + path + '/file?format=csv'} download>Export CSV</a>
             <a className="text-link" href={'/api' + path + '/file?format=xlsx'} download>Export Excel</a>
           </>}

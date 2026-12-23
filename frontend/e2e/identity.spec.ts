@@ -718,7 +718,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await master('discount-groups', 'GRID-DISCOUNT', { category: 'Commercial', method: 'Percentage', amount: '5',
       scope: 'Line', taxTreatment: 'ReduceBase', effectiveFrom: '2026-01-01' })
     await page.goto('/portal/client/master-data/discount-groups')
-    await page.getByRole('button', { name: 'New Discount Group', exact: true }).click()
+    await page.getByRole('button', { name: 'Add Discount Group', exact: true }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
     await expect(dialog.getByLabel('Calculation priority')).toHaveCount(0)
@@ -840,7 +840,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await signIn(page, administratorEmail, administratorPassword)
     await page.getByRole('button', { name: 'Start company setup' }).click()
     await expect(page.getByRole('heading', { name: 'Company setup', exact: true })).toBeVisible()
-    await page.getByRole('link', { name: 'New Sales Invoice', exact: true }).click()
+    await page.getByRole('link', { name: 'Add Sales Invoice', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'New Sales Invoice' })).toBeVisible()
     await expect(page.getByRole('tab', { name: 'Items' })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByRole('link', { name: 'Manage items' })).toHaveAttribute('target', '_blank')
@@ -895,7 +895,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
 
     await page.getByRole('link', { name: 'New transaction', exact: true }).click()
     await page.getByRole('link', { name: 'Sales Order', exact: true }).click()
-    await page.getByRole('link', { name: 'New Sales Order', exact: true }).click()
+    await page.getByRole('link', { name: 'Add Sales Order', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'New Sales Order', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
     await page.getByRole('button', { name: 'Customer', exact: true }).click()
@@ -1058,7 +1058,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(page.getByRole('region', { name: 'Delivery attempt history' })).toContainText('CM-000001')
 
     await workspaceLink(page, 'Sales Invoices')
-    await page.getByRole('link', { name: 'New Sales Invoice', exact: true }).click()
+    await page.getByRole('link', { name: 'Add Sales Invoice', exact: true }).click()
     const directBusinessDate = await page.getByLabel('Document date', { exact: true }).inputValue()
     await chooseSearchOption(page, 'Customer', customer)
     await chooseSearchOption(page, 'Item for line 1', item)
@@ -1478,7 +1478,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     const before = (await (await page.request.get(wallet)).json()).wallet.available
 
     await workspaceLink(page, 'Sales Orders')
-    await page.getByRole('link', { name: 'New Sales Order', exact: true }).click()
+    await page.getByRole('link', { name: 'Add Sales Order', exact: true }).click()
     await chooseSearchOption(page, 'Customer', customer)
     await chooseSearchOption(page, 'Item for line 1', item)
     await page.getByRole('button', { name: 'Calculate totals' }).click()
@@ -1525,7 +1525,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await createCompany(page, 'MASTER', 'Synthetic Master Data Company')
     await workspaceLink(page, 'Master Data')
     await expect(page.getByRole('heading', { name: 'Customers', exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'New Customer', exact: true }).click()
+    await page.getByRole('button', { name: 'Add Customer', exact: true }).click()
     const customer = page.getByRole('region', { name: 'New Customer' })
     await customer.getByLabel('Code', { exact: true }).fill('CON-01')
     await customer.getByLabel('Name', { exact: true }).fill('Synthetic Consumer')
@@ -1552,7 +1552,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
 
     async function form(kind: string, newName: string, code: string, name: string) {
       await page.getByLabel('Master data area').selectOption(kind)
-      await page.getByRole('button', { name: 'New ' + newName, exact: true }).click()
+      await page.getByRole('button', { name: 'Add ' + newName, exact: true }).click()
       const pane = page.getByRole('region', { name: 'New ' + newName })
       await pane.getByLabel('Code', { exact: true }).fill(code)
       await pane.getByLabel('Name', { exact: true }).fill(name)
@@ -1594,7 +1594,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
 
     await page.getByLabel('Master data area').selectOption('discount-groups')
     for (const [authority, category] of [['PH-SC-MEDICINE', 'SeniorCitizen'], ['PH-PWD-MEDICINE', 'PWD']]) {
-      await page.getByRole('button', { name: 'New Discount Group', exact: true }).click()
+      await page.getByRole('button', { name: 'Add Discount Group', exact: true }).click()
       const discount = page.getByRole('region', { name: 'New Discount Group' })
       await discount.getByLabel('Discount preset').selectOption(authority)
       await discount.getByRole('button', { name: 'Load preset' }).click()
@@ -1611,7 +1611,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
       await expect(page.getByRole('row', { name: new RegExp(authority + '.*Inactive') })).toBeVisible()
     }
 
-    await page.getByRole('button', { name: 'New Discount Group', exact: true }).click()
+    await page.getByRole('button', { name: 'Add Discount Group', exact: true }).click()
     const promotion = page.getByRole('region', { name: 'New Discount Group' })
     await promotion.getByLabel('Discount preset').selectOption('commercial-5')
     await promotion.getByRole('button', { name: 'Load preset' }).click()

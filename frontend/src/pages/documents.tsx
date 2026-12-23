@@ -109,8 +109,8 @@ function Register({ base, master, type, options, report }: { base: string; maste
     <div className="doc-toolbar">
       <div><h2>{documentLabels[type]} register</h2>{query.data && <p className="doc-note">{query.data.total} committed</p>}</div>
       <div className="doc-actions">
-        {!report && options.canWrite && <Button asChild><Link to={documentsRoot + '/' + type + '/new'}>
-          <Plus size={16} aria-hidden="true" /> New {documentLabels[type]}
+        {options.canWrite && <Button asChild><Link to={documentsRoot + '/' + type + '/new'}>
+          <Plus size={16} aria-hidden="true" /> Add {documentLabels[type]}
         </Link></Button>}
         {options.canExport && <Button asChild variant="light">
           <a href={'/api' + path + '&export=true&format=xlsx'} download>Export Excel</a>
