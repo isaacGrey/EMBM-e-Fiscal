@@ -954,3 +954,5 @@ Price list and Payment terms now fill their columns in Terms & References and al
 Customer records can reuse the registered address for billing and shipping independently while editing. Saving stores the resulting address values in the existing fields. The dashboard shows the selected charts at the top and offers bar and line views for sales, adjustments, VAT, customer and item rankings, transaction counts, and authorized audit activity. The PostgreSQL report test verified monthly audit aggregation against filtered audit rows and rejected an invalid branch and a vendor caller. The frontend fixture verified address saving, chart ordering and controls, and the audit drill-down. No migration is required.
 
 The supplied eFiscal logo replaces the shared mark in the site and portals, supplies the browser icon, and appears on the vendor’s built-in B1–B5 sample invoice PDFs. Company document artwork still comes from the company's uploaded logo.
+
+The shared header symbol clips out the wordmark below the supplied artwork. The frontend build and Edge checks at desktop and mobile widths passed.
