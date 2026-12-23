@@ -3,6 +3,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Building2, ChevronLeft, Cloud, Search, Store } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Tabs } from 'radix-ui'
+import accountingSuiteLogo from '@/assets/integrations/accountingsuite.png?no-inline'
+import autoCountLogo from '@/assets/integrations/autocount.png'
+import lazadaLogo from '@/assets/integrations/lazada.png?no-inline'
+import quickBooksLogo from '@/assets/integrations/quickbooks.png'
+import shopeeLogo from '@/assets/integrations/shopee.png'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp, type Branch } from '@/lib/account-api'
 import { confirmedConnection, connectRoot, invoiceFromSource, type Authorization, type Connection, type ConnectionLog, type ConnectorCard, type MappingInfo, type ProviderOrder, type SourceOrder } from '@/lib/connect-api'
@@ -48,7 +53,18 @@ export function ConnectWorkspace(settings: Settings & { section: string }) {
   return <Connections base={settings.base} mode={view} />
 }
 
+const connectorLogos = new Map([
+  ['accountingsuite', accountingSuiteLogo],
+  ['autocount', autoCountLogo],
+  ['lazada', lazadaLogo],
+  ['qbd', quickBooksLogo],
+  ['qbo', quickBooksLogo],
+  ['shopee', shopeeLogo],
+])
+
 function ConnectorMark({ connector }: { connector: ConnectorCard }) {
+  const logo = connectorLogos.get(connector.code)
+  if (logo) return <span className="connect-brand"><img src={logo} alt="" /></span>
   const Icon = connector.category === 'E-Commerce' ? Store : connector.deployment.includes('Desktop') ? Building2 : Cloud
   return <span className="connect-mark" aria-hidden="true">{connector.logoLabel || <Icon size={20} />}</span>
 }
@@ -84,17 +100,17 @@ function Marketplace({ base }: { base: string }) {
   const term = search.trim().toLowerCase()
   const items = query.data.items.filter(x => marketplaceCategory(x.category) === category &&
     [x.name, x.description, x.code, ...x.editions].join(' ').toLowerCase().includes(term))
-  return <div className="connect-stack">
-    <Tabs.Root value={category} onValueChange={value => setParams({ category: value })} className="connect-stack">
-      <Card className="workspace-card marketplace-toolbar">
-        <Tabs.List className="marketplace-tabs" aria-label="Integration categories">
-          {categories.map(([value, title]) => <Tabs.Trigger key={value} value={value}>{title}</Tabs.Trigger>)}
-        </Tabs.List>
-        <Field id="connect-search" label="Search integrations"><Input id="connect-search" type="search" value={search}
-          onChange={e => setSearch(e.target.value)} placeholder="Platform or edition" /></Field>
-      </Card>
-      <Tabs.Content value={category} className="connect-stack">
-        {items.length === 0 ? <Card className="workspace-card">No integrations match your search.</Card> : <div className="connect-cards">
+  return <Tabs.Root value={category} onValueChange={value => setParams({ category: value })} className="marketplace-panel">
+    <Tabs.List className="marketplace-tabs" aria-label="Integration categories">
+      {categories.map(([value, title]) => <Tabs.Trigger key={value} value={value}>{title}</Tabs.Trigger>)}
+    </Tabs.List>
+    {categories.map(([value]) => <Tabs.Content key={value} value={value} className="marketplace-content">
+      {value === category && <>
+        <div className="marketplace-search">
+          <Field id="connect-search" label="Search integrations"><Input id="connect-search" type="search" value={search}
+            onChange={e => setSearch(e.target.value)} placeholder="Platform or edition" /></Field>
+        </div>
+        {items.length === 0 ? <p>No integrations match your search.</p> : <div className="connect-cards">
           {items.map(item => <Card className="workspace-card connect-card marketplace-card" key={item.code}>
             <div className="connect-title"><ConnectorMark connector={item} /><h3>{item.name}</h3></div>
             <Badge tone="neutral">{availability(item)}</Badge>
@@ -105,9 +121,9 @@ function Marketplace({ base }: { base: string }) {
             </div>
           </Card>)}
         </div>}
-      </Tabs.Content>
-    </Tabs.Root>
-  </div>
+      </>}
+    </Tabs.Content>)}
+  </Tabs.Root>
 }
 
 function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean }) {

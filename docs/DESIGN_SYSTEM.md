@@ -12,7 +12,9 @@ Use the existing workspace shell and responsive grid for company-scoped forms an
 
 ## Connect workspace
 
-Catalog cards use the existing workspace cards, availability badges and generic platform marks. Connector details keep provider requirements and configuration actions visible. Company and store bindings use the same scoped wizard and separate test, mapping and activation actions. Wide review tables scroll inside labelled regions. Onboarding, Builder and marketplace layouts defer to the existing brand and portal typography.
+The Integration Marketplace attaches its category tabs to the catalog panel, with search inside the active tab. Cards and connection guides share provider artwork bundled with the frontend. Keep provider names visible and preserve the original artwork proportions. Use generic marks for providers without cleared artwork and for custom connectors. Connector details keep provider requirements and configuration actions visible. Company and store bindings use the same scoped wizard and separate test, mapping and activation actions. Wide review tables scroll inside labelled regions.
+
+Marketplace artwork sources are [AccountingSuite collateral](https://accountingsuite.io/collateral/), [AutoCount](https://www.autocountsoft.com/), [Intuit QuickBooks press assets](https://www.intuit.com/company/press-room/logos/), [Sea’s Shopee brand listing](https://www.sea.com/), and [Lazada Group](https://group.lazada.com/en/). MYOB and TikTok Shop use generic marks pending artwork clearance for this marketplace. See the [MYOB developer logo guidelines](https://developer.myob.com/program/myob-developer-logos/) and [TikTok Shop brand terms](https://seller-us.tiktok.com/university/essay?knowledge_id=879518449731341).
 
 
 ## Phase 8 mapping and synchronization

@@ -4,18 +4,21 @@
 .connect-title p, .connect-intro p { margin: .2rem 0 0; }
 .connect-mark { display: inline-grid; place-items: center; flex: 0 0 2.8rem; width: 2.8rem; height: 2.8rem; border-radius: .7rem;
   color: #233e9f; background: #e9efff; font-weight: 750; }
+.connect-brand { display: grid; place-items: center; flex: 0 0 4.5rem; width: 4.5rem; height: 2.8rem; }
+.connect-brand img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .connect-grid, .connect-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1rem; min-width: 0; }
 .connect-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 16.5rem), 1fr)); }
 .connect-card { display: flex; flex-direction: column; gap: .8rem; min-width: 0; }
 .connect-card p { margin: 0; }
 .connect-card > .connect-actions:last-child { margin-top: auto; }
-.marketplace-toolbar { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
-.marketplace-toolbar > :last-child { flex: 1 1 13rem; max-width: 24rem; }
-.marketplace-tabs { display: flex; flex-wrap: wrap; gap: .25rem; }
-.marketplace-tabs button { border: 0; border-radius: .4rem; padding: .65rem .85rem; background: transparent; color: inherit; font: inherit; font-weight: 650; cursor: pointer; }
-.marketplace-tabs button[data-state=active] { background: var(--primary-soft, #e7eff6); color: var(--primary, #21527b); }
-.marketplace-tabs button:focus-visible { outline: 2px solid var(--primary, #21527b); outline-offset: 2px; }
-.marketplace-card { border-top: 3px solid var(--primary, #21527b); }
+.marketplace-panel { min-width: 0; overflow: hidden; background: var(--desk-paper, #fff); border: 1px solid var(--color-line); border-radius: .55rem; }
+.marketplace-tabs { display: flex; overflow-x: auto; padding-inline: clamp(.5rem, 2vw, 1.6rem); border-bottom: 1px solid var(--color-line); }
+.marketplace-tabs button { flex: 0 0 auto; padding: .7rem .85rem; border: 0; border-bottom: 2px solid transparent; background: transparent; color: inherit; font: inherit; font-weight: 650; cursor: pointer; }
+.marketplace-tabs button:hover { background: var(--action-surface); }
+.marketplace-tabs button[data-state=active] { border-bottom-color: var(--action); color: var(--action); }
+.marketplace-tabs button:focus-visible { outline: 2px solid var(--action); outline-offset: -3px; }
+.marketplace-content:not([hidden]) { display: grid; gap: 1rem; min-width: 0; padding: clamp(.75rem, 2vw, 1.6rem); }
+.marketplace-search { width: min(100%, 24rem); }
 .marketplace-card > :is(.badge, p) { align-self: flex-start; }
 .marketplace-card-actions { margin-top: auto; display: grid; justify-items: start; gap: .65rem; }
 .marketplace-request { gap: .65rem; }

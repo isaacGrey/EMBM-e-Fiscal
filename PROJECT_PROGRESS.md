@@ -940,3 +940,5 @@ Transaction entry fills the available header columns and gives item, unit, disco
 Grouped Master Data lists use tabs attached to the record panel, with keyboard navigation and direct URLs for each list. The frontend build passed.
 
 The standalone Custom Fields area is hidden from Master Data, and its old URL returns users to the first available record list. Authorized users still add fields from Customers, Items and Services, or a sales transaction’s Dimensions & Fields tab. The frontend build and an Edge fixture check passed.
+
+The Integration Marketplace attaches Accounting and E-commerce tabs to its catalog panel. Catalog cards and connection guides share locally bundled official marks for AccountingSuite, AutoCount, QuickBooks, Shopee, and Lazada. MYOB and TikTok Shop retain generic marks pending artwork clearance. The frontend build and desktop and mobile Edge fixture checks passed, including keyboard tabs, logo loading, search, connection guides, and approval-gated setup. The next branding checkpoint is to add the cleared MYOB and TikTok Shop artwork.
