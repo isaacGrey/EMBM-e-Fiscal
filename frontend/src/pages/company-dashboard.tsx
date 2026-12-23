@@ -25,8 +25,19 @@ const monthName = new Intl.DateTimeFormat('en-PH', { month: 'short', year: 'nume
 const types = ['SalesOrder', 'SalesInvoice', 'CreditMemo'] as const
 const transactionReports = { SalesOrder: 'order-register', SalesInvoice: 'sales-register', CreditMemo: 'memo-register' }
 
-const chartChoices = [['net', 'Net sales after credit memos'], ['invoices', 'Invoiced sales excluding VAT'], ['volume', 'Posted transaction counts']] as const
+const chartChoices = [
+  ['net', 'Net sales after credit memos'], ['invoices', 'Invoiced sales excluding VAT'], ['volume', 'Posted transaction counts'],
+  ['adjustments', 'Discounts and credit memos'], ['vat', 'VAT sales breakdown'], ['customers', 'Top customers'],
+  ['items', 'Bestselling items'], ['audit', 'Audit activity'],
+] as const
 type ChartKey = typeof chartChoices[number][0]
+const auditKinds = [
+  { key: 'session', label: 'Sign-ins and sign-outs', color: '#245878' },
+  { key: 'navigation', label: 'Tab visits', color: '#14776b' },
+  { key: 'access', label: 'Record access', color: '#6843a5' },
+  { key: 'action', label: 'Changes and actions', color: '#9a4d1e' },
+]
+type AuditSummary = { items: { month: number; kind: string; count: number }[] }
 
 function selectedCharts(key: string): ChartKey[] {
   try {
@@ -68,19 +79,29 @@ export function CompanyDashboard({ base, branch, branches, userId, canReport }: 
   if (selectedCurrency) params.set('currency', selectedCurrency)
   const query = useQuery({ queryKey: ['company-dashboard', base, params.toString()], retry: false,
     queryFn: () => api<Dashboard>(base + '/reports/dashboard?' + params) })
+  const auditParams = new URLSearchParams({ from: filters.from, through: filters.through,
+    ...(filters.branch ? { branch: filters.branch } : {}) })
+  const auditPath = '/portal/client/reports/audit?' + auditParams
+  const audit = useQuery({ queryKey: ['company-dashboard-audit', base, auditParams.toString()], retry: false,
+    enabled: canReport && charts.includes('audit'),
+    queryFn: () => api<AuditSummary>(base + '/reports/audit?' + auditParams + '&summary=true') })
   const data = query.data
   const currencies = [...new Set([...data?.revenue.map(row => row.key) ?? [], ...data?.totals.map(row => row.currency) ?? []])]
   const currency = currencies.includes(selectedCurrency) ? selectedCurrency : data?.revenue[0]?.key ?? currencies[0]
   const sales = data?.revenue.find(row => row.key === currency)
-  const monthValues = new Map(data?.monthly.filter(row => row.key.currency === currency).map(row => [row.key.month, row.netSales]))
+  const monthValues = new Map(data?.monthly.filter(row => row.key.currency === currency).map(row => [row.key.month, row]))
   const invoiceValues = new Map(data?.monthlyInvoices?.filter(row => row.currency === currency).map(row => [row.month, row.netSales]))
+  const auditCounts = new Map(audit.data?.items.map(row => [row.month + ':' + row.kind, row.count]))
   const dates = []
-  if (sales) {
+  if (sales || auditCounts.size) {
     const month = new Date(filters.from.slice(0, 7) + '-01T00:00:00Z')
     const last = new Date(filters.through + 'T00:00:00Z')
     while (month <= last) {
       const key = month.getUTCFullYear() * 100 + month.getUTCMonth() + 1
-      dates.push({ label: monthName.format(month), netSales: monthValues.get(key) ?? 0, invoices: invoiceValues.get(key) ?? 0 })
+      const values = monthValues.get(key)
+      dates.push({ label: monthName.format(month), netSales: values?.netSales ?? 0, invoices: invoiceValues.get(key) ?? 0,
+        discounts: values?.discount ?? 0, credits: values?.credits ?? 0,
+        ...Object.fromEntries(auditKinds.map(kind => [kind.key, auditCounts.get(key + ':' + kind.key) ?? 0])) })
       month.setUTCMonth(month.getUTCMonth() + 1)
     }
   }
@@ -89,7 +110,39 @@ export function CompanyDashboard({ base, branch, branches, userId, canReport }: 
     if (currency) filter.set('currency', currency)
     return '/portal/client/reports?' + filter
   }
+  const vatSales = sales ? [['VATable sales', sales.vatable], ['Zero-rated sales', sales.zeroRated], ['VAT-exempt sales', sales.exempt],
+    ['Non-VAT sales', sales.nonVat]] as const : []
+  const monetary = currency ? (value: number) => money(value, currency) : undefined
   return <section className="workspace-stack" aria-label="Company dashboard">
+    {data && charts.length > 0 && <div className="report-pair dashboard-charts">
+      {charts.includes('net') && <ActivityChart title={'Monthly net sales' + (currency ? ' · ' + currency : '')}
+        data={sales ? dates : []} viewId="dashboard-chart-net"
+        series={[{ key: 'netSales', label: 'Net sales', color: '#245878' }]} formatValue={monetary}
+        reportLink={canReport && data.types.some(type => type !== 'SalesOrder') ? reportLink('activity-register') : undefined} />}
+      {charts.includes('invoices') && data.types.includes('SalesInvoice') && <ActivityChart
+        title={'Monthly invoiced sales excluding VAT' + (currency ? ' · ' + currency : '')} data={sales ? dates : []} viewId="dashboard-chart-invoices"
+        series={[{ key: 'invoices', label: 'Invoiced sales', color: '#14776b' }]} formatValue={monetary}
+        reportLink={canReport ? reportLink('sales-register') : undefined} />}
+      {charts.includes('volume') && <ActivityChart title="Posted transaction counts" viewId="dashboard-chart-volume"
+        data={types.filter(type => data.types.includes(type)).map(type => ({ label: documentLabels[type],
+          count: data.totals.filter(row => row.type === type).reduce((sum, row) => sum + row.count, 0) }))}
+        series={[{ key: 'count', label: 'Documents', color: '#415e8c' }]} />}
+      {charts.includes('adjustments') && <ActivityChart title="Monthly discounts and credit memos" data={sales ? dates : []}
+        viewId="dashboard-chart-adjustments" formatValue={monetary}
+        reportLink={canReport ? reportLink('discount-summary') : undefined}
+        series={[{ key: 'discounts', label: 'Net discounts', color: '#14776b' }, { key: 'credits', label: 'Credit memos', color: '#9a4d1e' }]} />}
+      {charts.includes('vat') && <ActivityChart title="VAT sales breakdown" viewId="dashboard-chart-vat" formatValue={monetary}
+        data={vatSales.map(([label, value]) => ({ label, value }))} series={[{ key: 'value', label: 'Net sales', color: '#245878' }]}
+        reportLink={canReport ? reportLink('vat-summary') : undefined} />}
+      {(['customers', 'items'] as const).filter(kind => charts.includes(kind)).map(kind => <ActivityChart key={kind}
+        title={kind === 'customers' ? 'Top customers by net sales' : 'Bestselling items by net sales'} viewId={'dashboard-chart-' + kind}
+        data={data[kind].filter(row => row.key.currency === currency).map(row => ({ label: row.label, id: row.key.referenceId, value: row.netSales }))}
+        series={[{ key: 'value', label: 'Net sales', color: '#14776b' }]} formatValue={monetary}
+        reportLink={canReport ? reportLink(kind === 'customers' ? 'sales-customer' : 'sales-item') : undefined} />)}
+      {charts.includes('audit') && canReport && (audit.isPending ? <LoadingState label="Loading audit activity…" />
+        : audit.isError ? <ErrorState>{errorMessage(audit.error)}</ErrorState> : <ActivityChart title="Monthly audit activity · Manila time"
+          viewId="dashboard-chart-audit" data={auditCounts.size ? dates : []} series={auditKinds} reportLink={auditPath} reportLabel="Open audit trail for this period" />)}
+    </div>}
     <Card className="workspace-card report-panel">
       <form className="form-grid dashboard-filters" onSubmit={event => {
         event.preventDefault()
@@ -116,7 +169,7 @@ export function CompanyDashboard({ base, branch, branches, userId, canReport }: 
       </form>
       <details><summary>Choose dashboard charts</summary>
         <fieldset className="report-columns"><legend>Visible charts</legend>
-          {chartChoices.map(([key, label]) => <label key={key}><input type="checkbox" checked={charts.includes(key)}
+          {chartChoices.filter(([key]) => key !== 'audit' || canReport).map(([key, label]) => <label key={key}><input type="checkbox" checked={charts.includes(key)}
             onChange={event => toggleChart(key, event.target.checked)} /> {label}</label>)}
         </fieldset>
       </details>
@@ -134,19 +187,6 @@ export function CompanyDashboard({ base, branch, branches, userId, canReport }: 
         </dl>
         {sales && <p>Based on posted invoices and credit memos visible to your role.</p>}
       </Card>
-      {charts.length > 0 && <div className="report-pair">
-        {charts.includes('net') && <ActivityChart title={'Monthly net sales' + (currency ? ' · ' + currency : '')} data={dates}
-          series={[{ key: 'netSales', label: 'Net sales', color: '#245878' }]} formatValue={currency ? value => money(value, currency) : undefined}
-          reportLink={canReport && data.types.some(type => type !== 'SalesOrder') ? reportLink('activity-register') : undefined} />}
-        {charts.includes('invoices') && data.types.includes('SalesInvoice') && <ActivityChart
-          title={'Monthly invoiced sales excluding VAT' + (currency ? ' · ' + currency : '')} data={dates}
-          series={[{ key: 'invoices', label: 'Invoiced sales', color: '#14776b' }]} formatValue={currency ? value => money(value, currency) : undefined}
-          reportLink={canReport ? reportLink('sales-register') : undefined} />}
-        {charts.includes('volume') && <ActivityChart title="Posted transaction counts"
-          data={types.filter(type => data.types.includes(type)).map(type => ({ label: documentLabels[type],
-            count: data.totals.find(row => row.type === type && row.currency === currency)?.count ?? 0 }))}
-          series={[{ key: 'count', label: 'Documents', color: '#415e8c' }]} />}
-      </div>}
       {currency && <div className="report-pair">
         <Card className="workspace-card report-panel"><h2>Transaction totals</h2>
           <div className="table-scroll" role="region" aria-label="Transaction totals" tabIndex={0}><Table className="workspace-table">
@@ -161,8 +201,7 @@ export function CompanyDashboard({ base, branch, branches, userId, canReport }: 
           </Table></div>
         </Card>
         {sales && <Card className="workspace-card report-panel"><h2>VAT breakdown</h2><dl className="report-breakdown">
-          {([['VATable sales', sales.vatable], ['Zero-rated sales', sales.zeroRated], ['VAT-exempt sales', sales.exempt],
-            ['Non-VAT sales', sales.nonVat], ['Output VAT', sales.vat]] as const).map(([name, value]) =>
+          {[...vatSales, ['Output VAT', sales.vat] as const].map(([name, value]) =>
             <div key={name}><dt>{name}</dt><dd>{money(value, currency)}</dd></div>)}
         </dl></Card>}
       </div>}
@@ -171,8 +210,8 @@ export function CompanyDashboard({ base, branch, branches, userId, canReport }: 
         <Rank title="Bestselling items by net sales" rows={data.items.filter(x => x.key.currency === currency)} currency={currency} />
       </div>}
       <Card className="workspace-card report-panel"><h2>Recent transactions</h2>
-        {canReport && <Link className="text-link" to={'/portal/client/reports/audit?' + new URLSearchParams(
-          { from: filters.from, through: filters.through, ...(filters.branch ? { branch: filters.branch } : {}) })}>Open audit trail for this period</Link>}
+        {canReport && (!charts.includes('audit') || !audit.data) &&
+          <Link className="text-link" to={auditPath}>Open audit trail for this period</Link>}
         {data.recent.length ? <div className="table-scroll" role="region" aria-label="Recent transactions" tabIndex={0}>
           <Table className="workspace-table report-result-table">
             <thead><tr><th>Date</th><th>Document</th><th>Customer</th><th className="report-number">Posted amount</th></tr></thead>

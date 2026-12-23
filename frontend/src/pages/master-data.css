@@ -17,6 +17,8 @@
 .master-filters, .master-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .8rem 1rem; margin: 0; min-width: 0; border: 0; padding: 0; align-items: start; }
 .master-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
 .master-wide { grid-column: 1 / -1; }
+.master-address { display: grid; gap: .45rem; min-width: 0; }
+.master-address textarea[readonly] { background: var(--desk-stone, #f5f7fb); }
 .master-panel form { display: grid; gap: 1rem; }
 .master-panel form > [data-slot="button"] { justify-self: start; }
 .master-check { display: flex; align-items: start; gap: .55rem; font-size: .9rem; }

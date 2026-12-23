@@ -19,5 +19,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Embm.EFiscal.Api.Tests" />
+    <EmbeddedResource Include="../../frontend/public/efiscal-logo.png" LogicalName="EfiscalDemoLogo.png" />
   </ItemGroup>
 </Project>

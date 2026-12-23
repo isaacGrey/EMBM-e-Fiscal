@@ -31,13 +31,23 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
         return Render(doc, layout, preview);
     }
 
-    internal byte[] Render(FiscalDocument document, PdfLayout layout, bool preview)
+    internal byte[] RenderPlatformSample(FiscalDocument document, PdfLayout layout)
+    {
+        using var artwork = typeof(DocumentPdf).Assembly.GetManifestResourceStream("EfiscalDemoLogo.png")
+            ?? throw new InvalidDataException("The platform demo logo is missing.");
+        using var image = XImage.FromStream(artwork);
+        return Render(document, layout, true, image);
+    }
+
+    internal byte[] Render(FiscalDocument document, PdfLayout layout, bool preview) => Render(document, layout, preview, null);
+
+    private static byte[] Render(FiscalDocument document, PdfLayout layout, bool preview, XImage? sampleLogo)
     {
         if (!TemplateRules.ValidLayout(layout)) throw new InvalidDataException("The pinned PDF layout is invalid.");
         using var pdf = new PdfDocument();
         pdf.Info.Title = Name(document.Type) + (preview ? " preview" : " " + document.Number);
         pdf.Info.Creator = "EMBM eFiscal";
-        using var canvas = new InvoiceCanvas(pdf, document, layout, preview);
+        using var canvas = new InvoiceCanvas(pdf, document, layout, preview, sampleLogo);
         canvas.Draw();
         canvas.ClosePage();
         using var result = new MemoryStream();
@@ -62,6 +72,7 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
         private readonly PdfDocument pdf;
         private readonly PdfLayout layout;
         private readonly bool preview;
+        private readonly XImage? sampleLogo;
         private readonly DocumentParties parties;
         private readonly DocumentHeader header;
         private readonly XFont body;
@@ -94,8 +105,9 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
         private double FormWidth => Width - 36;
         private readonly XPen formLine = new(XColors.Black, .5);
 
-        public InvoiceCanvas(PdfDocument pdf, FiscalDocument doc, PdfLayout settings, bool isPreview)
+        public InvoiceCanvas(PdfDocument pdf, FiscalDocument doc, PdfLayout settings, bool isPreview, XImage? sampleLogo)
         {
+            this.sampleLogo = sampleLogo;
             this.pdf = pdf;
             document = doc;
             layout = settings;
@@ -123,6 +135,23 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             weights = layout.ColumnWeights ?? [36, 11, 14, 12, 12, 15];
         }
 
+        private double DrawLogo(double x, double top, double maxWidth, double maxHeight)
+        {
+            if (sampleLogo is not null) return DrawImage(sampleLogo);
+            if (layout.Logo is not { Length: > 0 } logo) return 0;
+            using var bytes = new MemoryStream(Convert.FromBase64String(logo["data:image/png;base64,".Length..]));
+            using var image = XImage.FromStream(bytes);
+            return DrawImage(image);
+
+            double DrawImage(XImage artwork)
+            {
+                var scale = Math.Min(maxWidth / artwork.PixelWidth, maxHeight / artwork.PixelHeight);
+                var height = artwork.PixelHeight * scale;
+                Graphics.DrawImage(artwork, x, top, artwork.PixelWidth * scale, height);
+                return height;
+            }
+        }
+
         public void Draw()
         {
             NewPage(false);
@@ -132,14 +161,8 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
                 return;
             }
             Block(layout.Header, margin, Width);
-            if (layout.Logo is { Length: > 0 } logo)
-            {
-                using var bytes = new MemoryStream(Convert.FromBase64String(logo["data:image/png;base64,".Length..]));
-                using var image = XImage.FromStream(bytes);
-                var scale = Math.Min(112d / image.PixelWidth, 48d / image.PixelHeight);
-                Graphics.DrawImage(image, margin, y, scale * image.PixelWidth, scale * image.PixelHeight);
-                y += scale * image.PixelHeight + 8;
-            }
+            var logoHeight = DrawLogo(margin, y, 112, 48);
+            if (logoHeight > 0) y += logoHeight + 8;
             if (layout.StandardFiscalLayout)
             {
                 Block(parties.Seller.Name, margin, Width, bold);
@@ -196,14 +219,7 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
                 : null;
             if (subtitle is not null) DrawAt(subtitle, titleLeft, y + 24, width * .38, bold, XBrushes.DarkRed, true);
             var sellerLeft = x;
-            if (layout.Logo is { Length: > 0 } logo)
-            {
-                using var bytes = new MemoryStream(Convert.FromBase64String(logo["data:image/png;base64,".Length..]));
-                using var image = XImage.FromStream(bytes);
-                var scale = Math.Min(40d / image.PixelWidth, 36d / image.PixelHeight);
-                Graphics.DrawImage(image, x, y, image.PixelWidth * scale, image.PixelHeight * scale);
-                sellerLeft += 48;
-            }
+            if (DrawLogo(x, y, 40, 36) > 0) sellerLeft += 48;
             else if (preview && !string.IsNullOrEmpty(document.Number))
             {
                 Graphics.DrawRectangle(XBrushes.DarkBlue, x, y, 36, 32);

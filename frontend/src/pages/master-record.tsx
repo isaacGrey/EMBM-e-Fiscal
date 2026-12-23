@@ -4,6 +4,8 @@ import { api, ApiError, errorMessage, manilaDate, manilaTimestamp } from '@/lib/
 import { asList, asObject, asText, optionLabel, type AuditRow, type MasterDefinition, type MasterField, type MasterFields, type MasterMenu, type MasterRow, type MasterValue } from '@/lib/master-data'
 import { EditorField } from './master-fields'
 
+const addressKeys = ['registeredAddress', 'billingAddress', 'shippingAddress']
+
 export function MasterRecordPanel({ initial, initialValues, allowedRecordTypes, definition, menu, base, history = [], editing, close, saved, startEdit }: {
   initial?: MasterRow; definition: MasterDefinition; menu: MasterMenu; base: string; history?: AuditRow[]
   initialValues?: MasterFields; allowedRecordTypes?: string[]
@@ -13,6 +15,7 @@ export function MasterRecordPanel({ initial, initialValues, allowedRecordTypes, 
   const [name, setName] = useState(initial?.name ?? '')
   const [active, setActive] = useState(initial?.active ?? true)
   const [values, setValues] = useState<MasterFields>(initial?.data ?? initialValues ?? (definition.fields.some(x => x.key === 'effectiveFrom') ? { effectiveFrom: manilaDate() } : {}))
+  const [sameAddress, setSameAddress] = useState<Record<string, boolean>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [errors, setErrors] = useState<Record<string, string[]>>({})
@@ -35,11 +38,11 @@ export function MasterRecordPanel({ initial, initialValues, allowedRecordTypes, 
   const basics = fields.filter(field => field.required || ['email', 'registeredName', 'description', 'taxGroup', 'components', 'effectiveFrom'].includes(field.key))
   const optional = fields.filter(field => !basics.includes(field) && field.type !== 'custom-values' &&
     (editing || values[field.key] != null))
-  function editor(field: MasterField) {
+  function editor(field: MasterField, useRegisteredAddress = false) {
     return <EditorField key={field.key} field={field} id={'master-record-' + field.key}
-      value={values[field.key]} change={value => change(field.key, value)} base={base}
+      value={useRegisteredAddress ? values.registeredAddress : values[field.key]} change={value => change(field.key, value)} base={base}
       menu={allowedRecordTypes && field.type === 'record-types' ? { ...menu, recordTypes: allowedRecordTypes } : menu} kind={definition.key}
-      disabled={disabled} error={errors[field.key]?.[0]} />
+      disabled={disabled} readOnly={useRegisteredAddress} error={errors[field.key]?.[0]} />
   }
 
   function loadTaxPreset() {
@@ -97,7 +100,12 @@ export function MasterRecordPanel({ initial, initialValues, allowedRecordTypes, 
     setBusy(true); setError(''); setErrors({})
     try {
       const data = { ...values }
-      if (definition.key === 'customers') delete data.discountGroup
+      if (definition.key === 'customers') {
+        delete data.discountGroup
+        for (const key of ['billingAddress', 'shippingAddress']) {
+          if (sameAddress[key]) data[key] = asText(values.registeredAddress)
+        }
+      }
       if (definition.key === 'discount-groups') {
         delete data.priority
         delete data.combination
@@ -183,10 +191,24 @@ export function MasterRecordPanel({ initial, initialValues, allowedRecordTypes, 
           </details>}
         </div>}
         {definition.fields.length > 0 && <div className="master-wide master-record-section"><h3>{configurationHeading(definition.key)}</h3></div>}
-        {basics.map(editor)}
+        {basics.map(field => editor(field))}
         {optional.length > 0 && <details className="master-nested master-wide" open={optional.some(field => !!errors[field.key]) || undefined}>
           <summary>Additional details</summary>
-          <div className="master-form-grid">{optional.map(editor)}</div>
+          <div className="master-form-grid">{optional.map(field => {
+            if (definition.key !== 'customers' || !editing || !addressKeys.includes(field.key)) return editor(field)
+            if (field.key !== 'registeredAddress') return null
+            return <div className="master-form-grid master-wide" key={field.key}>
+              {optional.filter(address => addressKeys.includes(address.key)).map(address => <div className="master-address" key={address.key}>
+                {editor(address, sameAddress[address.key] === true)}
+                {address.key !== 'registeredAddress' && <label className="master-check">
+                  <input type="checkbox" checked={sameAddress[address.key] === true}
+                    aria-label={address.label + ' same as registered address'}
+                    onChange={event => setSameAddress({ ...sameAddress, [address.key]: event.target.checked })} />
+                  Same as registered address
+                </label>}
+              </div>)}
+            </div>
+          })}</div>
         </details>}
         {!!custom.length && <fieldset className="master-nested master-wide">
           <legend>Custom fields</legend>

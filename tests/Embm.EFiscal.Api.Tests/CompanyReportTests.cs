@@ -92,6 +92,14 @@ public sealed partial class IdentityTenantTests
         await Expect(owner.GetAsync(reportPath + "&export=xlsx"), HttpStatusCode.OK);
         var audit = (await Json(owner, reports + "/audit" + period + "&q=SalesInvoice")).GetProperty("items").EnumerateArray();
         Assert.Contains(audit, entry => entry.GetProperty("description").GetString() == "Viewed Sales Invoice SI-000001");
+        var filteredAudit = reports + "/audit" + period + "&branch=" + fixture.Branch + "&q=SalesInvoice";
+        var auditRows = (await Json(owner, filteredAudit)).GetProperty("items").EnumerateArray();
+        var activitySummary = (await Json(owner, filteredAudit + "&summary=true")).GetProperty("items").EnumerateArray().ToArray();
+        Assert.NotEmpty(activitySummary);
+        Assert.Equal(auditRows.Count(), activitySummary.Sum(row => row.GetProperty("count").GetInt32()));
+        Assert.All(activitySummary, row => Assert.Equal(today.Year * 100 + today.Month, row.GetProperty("month").GetInt32()));
+        await Expect(owner.GetAsync(reports + "/audit" + period + "&summary=true&branch=" + Guid.NewGuid()), HttpStatusCode.NotFound);
+        await Expect(vendor.GetAsync(reports + "/audit" + period + "&summary=true"), HttpStatusCode.Forbidden);
         var exports = (await Json(owner, reports + "/audit" + period + "&q=sales-register")).GetProperty("items").EnumerateArray();
         Assert.Contains(exports, entry => entry.GetProperty("description").GetString()!.StartsWith("Exported Sales Register for "));
 

@@ -447,6 +447,14 @@ public sealed partial class IdentityTenantTests
             using var previewResponse = await Mutate(vendor, path + "/invoice-preview", new { paper, style });
             Assert.Equal(HttpStatusCode.OK, previewResponse.StatusCode);
             using var sample = PdfReader.Open(new MemoryStream(await previewResponse.Content.ReadAsByteArrayAsync()));
+            static bool ContainsDemoLogo(PdfSharp.Pdf.PdfPage page)
+            {
+                var images = page.Elements.GetDictionary("/Resources")?.Elements.GetDictionary("/XObject");
+                return images is not null && images.Elements.Keys.Any(key =>
+                    images.Elements.GetDictionary(key)?.Elements.GetInteger("/Width") == 1024);
+            }
+            Assert.True(ContainsDemoLogo(sample.Pages[0]));
+            Assert.False(ContainsDemoLogo(issued.Pages[0]));
             Assert.Equal(paper == "A4" ? 595 : 612, (int)Math.Round(issued.Pages[0].Width.Point));
             Assert.Equal(issued.Pages[0].Width, sample.Pages[0].Width);
             using var standardSample = await Mutate(vendor, path + "/invoice-preview", new { paper = "A4",
@@ -463,6 +471,8 @@ public sealed partial class IdentityTenantTests
                 Assert.Equal(HttpStatusCode.OK, companySample.StatusCode);
                 Assert.Equal("application/pdf", platformSample.Content.Headers.ContentType?.MediaType);
                 Assert.Equal("application/pdf", companySample.Content.Headers.ContentType?.MediaType);
+                using var platformPdf = PdfReader.Open(await platformSample.Content.ReadAsStreamAsync(), PdfDocumentOpenMode.Import);
+                Assert.True(ContainsDemoLogo(platformPdf.Pages[0]));
             }
             await Expect(Mutate(vendor, path + "/invoice-preview", new { paper, style, variant = "B6" }), HttpStatusCode.BadRequest);
             FiscalChoice[] revised = [classifications[0], classifications[1] with { Label = "Revised CWT preset", Rate = 3m }];

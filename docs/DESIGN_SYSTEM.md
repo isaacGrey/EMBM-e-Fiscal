@@ -1,6 +1,6 @@
 # Design system
 
-The shared lockup is **EMBM EFiscal powered by AccountingSuite**. It uses the original EMBM mark and plain-text attribution. Use the independent blue and neutral palette from `frontend/src/styles.css`. Deep blue (#182B46) anchors footer surfaces. Action blue (#2458A5) and its tint (#EAF1FC) identify buttons and selected navigation. Working surfaces use white and #F5F7FA, with #E2E8F0 borders and #14243B text. Keep the self-hosted Plus Jakarta Sans and Inter. Use tabular PHP amounts.
+The shared lockup is **EMBM EFiscal powered by AccountingSuite**. It uses the supplied eFiscal artwork in the browser icon and its symbol alongside the text attribution in site and portal headers. Use the independent blue and neutral palette from `frontend/src/styles.css`. Deep blue (#182B46) anchors footer surfaces. Action blue (#2458A5) and its tint (#EAF1FC) identify buttons and selected navigation. Working surfaces use white and #F5F7FA, with #E2E8F0 borders and #14243B text. Keep the self-hosted Plus Jakarta Sans and Inter. Use tabular PHP amounts.
 
 `components/ui.tsx` provides the customized shadcn-style button, Radix dialog, card, badge, input, select, labeled field, responsive table, money display, and loading, error, and empty states. Cards and controls use an 8px radius. Use the shared focus indicator and semantic headings and landmarks. `components/public-layout.tsx` owns public navigation, brand, and footer. `components/public-content.tsx` shares the product sections between the homepage and dedicated public routes. `pages/portals.tsx` shares the sidebar and header between portal variants. The public homepage presents the invoicing workflow. Company dashboards require sign-in and display authorized company data.
 
@@ -33,6 +33,8 @@ Each Sales card opens its document list. Place the plus action for a new transac
 In the transaction registers, align searchable references and native dropdowns with the other filter inputs. Keep the customer filter searchable and label its unfiltered state All customers.
 
 Master Data groups available file actions under Import & Export. The Import dialog lets the user generate the module’s Excel template or select a file for validation. CSV and Excel exports are available from the menu when authorized.
+
+In the customer editor, let Billing and Shipping each follow the Registered address while the form is open. Save the resulting address text with the record.
 
 Group Customer Groups under Customers, Item Categories under Items and Services, and Withholding references under EWT. Transaction entry puts the remove control first and includes Memo, Project, Department, Location, and Accounting account in the line grid. On narrow screens the same controls appear in labeled rows. Show eligibility evidence when the selected tax or discount needs it. Keep payment terms accessible and group optional source references and document-wide discounts under Terms & references.
 
@@ -67,8 +69,12 @@ In Client Credits, show each client's billing mode and allow billing administrat
 
 Use counts and document-type or currency-specific totals in the company dashboard. Recent document rows link to posted records. Charts have a scrollable data table, and the report builder keeps the filters, layout, and result actions in separate cards. Vendor dashboard charts summarize onboarding and connector status across the platform.
 
+Place selected company dashboard charts above the filters. Offer bar and line views and a data table. Use posted amounts for sales, discounts, credit memos, and VAT, with a reporting currency for monetary charts. The audit chart sums Manila-month activity under the same permissions, date range, and branch scope as the audit trail.
+
 The client shell displays the fixed company name, current credit balance, and the signed-in user’s account menu. Sales links directly to the Sales Order, Sales Invoice, and Credit Memo entry and register choices. Keep the line grid dense, use searchable controls for permitted references, and place multiline remarks and adjustment explanations below the grid. Use the report workspace for named report categories, right-aligned numbers, per-currency grand totals, and drill-down to the committed viewer. Keep print and export actions in the results area. On small screens, scroll tables within their labelled regions and keep navigation collapsible.
 
 Use the username menu for personal profile, password and security, appearance, and sign-out. Reuse the shared modal for profile and record forms, guide focus back to the opening control, and prioritize record identity and required fields before additional details. Expose connection tools in the company workspace as the applicable connector becomes available. Place date and branch filters above financial measures. Label currency and preserve the distinction between invoiced sales and Sales Orders. Make the Audit Trail show a readable action and open the allowlisted change values in the event dialog.
 
 Keep the invoice's fixed fields in their shared layout. The vendor can insert approved variables in the note above the line table or the additional footer. Offer both dragging and click-to-insert. In Sales Invoice and Credit Memo delivery options, start a personalized email with the selected template body and show the rendered message through Preview email.
+
+Use the eFiscal artwork on the vendor’s built-in invoice sample PDFs. Company previews and issued PDFs use the company’s own uploaded logo when present.

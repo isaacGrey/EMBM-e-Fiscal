@@ -3,6 +3,7 @@ WORKDIR /src
 COPY backend/Embm.EFiscal.Api/*.csproj ./
 RUN dotnet restore
 COPY backend/Embm.EFiscal.Api/ ./
+COPY frontend/public/efiscal-logo.png /frontend/public/efiscal-logo.png
 RUN dotnet publish --configuration Release --no-restore --output /app
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0

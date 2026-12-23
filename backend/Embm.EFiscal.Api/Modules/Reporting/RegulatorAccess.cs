@@ -266,7 +266,7 @@ internal static partial class RegulatorAccess
     internal static void MapCompanyAudit(this WebApplication app)
     {
         app.MapGet("/api/workspace/{subscriber:guid}/companies/{company:guid}/reports/audit",
-            async (Guid subscriber, Guid company, DateOnly from, DateOnly through, Guid? branch, string? activity, string? q, int? page, bool? export, bool? all,
+            async (Guid subscriber, Guid company, DateOnly from, DateOnly through, Guid? branch, string? activity, string? q, int? page, bool? export, bool? all, bool? summary,
                 HttpContext http, EfiscalDbContext db, CancellationToken ct) =>
             {
                 var access = await TenantAccess.ResolveAsync(db, http, subscriber, "Reports.View", ct, existingRecords: true);
@@ -279,7 +279,7 @@ internal static partial class RegulatorAccess
                     return ApiSupport.Invalid("scope", "Select up to one year and supported audit filters.");
                 var fullExport = export == true && all == true;
                 var result = await AuditPage(db, subscriber, company, branch, null, from, through, activity, (q ?? "").Trim(),
-                    fullExport ? 1 : page ?? 1, ct, fullExport ? 1000 : PageSize, access.Grants.ToArray());
+                    fullExport ? 1 : page ?? 1, ct, fullExport ? 1000 : PageSize, access.Grants.ToArray(), summary == true && export != true);
                 if (fullExport && result.HasMore)
                     return ApiSupport.Invalid("export", "Narrow your audit filters to 1,000 events or fewer.");
                 if (export != true) return Results.Ok(result);
@@ -325,7 +325,7 @@ internal static partial class RegulatorAccess
 
     internal static async Task<Batch> AuditPage(EfiscalDbContext db, Guid subscriber, Guid company, Guid? branch, string? district,
         DateOnly fromDate, DateOnly through, string? activity, string? search, int page, CancellationToken ct, int pageSize = PageSize,
-        string[]? grants = null)
+        string[]? grants = null, bool summary = false)
     {
         var allowedTypes = grants is null ? DocumentRules.Types : DocumentRules.Types.Where(x => grants.Contains(DocumentRules.Permission(x, false))).ToArray();
         var allowedMaster = grants is null ? [] : MasterSchema.Definitions.Where(x => grants.Contains(x.Read)).Select(x => x.Key).ToArray();
@@ -362,7 +362,7 @@ internal static partial class RegulatorAccess
                    let prior = revision == null ? null : db.MasterRevisions.FirstOrDefault(r => r.SubscriberId == subscriber &&
                        r.CompanyId == company && r.RecordId == revision.RecordId && r.Revision == revision.Revision - 1)
                    where (activity == null || kind == activity)
-                   select new { entry.Id, entry.At, actor, actorId = user != null && user.Kind == IdentityKind.Customer ? entry.ActorId : null, kind, entry.Action, branch = branchName,
+                   select new { entry.Id, entry.At, entry.BusinessDate, actor, actorId = user != null && user.Kind == IdentityKind.Customer ? entry.ActorId : null, kind, entry.Action, branch = branchName,
                         entry.Method, entry.Endpoint, entry.StatusCode, documentNumber,
                         recordCode = record == null ? null : record.Code,
                         recordName = record == null ? null : revision == null ? record.Name : revision.Name,
@@ -381,6 +381,13 @@ internal static partial class RegulatorAccess
                 x.Endpoint != null && x.Endpoint.ToUpper().Contains(term) || x.actorId != null && x.actorId.ToString()!.ToUpper().Contains(term) ||
                 x.documentNumber != null && x.documentNumber.ToUpper().Contains(term) ||
                 x.recordCode != null && x.recordCode.ToUpper().Contains(term) || x.recordName != null && x.recordName.ToUpper().Contains(term));
+        }
+        if (summary)
+        {
+            var counts = await rows.GroupBy(x => new { Month = x.BusinessDate.Year * 100 + x.BusinessDate.Month, x.kind })
+                .OrderBy(x => x.Key.Month).ThenBy(x => x.Key.kind)
+                .Select(x => new { x.Key.Month, x.Key.kind, count = x.LongCount() }).ToArrayAsync(ct);
+            return new Batch(counts, false);
         }
         var ordered = rows.OrderByDescending(x => x.At).ThenByDescending(x => x.Id);
         if (grants is null)

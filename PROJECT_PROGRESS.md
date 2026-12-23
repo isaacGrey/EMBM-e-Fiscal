@@ -950,3 +950,7 @@ Vendor company creation records whether the company has branches. Single-locatio
 Sales Order, Sales Invoice, and Credit Memo register dropdowns use the same full-width styling as adjacent filter inputs. The customer filter keeps searchable selection and shows All customers before a selection is made. The frontend build and desktop and mobile Edge fixture checks verified layout, keyboard selection, and the submitted filters.
 
 Price list and Payment terms now fill their columns in Terms & References and align with Salesperson. The frontend build and desktop, tablet, and mobile Edge fixture checks passed, including searchable selections and the conditional payment terms for cash sales.
+
+Customer records can reuse the registered address for billing and shipping independently while editing. Saving stores the resulting address values in the existing fields. The dashboard shows the selected charts at the top and offers bar and line views for sales, adjustments, VAT, customer and item rankings, transaction counts, and authorized audit activity. The PostgreSQL report test verified monthly audit aggregation against filtered audit rows and rejected an invalid branch and a vendor caller. The frontend fixture verified address saving, chart ordering and controls, and the audit drill-down. No migration is required.
+
+The supplied eFiscal logo replaces the shared mark in the site and portals, supplies the browser icon, and appears on the vendor’s built-in B1–B5 sample invoice PDFs. Company document artwork still comes from the company's uploaded logo.

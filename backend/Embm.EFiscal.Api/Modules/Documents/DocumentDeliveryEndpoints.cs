@@ -87,13 +87,14 @@ internal static partial class DocumentEndpoints
         var style = input.Style ?? new();
         if (!ValidInvoiceVariant(input.Variant)) return ApiSupport.Invalid("variant", "Choose a supported Sales Invoice format.");
         return FiscalDefaults.ValidPaper(input.Paper) && style.Valid(input.Paper!)
-            ? SampleLayout(renderer, style.Layout(input.Paper!), "SalesInvoice", input.Variant)
+            ? SampleLayout(renderer, style.Layout(input.Paper!), "SalesInvoice", input.Variant, platformSample: true)
             : ApiSupport.Invalid("style", "Check the invoice appearance and use supported fields in invoice notes.");
     }
 
     private static bool ValidInvoiceVariant(string? variant) => variant is null or "B1" or "B2" or "B3" or "B4" or "B5";
 
-    private static IResult SampleLayout(DocumentPdf renderer, PdfLayout layout, string type, string? variant, InvoicePermitStamp? practicePermit = null)
+    private static IResult SampleLayout(DocumentPdf renderer, PdfLayout layout, string type, string? variant,
+        InvoicePermitStamp? practicePermit = null, bool platformSample = false)
     {
         var format = variant ?? "B1";
         var seller = new PartySnapshot("SAMPLE", "Harbor Supply · Sample", null, "000000000", null, "Fictional company address", null, null, null,
@@ -154,15 +155,16 @@ internal static partial class DocumentEndpoints
                     InvoicePermit: practicePermit, SalePayment: practicePermit is null ? null : "Cash"))
             }
         };
-        return PdfResult(renderer, sample, layout, type);
+        return PdfResult(renderer, sample, layout, type, platformSample);
     }
 
-    private static IResult PdfResult(DocumentPdf renderer, FiscalDocument document, PdfLayout? layout, string type)
+    private static IResult PdfResult(DocumentPdf renderer, FiscalDocument document, PdfLayout? layout, string type, bool platformSample = false)
     {
         try
         {
-            return Results.File(layout is null ? renderer.Render(document, true) : renderer.Render(document, layout, true),
-                "application/pdf", $"{type}-preview.pdf");
+            var bytes = layout is null ? renderer.Render(document, true) : platformSample
+                ? renderer.RenderPlatformSample(document, layout) : renderer.Render(document, layout, true);
+            return Results.File(bytes, "application/pdf", $"{type}-preview.pdf");
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or InvalidDataException or FormatException
             or NotSupportedException or IOException)

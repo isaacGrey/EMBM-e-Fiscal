@@ -36,10 +36,10 @@ export function Reference({ base, kind, id, label, value, onChange, required = f
 
 type Props = {
   field: MasterField; id: string; value: MasterValue | undefined; change: (value: MasterValue) => void
-  base: string; menu: MasterMenu; kind: string; disabled?: boolean; error?: string
+  base: string; menu: MasterMenu; kind: string; disabled?: boolean; readOnly?: boolean; error?: string
 }
 
-export function EditorField({ field, id, value, change, base, menu, kind, disabled, error }: Props) {
+export function EditorField({ field, id, value, change, base, menu, kind, disabled, readOnly, error }: Props) {
   const text = asText(value)
   const common = { id, required: field.required, 'aria-invalid': !!error }
   const choice = (options: { value: string; label: string }[]) => <Select {...common} value={text} onChange={event => change(event.target.value)}>
@@ -70,7 +70,8 @@ export function EditorField({ field, id, value, change, base, menu, kind, disabl
           <a href={reference.source} target="_blank" rel="noreferrer" className="text-link">
           {reference.authority} source</a></small>}
       </>
-      : field.type === 'multiline' ? <textarea {...common} maxLength={field.maxLength} value={text} rows={3} onChange={event => change(event.target.value)} />
+      : field.type === 'multiline' ? <textarea {...common} maxLength={field.maxLength} value={text} rows={3} readOnly={readOnly}
+        onChange={event => change(event.target.value)} />
       : field.type === 'emails' || field.type === 'list' ? <ListField id={id} value={value} change={change} />
       : <Input {...common} type={field.type === 'date' || field.type === 'email' ? field.type : 'text'} maxLength={field.maxLength}
         inputMode={field.type === 'decimal' ? 'decimal' : field.type === 'integer' ? 'numeric' : undefined} value={text}

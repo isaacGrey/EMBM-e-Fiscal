@@ -29,3 +29,5 @@
   .report-print tr { break-inside: avoid; }
 }
 .dashboard-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.dashboard-charts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); }
+.dashboard-charts select { max-width: 10rem; }

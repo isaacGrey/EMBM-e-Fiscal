@@ -113,7 +113,8 @@ th, td { white-space: nowrap; }
 .public-header { color: white; border-bottom: 1px solid var(--dark-border); }
 .header-inner { min-height: 74px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .brand { display: inline-flex; align-items: center; gap: 9px; color: inherit; font-family: var(--font-heading); font-weight: 650; font-size: 19px; letter-spacing: -.022em; word-spacing: .05em; white-space: nowrap; }
-.brand img { flex: none; }
+.brand-symbol { position: relative; display: block; flex: 0 0 36px; width: 36px; height: 36px; overflow: hidden; }
+.brand-symbol img { position: absolute; top: -5px; left: -14px; max-width: none; }
 .brand strong { font-weight: 800; }
 .desktop-nav, .header-actions { display: flex; align-items: center; gap: 22px; }
 .desktop-nav a { color: #c5d0e1; font-size: 13px; font-weight: 550; white-space: nowrap; }
