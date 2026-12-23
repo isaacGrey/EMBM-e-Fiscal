@@ -76,13 +76,19 @@ export function VendorOverview({ section, canOnboard, canConnect, canAssignBir }
   </section>
 }
 
-export function VendorDirectory({ type, canAssignBir, canOnboard }: { type: Directory; canAssignBir?: boolean; canOnboard?: boolean }) {
+export function VendorDirectory({ type, canAssignBir, canOnboard, accessOnly = false }: {
+  type: Directory; canAssignBir?: boolean; canOnboard?: boolean; accessOnly?: boolean
+}) {
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
   const [period, setPeriod] = useState({ from: '', through: '' })
   const [params] = useSearchParams()
   const companyId = type === 'security' ? params.get('company') : null
+  const [deleted, setDeleted] = useState(false)
+  const [companyError, setCompanyError] = useState('')
+  const [pendingCompany, setPendingCompany] = useState('')
   const query = new URLSearchParams({ q, page: String(page) })
+  if (deleted) query.set('deleted', 'true')
   if (companyId) query.set('companyId', companyId)
   if (type === 'security') {
     if (period.from) query.set('from', period.from)
@@ -92,8 +98,24 @@ export function VendorDirectory({ type, canAssignBir, canOnboard }: { type: Dire
     api<Page<Row>>('/vendor/monitoring/' + type + '?' + query), retry: false })
   const headers = type === 'security' ? ['Time · Manila', 'Event', 'User', 'Company', 'Target', 'Route and outcome'] : type === 'companies'
     ? ['Code', 'Company', 'Subscriber', 'Status', 'Access'] : ['Subscriber', 'Plan', 'Status']
+  async function changeCompany(row: Row) {
+    if (!deleted && !window.confirm('Move ' + row.name + ' to Deleted and stop new document posting?')) return
+    setCompanyError(''); setPendingCompany(row.id)
+    try {
+      const path = '/vendor/onboarding/' + row.subscriberId + '/companies/' + row.id
+      await api(deleted ? path + '/restore' : path, deleted ? 'POST' : 'DELETE')
+      if (results.data?.items.length === 1 && page > 1) setPage(page - 1)
+      else await results.refetch()
+    } catch (failure) { setCompanyError(errorMessage(failure)) }
+    finally { setPendingCompany('') }
+  }
   return <Card className={type === 'companies' ? 'workspace-card vendor-company-register' : 'workspace-card'}>
     <h2>{registerTitles[type]}</h2>
+    {type === 'companies' && canOnboard && !accessOnly && <div className="access-actions" role="group" aria-label="Company register view">
+      <Button variant={deleted ? 'light' : 'secondary'} aria-pressed={!deleted} onClick={() => { setDeleted(false); setPage(1) }}>Companies</Button>
+      <Button variant={deleted ? 'secondary' : 'light'} aria-pressed={deleted} onClick={() => { setDeleted(true); setPage(1) }}>Deleted</Button>
+    </div>}
+    {companyError && <ErrorState>{companyError}</ErrorState>}
     {companyId && <Link className="text-link" to="/portal/admin/security">Show all audit events</Link>}
     <form className="connect-actions vendor-register-toolbar" onSubmit={event => {
       event.preventDefault()
@@ -130,19 +152,21 @@ export function VendorDirectory({ type, canAssignBir, canOnboard }: { type: Dire
           </> : type === 'companies' ? <>
             <td>{item.code}</td><td>{item.name}<small className="vendor-company-register-meta">
               {item.subscriberName} · {item.status}
-            </small></td><td>{item.subscriberName}</td><td><Badge>{item.status}</Badge></td>
+            </small></td><td>{item.subscriberName}</td><td><Badge>{deleted ? 'Deleted' : item.status}</Badge></td>
             <td><div className="access-actions">
-              {canOnboard && <Link className="text-link"
-                to={'/portal/admin/companies?' + new URLSearchParams({ subscriber: item.subscriberId!, details: item.id })}>Company details</Link>}
-              {canOnboard && <Link className="text-link"
-                to={'/portal/admin/client-users?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>Client users</Link>}
-              {canOnboard && <Link className="text-link"
+              {canOnboard && !accessOnly && <Button type="button" variant="light" disabled={!!pendingCompany}
+                onClick={() => void changeCompany(item)}>{deleted ? 'Restore' : 'Delete'}</Button>}
+              {!deleted && canOnboard && !accessOnly && <Link className="text-link"
+                to={'/portal/admin/companies?' + new URLSearchParams({ subscriber: item.subscriberId!, details: item.id })}>Edit company</Link>}
+              {!deleted && canOnboard && <Link className="text-link"
+                to={'/portal/admin/client-users?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>{accessOnly ? 'Manage users' : 'Client users'}</Link>}
+              {!deleted && canOnboard && !accessOnly && <Link className="text-link"
                 to={'/portal/admin/security?' + new URLSearchParams({ company: item.id })}>Audit activity</Link>}
-              {canOnboard && <Link className="text-link"
+              {!deleted && canOnboard && !accessOnly && <Link className="text-link"
                 to={'/portal/admin/companies?' + new URLSearchParams({ subscriber: item.subscriberId!, invoicePermit: item.id })}>Invoice permit</Link>}
-              {canOnboard && <Link className="text-link"
+              {!deleted && canOnboard && !accessOnly && <Link className="text-link"
                 to={'/portal/admin/companies?' + new URLSearchParams({ subscriber: item.subscriberId!, numbering: item.id })}>Document numbering</Link>}
-              {item.developmentFixture && canAssignBir && <Link className="text-link"
+              {!deleted && item.developmentFixture && canAssignBir && <Link className="text-link"
                 to={'/portal/admin/bir-access?' + new URLSearchParams({ subscriber: item.subscriberId!, company: item.id })}>BIR Access</Link>}
             </div></td>
           </> : <><td>{item.name}</td><td>{item.planId}</td><td><Badge tone={item.status === 'Active' ? 'success' : 'neutral'}>{item.status}</Badge></td></>}</tr>)}</tbody>
@@ -194,7 +218,12 @@ function CompanyBirAccess({ base }: { base: string }) {
     event.preventDefault()
     const form = event.currentTarget
     const data = new FormData(form)
-    void run(async () => { await api(base + '/identities', 'POST', Object.fromEntries(data)); form.reset() }, 'Fictional identity created.')
+    const scope = String(data.get('rdoCode') ?? '')
+    void run(async () => {
+      await api(base + '/identities', 'POST', { ...Object.fromEntries(data),
+        rdoCode: scope === 'assigned' ? null : scope, useCompanyGrants: scope === 'assigned' })
+      form.reset()
+    }, 'Fictional identity created.')
   }
   function assign(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -240,6 +269,7 @@ function CompanyBirAccess({ base }: { base: string }) {
         <Field id="bir-fixture-password" label="Fixture password"><Input id="bir-fixture-password" name="password" type="password" autoComplete="new-password" required /></Field>
         <Field id="bir-fixture-scope" label="User access restriction"><Select id="bir-fixture-scope" name="rdoCode">
           <option value="">This company only</option>
+          <option value="assigned">Companies with explicit grants</option>
           {registeredRdos.map(rdo => <option key={rdo} value={rdo ?? ''}>RDO {rdo} only</option>)}
         </Select></Field>
         <p>Assign authorized companies below after creating the identity.</p>

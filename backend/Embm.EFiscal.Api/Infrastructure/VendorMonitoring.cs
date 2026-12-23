@@ -96,14 +96,20 @@ internal static class VendorMonitoring
         return Results.Ok(Page(items, number));
     }
 
-    private static async Task<IResult> Companies(string? q, int? page, EfiscalDbContext db, CancellationToken ct)
+    private static async Task<IResult> Companies(string? q, int? page, bool? deleted, HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
         if (q?.Length > 120) return ApiSupport.Invalid("q", "Use at most 120 characters.");
+        if (deleted == true && !await db.VendorConnectorGrants.AnyAsync(x =>
+            x.UserId == http.UserId() && x.Permission == TenantEndpoints.OnboardClients, ct))
+            return ApiSupport.Problem(403, "Company onboarding permission is required.");
         var search = (q ?? "").Trim().ToUpperInvariant();
         var number = PageNumber(page);
+        var development = http.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment();
         var items = await (from company in db.Companies.AsNoTracking()
                            join subscriber in db.Subscribers on company.SubscriberId equals subscriber.Id
-                           where company.RegisteredName.ToUpper().Contains(search) || company.Code.ToUpper().Contains(search)
+                           where (company.ArchivedAt != null) == (deleted == true) &&
+                               (deleted != true || subscriber.DevelopmentFixture == development) &&
+                               (company.RegisteredName.ToUpper().Contains(search) || company.Code.ToUpper().Contains(search))
                            orderby company.RegisteredName, company.Id
                            select new { company.Id, company.SubscriberId, company.Code, name = company.RegisteredName,
                                subscriberName = subscriber.Name, status = company.ConfigurationStatus.ToString(),

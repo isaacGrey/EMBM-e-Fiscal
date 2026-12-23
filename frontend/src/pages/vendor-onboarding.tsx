@@ -265,8 +265,8 @@ function ManualCompanySetup({ request, canManageCredits }: { request: string; ca
 
 type Invitation = { id: string; email: string; expiresAt: string; roleId: string; deliveryStatus?: string; status: 'Accepted' | 'Pending' | 'Expired' }
 type CompanyUser = {
-  id: string; fullName: string; email: string; roleId: string; identityStatus: string
-  assigned: boolean; suspended: boolean; roleEditable: boolean
+  id: string; fullName: string; mobile: string; email: string; roleId: string; identityStatus: string
+  assigned: boolean; suspended: boolean; roleEditable: boolean; profileEditable: boolean
 }
 type CompanyUsers = { company: CreatedCompany; members: CompanyUser[]; hasMore: boolean }
 const clientRole = 'client-operator'
@@ -281,11 +281,22 @@ function FocusedClientAccess({ subscriber, companyId }: { subscriber: string; co
   const [filter, setFilter] = useState('')
   const [page, setPage] = useState(1)
   const [editing, setEditing] = useState<CompanyUser>()
+  const [profile, setProfile] = useState<CompanyUser>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const users = useQuery({ queryKey: ['vendor-company-users', path, filter, page], retry: false,
     queryFn: () => api<CompanyUsers>(path + '?' + new URLSearchParams({ q: filter, page: String(page) })) })
+  async function saveProfile(member: CompanyUser) {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      await api(path + '/' + member.id + '/profile', 'PUT', { fullName: member.fullName, mobile: member.mobile })
+      setProfile(undefined)
+      await cache.invalidateQueries({ queryKey: ['vendor-company-users'] })
+      setNotice('User profile saved.')
+    } catch (failure) { setError(errorMessage(failure)) }
+    finally { setBusy(false) }
+  }
   async function update(member: CompanyUser, action: 'PUT' | 'DELETE') {
     setBusy(true); setError(''); setNotice('')
     try {
@@ -300,7 +311,7 @@ function FocusedClientAccess({ subscriber, companyId }: { subscriber: string; co
   if (users.isError) return <ErrorState>{errorMessage(users.error)}</ErrorState>
   const company = users.data?.company
   return <>
-    <Card className="workspace-card"><Link className="text-link" to="/portal/admin/companies">Back to Companies</Link>
+    <Card className="workspace-card"><Link className="text-link" to="/portal/admin/client-users">Choose another company</Link>
       <h2>{company?.registeredName ?? 'Company users'}</h2>
       <p>Review access for this company. Search by name or email to find an existing user on the client account.</p>
       <form className="connect-actions" onSubmit={event => {
@@ -318,7 +329,9 @@ function FocusedClientAccess({ subscriber, companyId }: { subscriber: string; co
             <td>{member.roleId !== 'owner' && <div className="access-actions">
               {([clientRole, adminRole].includes(member.roleId)) &&
                 <Button type="button" variant="light" disabled={busy}
-                  onClick={() => setEditing(member)}>{member.assigned ? 'Edit access' : 'Add to company'}</Button>}
+                  onClick={() => { setProfile(undefined); setEditing(member) }}>{member.assigned ? 'Edit access' : 'Add to company'}</Button>}
+              {member.profileEditable && <Button type="button" variant="light" disabled={busy}
+                onClick={() => { setEditing(undefined); setProfile(member) }}>Edit profile</Button>}
               {member.assigned && <Button type="button" variant="light" disabled={busy} onClick={() => {
                 if (window.confirm('Remove ' + member.fullName + ' from ' + company?.registeredName + '?')) void update(member, 'DELETE')
               }}>Remove access</Button>}
@@ -330,6 +343,15 @@ function FocusedClientAccess({ subscriber, companyId }: { subscriber: string; co
         <span>Page {page}</span>
         <Button variant="light" disabled={!users.data?.hasMore || busy} onClick={() => { setEditing(undefined); setPage(page + 1) }}>Next</Button>
       </div>}
+      {profile && <form className="workspace-form" onSubmit={event => { event.preventDefault(); void saveProfile(profile) }}>
+        <h3>Edit profile</h3><p>{profile.email}</p>
+        <Field id="company-user-name" label="Full name"><Input id="company-user-name" required maxLength={100}
+          value={profile.fullName} onChange={event => setProfile({ ...profile, fullName: event.target.value })} /></Field>
+        <Field id="company-user-mobile" label="Mobile number"><Input id="company-user-mobile" type="tel" required
+          value={profile.mobile} onChange={event => setProfile({ ...profile, mobile: event.target.value })} /></Field>
+        <div className="access-actions"><Button type="submit" disabled={busy}>Save profile</Button>
+          <Button type="button" variant="light" disabled={busy} onClick={() => setProfile(undefined)}>Cancel</Button></div>
+      </form>}
       {editing && <form className="workspace-form" onSubmit={event => { event.preventDefault(); void update(editing, 'PUT') }}>
         <h3>{editing.assigned ? 'Edit access for ' : 'Add access for '}{editing.fullName}</h3>
         <Field id="edit-company-role" label="Company role"><Select id="edit-company-role" value={editing.roleId}

@@ -16,7 +16,7 @@ internal static class VendorRegulatorAccess
     private const int GrantRequestLimit = EvidenceLimit + 16 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private sealed record ProvisionInput(string Email, string FullName, string Password, string? RdoCode);
+    private sealed record ProvisionInput(string Email, string FullName, string Password, string? RdoCode, bool UseCompanyGrants = false);
     private sealed record GrantInput(Guid UserId, Guid? BranchId, string? RdoCode,
         string[] Categories, bool CanExport, string Reference, DateTimeOffset StartsAt, DateTimeOffset ExpiresAt);
 
@@ -90,15 +90,16 @@ internal static class VendorRegulatorAccess
             return ApiSupport.Invalid("identity", "Use an example.test address, a fictional name and a valid password.");
 
         var rdo = string.IsNullOrWhiteSpace(input.RdoCode) ? null : input.RdoCode.Trim().ToUpperInvariant();
-        if (rdo is not null && !await RegulatorAccess.RegisteredRdos(db, subscriber, company, TenantEndpoints.ManilaDate())
-            .AnyAsync(x => x.Code == rdo, ct))
+        if (rdo is not null && (input.UseCompanyGrants || !await RegulatorAccess.RegisteredRdos(db, subscriber, company, TenantEndpoints.ManilaDate())
+            .AnyAsync(x => x.Code == rdo, ct)))
             return ApiSupport.Invalid("rdoCode", "Choose an RDO registered to this company or its branches.");
         var user = IdentitySecurity.CreateUser(hasher, input.Email.Trim(), input.FullName.Trim(), "", input.Password, verified: true);
         user.Kind = IdentityKind.Regulator;
         user.DevelopmentFixture = true;
         db.Users.Add(user);
-        db.Add(new RegulatorRestriction { UserId = user.Id, RdoCode = rdo,
-            SubscriberId = rdo is null ? subscriber : null, CompanyId = rdo is null ? company : null });
+        if (!input.UseCompanyGrants)
+            db.Add(new RegulatorRestriction { UserId = user.Id, RdoCode = rdo,
+                SubscriberId = rdo is null ? subscriber : null, CompanyId = rdo is null ? company : null });
         db.Audit("Regulator.FixtureBootstrapped", http.UserId(), subscriber, user.Id, company);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException error) when (ApiSupport.IsUniqueViolation(error))

@@ -23,6 +23,7 @@ internal sealed class ConnectionRequest
     public JsonElement? Profile { get; set; }
     public bool DevelopmentFixture { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? ArchivedAt { get; set; }
     public DateTimeOffset? ContactedAt { get; set; }
     public Guid? SubscriberId { get; set; }
     public DateTimeOffset? NotifiedAt { get; set; }
@@ -43,6 +44,8 @@ internal static class ConnectionRequests
     private sealed record SubmittedCompanyProfile(string? Address, string? Tin, string? VatStatus, string? RdoCode,
         string? RegistrationDetails, string? BusinessClassification, string? TradeName, string? Logo);
     private sealed record Approval(int UserLimit);
+    private sealed record VendorRequestFields(string? CompanyName, string? ContactName, string? Email, string? Phone,
+        string? Connection, string? Notes);
     private sealed record VendorIntake(Guid OperationId, string? CompanyName, string? ContactName, string? Email, string? Phone, int UserLimit);
     private sealed record Confirmation(Guid Request, string? Code);
     private static readonly PasswordHasher<ConnectionRequest> ConfirmationHasher = new();
@@ -79,10 +82,63 @@ internal static class ConnectionRequests
     {
         onboarding.MapGet("/requests", List);
         onboarding.MapPost("/requests", StartVendorOnboarding).RequireRateLimiting("identity");
+        onboarding.MapPost("/requests/manual", (VendorRequestFields input, HttpContext http, EfiscalDbContext db,
+            IWebHostEnvironment env, DevelopmentMailPolicy mail, CancellationToken ct) => SaveRequest(null, input, http, db, env, mail, ct));
+        onboarding.MapPut("/requests/{id:guid}", (Guid id, VendorRequestFields input, HttpContext http, EfiscalDbContext db,
+            IWebHostEnvironment env, DevelopmentMailPolicy mail, CancellationToken ct) => SaveRequest(id, input, http, db, env, mail, ct));
+        onboarding.MapDelete("/requests/{id:guid}", (Guid id, HttpContext http, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct) =>
+            SetArchived(id, true, http, db, env, ct));
+        onboarding.MapPost("/requests/{id:guid}/restore", (Guid id, HttpContext http, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct) =>
+            SetArchived(id, false, http, db, env, ct));
         onboarding.MapGet("/requests/{id:guid}/profile", Profile);
         onboarding.MapPut("/requests/{id:guid}/contacted", MarkContacted);
         onboarding.MapPost("/requests/{id:guid}/prepare", Prepare);
         onboarding.MapPost("/requests/{id:guid}/resend-confirmation", ResendConfirmation).RequireRateLimiting("identity");
+    }
+
+    private static async Task<IResult> SaveRequest(Guid? id, VendorRequestFields input, HttpContext http, EfiscalDbContext db,
+        IWebHostEnvironment env, DevelopmentMailPolicy mail, CancellationToken ct)
+    {
+        var email = OfficialEmail.Address(input.Email);
+        if (!ApiSupport.Text(input.CompanyName, 150) || !ApiSupport.Text(input.ContactName, 100) ||
+            !ApiSupport.Text(input.Phone, 30) || !Connections.Contains(input.Connection) || !ApiSupport.Optional(input.Notes, 1000))
+            return ApiSupport.Invalid("request", "Enter the company and contact details and select a connection type.");
+        if (email is null || env.IsDevelopment() && !mail.AcceptsAddress(email))
+            return ApiSupport.Invalid("email", "Enter an email address accepted by this environment.");
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var now = DateTimeOffset.UtcNow;
+        var request = id is Guid current ? await Lock(current, env.IsDevelopment(), db, ct)
+            : new ConnectionRequest { DevelopmentFixture = env.IsDevelopment(), CreatedAt = now, NextNotificationAt = now };
+        if (request is null) return TenantAccess.Missing();
+        if (request.SubscriberId.HasValue && !string.Equals(email, request.Email, StringComparison.OrdinalIgnoreCase))
+            return ApiSupport.Problem(409, "The confirmed onboarding email cannot be changed here.");
+        request.CompanyName = input.CompanyName!.Trim();
+        request.ContactName = input.ContactName!.Trim();
+        request.Email = request.SubscriberId.HasValue ? request.Email : email;
+        request.Phone = input.Phone!.Trim();
+        request.Connection = input.Connection!;
+        request.Notes = input.Notes?.Trim();
+        if (id is null) db.Add(request);
+        db.Audit(id is null ? "ConnectionRequest.Created" : "ConnectionRequest.Updated", http.UserId(), request.SubscriberId, request.Id);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return id is null ? Results.Created($"/api/vendor/onboarding/requests/{request.Id}", new { request.Id }) : Results.NoContent();
+    }
+
+    private static async Task<IResult> SetArchived(Guid id, bool archived, HttpContext http, EfiscalDbContext db,
+        IWebHostEnvironment env, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var request = await Lock(id, env.IsDevelopment(), db, ct, includeArchived: true);
+        if (request is null) return TenantAccess.Missing();
+        if (request.ArchivedAt.HasValue != archived)
+        {
+            request.ArchivedAt = archived ? DateTimeOffset.UtcNow : null;
+            db.Audit(archived ? "ConnectionRequest.Archived" : "ConnectionRequest.Restored", http.UserId(), request.SubscriberId, request.Id);
+            await db.SaveChangesAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> StartVendorOnboarding(VendorIntake input, HttpContext http, EfiscalDbContext db,
@@ -165,13 +221,14 @@ internal static class ConnectionRequests
         return Results.Accepted(value: new { reference = request.Id });
     }
 
-    private static async Task<IResult> List(int? page, string? status, EfiscalDbContext db, IWebHostEnvironment env,
+    private static async Task<IResult> List(int? page, string? status, bool? deleted, EfiscalDbContext db, IWebHostEnvironment env,
         ConnectionRequestNotifier notifier, CancellationToken ct)
     {
         const int size = 20;
         var number = Math.Clamp(page ?? 1, 1, 10000);
         var development = env.IsDevelopment();
-        var requests = db.Set<ConnectionRequest>().AsNoTracking().Where(x => x.DevelopmentFixture == development);
+        var requests = db.Set<ConnectionRequest>().AsNoTracking().Where(x =>
+            x.DevelopmentFixture == development && (x.ArchivedAt != null) == (deleted == true));
         requests = status switch
         {
             "new" => requests.Where(x => x.ContactedAt == null),
@@ -183,7 +240,7 @@ internal static class ConnectionRequests
         var items = await requests.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
             .Skip((number - 1) * size).Take(size)
             .Select(x => new { x.Id, x.CompanyName, x.ContactName, x.Email, x.Phone, x.Connection, x.Notes, x.CreatedAt,
-                x.ContactedAt, x.SubscriberId, x.NotifiedAt, x.EmailConfirmedAt, hasProfile = x.Profile != null,
+                x.ContactedAt, x.SubscriberId, x.NotifiedAt, x.EmailConfirmedAt, x.ArchivedAt, hasProfile = x.Profile != null,
                 company = db.Companies.Where(c => c.SubscriberId == x.SubscriberId).Select(c => new { c.Id, c.RegisteredName }).FirstOrDefault() })
             .ToArrayAsync(ct);
         var mailbox = await notifier.Settings(ct);
@@ -314,7 +371,7 @@ internal static class ConnectionRequests
     {
         var development = env.IsDevelopment();
         var request = await db.Set<ConnectionRequest>().AsNoTracking()
-            .SingleOrDefaultAsync(x => x.Id == id && x.DevelopmentFixture == development && x.SubscriberId != null, ct);
+            .SingleOrDefaultAsync(x => x.Id == id && x.DevelopmentFixture == development && x.SubscriberId != null && x.ArchivedAt == null, ct);
         if (request?.SubscriberId is not Guid subscriberId) return TenantAccess.Missing();
         var subscriber = await db.Subscribers.AsNoTracking().SingleOrDefaultAsync(x =>
             x.Id == subscriberId && x.Status == CommercialStatus.Active && x.Billing == Manual && x.DevelopmentFixture == development, ct);
@@ -330,8 +387,9 @@ internal static class ConnectionRequests
             emailDelivery, rdos = await TenantEndpoints.OnboardingRdos(db, development, ct) });
     }
 
-    private static async Task<ConnectionRequest?> Lock(Guid id, bool development, EfiscalDbContext db, CancellationToken ct) =>
+    private static async Task<ConnectionRequest?> Lock(Guid id, bool development, EfiscalDbContext db, CancellationToken ct, bool includeArchived = false) =>
         (await db.Set<ConnectionRequest>().FromSql($"""
-            SELECT * FROM "ConnectionRequests" WHERE "Id" = {id} AND "DevelopmentFixture" = {development} FOR UPDATE
+            SELECT * FROM "ConnectionRequests" WHERE "Id" = {id} AND "DevelopmentFixture" = {development}
+                AND ({includeArchived} OR "ArchivedAt" IS NULL) FOR UPDATE
             """).ToListAsync(ct)).SingleOrDefault();
 }

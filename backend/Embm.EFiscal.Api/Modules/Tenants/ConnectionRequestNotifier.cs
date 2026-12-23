@@ -174,7 +174,7 @@ internal sealed class ConnectionRequestMailWorker(IServiceScopeFactory scopes, I
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var request = (await db.Set<ConnectionRequest>().FromSql($"""
             SELECT * FROM "ConnectionRequests"
-            WHERE "DevelopmentFixture" = {development} AND "NotifiedAt" IS NULL AND "NextNotificationAt" <= {now}
+            WHERE "DevelopmentFixture" = {development} AND "ArchivedAt" IS NULL AND "NotifiedAt" IS NULL AND "NextNotificationAt" <= {now}
             ORDER BY "NextNotificationAt", "Id" LIMIT 1 FOR UPDATE SKIP LOCKED
             """).ToListAsync(ct)).SingleOrDefault();
         if (request is null) return false;

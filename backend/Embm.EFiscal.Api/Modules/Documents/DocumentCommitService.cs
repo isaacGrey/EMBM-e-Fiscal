@@ -24,6 +24,7 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
 
     public async Task<bool> CanCommit(string type, DocumentAccess access, Guid? branch, DateOnly? date, CancellationToken ct)
     {
+        if (access.Company.ArchivedAt is not null) return false;
         if (SalesOrder(type) || LocalFixture(access.Grant)) return true;
         if (!ProductionIssuanceEnabled(access.Grant) || branch is null) return false;
         var today = RegulatoryEligibility.ManilaDate();
@@ -73,6 +74,8 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
             return await relationships.Scope(subscriber, companyId).AsNoTracking().SingleAsync(x => x.Id == prior.DocumentId, ct);
         }
 
+        if (scope.Company.ArchivedAt is not null)
+            throw new CommitmentConflict("Restore the company before posting a new document.");
         if (!await CanCommit(type, scope, input.BranchId, input.Date, ct))
             throw new CommitmentConflict("Save & Send requires current issuance approval for this document type and branch.");
         Need(scope.Company.ConfigurationStatus == ConfigurationStatus.Configured, "company", "Complete company configuration before committing a document.");

@@ -176,6 +176,14 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
 
         using var provisioningVendor = await ConnectorVendor(TenantEndpoints.OnboardClients);
         var vendorPath = $"/api/vendor/onboarding/{tenant}/companies/{company}";
+        await Expect(Mutate(vendorWithoutOnboarding, vendorPath, method: HttpMethod.Delete), HttpStatusCode.Forbidden);
+        await Expect(Mutate(provisioningVendor, vendorPath, method: HttpMethod.Delete), HttpStatusCode.NoContent);
+        Assert.False((await Json(owner, ownerPath + "/documents/SalesOrder/options")).GetProperty("canCommit").GetBoolean());
+        await Expect(owner.GetAsync(ownerPath), HttpStatusCode.OK);
+        var archived = (await Json(provisioningVendor, "/api/vendor/monitoring/companies?deleted=true&q=MNL")).GetProperty("items");
+        Assert.Contains(archived.EnumerateArray(), x => x.GetProperty("id").GetGuid() == company);
+        await Expect(Mutate(provisioningVendor, vendorPath + "/restore"), HttpStatusCode.NoContent);
+        Assert.True((await Json(owner, ownerPath + "/documents/SalesOrder/options")).GetProperty("canCommit").GetBoolean());
         await Expect(Mutate(owner, ownerPath + "/branches", Branch("SUB")), HttpStatusCode.NotFound);
         using var branchResponse = await Mutate(provisioningVendor, vendorPath + "/branches", Branch("SUB"));
         Assert.Equal(HttpStatusCode.Created, branchResponse.StatusCode);
@@ -383,6 +391,9 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         var candidate = Assert.Single((await Json(vendor, operators)).GetProperty("members").EnumerateArray());
         var id = candidate.GetProperty("id").GetGuid();
         Assert.False(candidate.GetProperty("assigned").GetBoolean());
+        var directory = $"{create}/{second}/users";
+        Assert.Contains((await Json(vendor, directory)).GetProperty("members").EnumerateArray(),
+            row => row.GetProperty("id").GetGuid() == id && !row.GetProperty("assigned").GetBoolean());
         await Expect(Mutate(client, operators + "/" + id, new { suspended = false }, HttpMethod.Put), HttpStatusCode.Forbidden);
         await Expect(Mutate(vendor, operators + "/" + id, new { suspended = false }, HttpMethod.Put), HttpStatusCode.NoContent);
         Assert.Empty((await Json(client, other + "/accounts")).GetProperty("items").EnumerateArray());

@@ -21,6 +21,28 @@ namespace Embm.EFiscal.Api.Tests;
 public sealed partial class IdentityTenantTests
 {
     [PostgresFact]
+    public async Task VendorCanEditArchiveAndRestoreAManualConnectionRequest()
+    {
+        const string path = "/api/vendor/onboarding/requests";
+        using var vendor = await ConnectorVendor(TenantEndpoints.OnboardClients);
+        using var ungranted = await ConnectorVendor();
+        var input = new { companyName = "Fixture register " + Guid.NewGuid().ToString("N"), contactName = "Fixture Contact",
+            email = Email("request-register"), phone = "09000000000", connection = "Standalone eFiscal", notes = "Initial note" };
+        await Expect(Mutate(ungranted, path + "/manual", input), HttpStatusCode.Forbidden);
+        var request = await RequestJson(vendor, path + "/manual", input);
+        var id = request.GetProperty("id").GetGuid();
+        await Expect(Mutate(vendor, $"{path}/{id}", input with { notes = "Updated note" }, HttpMethod.Put), HttpStatusCode.NoContent);
+        await Expect(Mutate(vendor, $"{path}/{id}", method: HttpMethod.Delete), HttpStatusCode.NoContent);
+        Assert.DoesNotContain((await Json(vendor, path)).GetProperty("items").EnumerateArray(), row => row.GetProperty("id").GetGuid() == id);
+        var deleted = Assert.Single((await Json(vendor, path + "?deleted=true")).GetProperty("items").EnumerateArray(),
+            row => row.GetProperty("id").GetGuid() == id);
+        Assert.Equal("Updated note", deleted.GetProperty("notes").GetString());
+        await Expect(Mutate(vendor, $"{path}/{id}/contacted", method: HttpMethod.Put), HttpStatusCode.NotFound);
+        await Expect(Mutate(vendor, $"{path}/{id}/restore"), HttpStatusCode.NoContent);
+        Assert.Contains((await Json(vendor, path)).GetProperty("items").EnumerateArray(), row => row.GetProperty("id").GetGuid() == id);
+    }
+
+    [PostgresFact]
     public async Task VendorStartsOnboardingWithoutPublicRequestAndSmtpFailureStaysUnconfirmed()
     {
         using var manual = _app.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, configuration) =>
@@ -395,6 +417,13 @@ public sealed partial class IdentityTenantTests
         var operatorId = (await Json(operatorBrowser, "/api/auth/me")).GetProperty("id").GetGuid();
         var usersPath = fiscalSetup + "/users";
         var accessPath = usersPath + "/" + operatorId;
+        var profilePath = accessPath + "/profile";
+        var profileUpdate = new { fullName = "Updated Company Operator", mobile = "09000000000" };
+        await Expect(Mutate(ungranted, profilePath, profileUpdate, HttpMethod.Put), HttpStatusCode.Forbidden);
+        await Expect(Mutate(vendor, usersPath + "/" + contactId + "/profile", profileUpdate, HttpMethod.Put), HttpStatusCode.NotFound);
+        await Expect(Mutate(vendor, profilePath, profileUpdate, HttpMethod.Put), HttpStatusCode.NoContent);
+        Assert.Equal(profileUpdate.fullName, (await Json(operatorBrowser, "/api/auth/me")).GetProperty("fullName").GetString());
+        await Expect(Mutate(vendor, profilePath, profileUpdate with { fullName = "Synthetic Company Operator" }, HttpMethod.Put), HttpStatusCode.NoContent);
         var listed = (await Json(vendor, usersPath)).GetProperty("members").EnumerateArray().ToArray();
         Assert.Contains(listed, member => member.GetProperty("id").GetGuid() == operatorId && member.GetProperty("assigned").GetBoolean());
         await Expect(ungranted.GetAsync(usersPath), HttpStatusCode.Forbidden);

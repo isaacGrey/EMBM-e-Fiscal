@@ -70,6 +70,10 @@ public static partial class TenantEndpoints
         var setup = onboarding.MapGroup("/{subscriberId:guid}/companies/{companyId:guid}");
         setup.MapGet("/setup", VendorSetupDetails);
         setup.MapPut("/", UpdateCompany);
+        setup.MapDelete("/", (Guid subscriberId, Guid companyId, HttpContext http, EfiscalDbContext db, CancellationToken ct) =>
+            SetCompanyArchived(subscriberId, companyId, true, http, db, ct));
+        setup.MapPost("/restore", (Guid subscriberId, Guid companyId, HttpContext http, EfiscalDbContext db, CancellationToken ct) =>
+            SetCompanyArchived(subscriberId, companyId, false, http, db, ct));
         setup.MapPut("/branding", UpdateBranding);
         setup.MapPut("/taxpayer", UpdateTaxpayer);
         setup.MapPost("/branches", (Guid subscriberId, Guid companyId, BranchInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct) =>
@@ -84,6 +88,7 @@ public static partial class TenantEndpoints
         onboarding.MapPut("/{subscriberId:guid}/companies/{companyId:guid}/operators/{operatorId:guid}", TeamEndpoints.SetCompanyOperator);
         onboarding.MapGet("/{subscriberId:guid}/companies/{companyId:guid}/users", TeamEndpoints.CompanyUsers);
         onboarding.MapPut("/{subscriberId:guid}/companies/{companyId:guid}/users/{userId:guid}", TeamEndpoints.SaveCompanyUser);
+        onboarding.MapPut("/{subscriberId:guid}/companies/{companyId:guid}/users/{userId:guid}/profile", TeamEndpoints.SaveCompanyUserProfile);
         onboarding.MapDelete("/{subscriberId:guid}/companies/{companyId:guid}/users/{userId:guid}", TeamEndpoints.RemoveCompanyUser);
         onboarding.MapDelete("/{subscriberId:guid}/companies/{companyId:guid}/invitations/{invitationId:guid}", TeamEndpoints.CancelCompanyInvitation);
     }
@@ -103,7 +108,8 @@ public static partial class TenantEndpoints
                 subscriber.Status == CommercialStatus.Active && subscriber.DevelopmentFixture == development
             orderby subscriber.Name, subscriber.Id
             select new { subscriber.Id, subscriber.Name, subscriber.CompanyLimit,
-                companies = db.Companies.Where(company => company.SubscriberId == subscriber.Id).OrderBy(company => company.RegisteredName)
+                companies = db.Companies.Where(company => company.SubscriberId == subscriber.Id && company.ArchivedAt == null)
+                    .OrderBy(company => company.RegisteredName)
                     .Select(company => new { company.Id, company.Code, company.RegisteredName,
                         databaseProvisioned = db.Set<CompanyDatabaseBinding>().Any(binding => binding.SubscriberId == company.SubscriberId && binding.CompanyId == company.Id)
                     }).ToArray() }).Take(50).ToListAsync(ct);
@@ -370,6 +376,22 @@ public static partial class TenantEndpoints
         await transaction.CommitAsync(ct);
         return Results.Json(new { company.Id, company.Code, company.RegisteredName, branchId = branch.Id, databaseProvisioned = binding is not null },
             statusCode: StatusCodes.Status201Created);
+    }
+
+    private static async Task<IResult> SetCompanyArchived(Guid subscriberId, Guid companyId, bool archive,
+        HttpContext http, EfiscalDbContext db, CancellationToken ct)
+    {
+        await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
+        var company = await VendorCompany(db, http, subscriberId, companyId, ct);
+        if (company is null) return TenantAccess.Missing();
+        if (archive != company.ArchivedAt.HasValue)
+        {
+            company.ArchivedAt = archive ? DateTimeOffset.UtcNow : null;
+            db.Audit(archive ? "CompanyArchived" : "CompanyRestored", http.UserId(), subscriberId, companyId, companyId);
+            await db.SaveChangesAsync(ct);
+        }
+        await transaction.CommitAsync(ct);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> UpdateCompany(Guid subscriberId, Guid companyId, CompanyInput input, HttpContext http, EfiscalDbContext db, CancellationToken ct)

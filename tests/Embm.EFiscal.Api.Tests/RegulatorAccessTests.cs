@@ -60,6 +60,16 @@ public sealed partial class IdentityTenantTests
         await Expect(Mutate(admin, access + "/grants", Grant(null, "009")), HttpStatusCode.BadRequest);
         await Expect(Mutate(admin, access + "/grants", Grant(siblingBranch, "001")), HttpStatusCode.BadRequest);
         await Expect(Mutate(admin, $"{root}/{second}/bir-access/grants", Grant(null)), HttpStatusCode.BadRequest);
+        var reusable = new { email = Email("bir-reusable"), profile.fullName, profile.password, useCompanyGrants = true };
+        var reusableUser = (await RequestJson(admin, access + "/identities", reusable)).GetProperty("userId").GetGuid();
+        var reusableGrant = new { userId = reusableUser, branchId = (Guid?)null, categories = new[] { "audit" },
+            canExport = false, reference = "Fictional selected company assignment", startsAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+            expiresAt = DateTimeOffset.UtcNow.AddDays(1) };
+        await Expect(Mutate(admin, $"{root}/{second}/bir-access/grants", reusableGrant), HttpStatusCode.OK);
+        using var reusableReader = Browser();
+        await Expect(Mutate(reusableReader, "/api/auth/bir/login", reusable), HttpStatusCode.NoContent);
+        Assert.Equal(second, Assert.Single((await Json(reusableReader, "/api/bir/grants")).GetProperty("items").EnumerateArray())
+            .GetProperty("companyId").GetGuid());
         var districtProfile = new { email = Email("bir-district"), fullName = "Fictional RDO reviewer", password = _password, rdoCode = "001" };
         var districtUser = (await RequestJson(admin, access + "/identities", districtProfile)).GetProperty("userId").GetGuid();
         object DistrictGrant(Guid? branch) => new { userId = districtUser, branchId = branch, categories = new[] { "audit" },

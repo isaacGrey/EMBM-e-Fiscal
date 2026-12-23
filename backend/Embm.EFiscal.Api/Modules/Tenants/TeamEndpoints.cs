@@ -178,7 +178,7 @@ public static class TeamEndpoints
         if (!await CanOnboardCompany(db, actor, ct)) return TenantAccess.Missing();
         var subscriber = await db.Subscribers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == subscriberId &&
             x.Status == CommercialStatus.Active && x.DevelopmentFixture == env.IsDevelopment(), ct);
-        if (subscriber is null || !await db.Companies.AnyAsync(x => x.SubscriberId == subscriberId && x.Id == companyId, ct))
+        if (subscriber is null || !await db.Companies.AnyAsync(x => x.SubscriberId == subscriberId && x.Id == companyId && x.ArchivedAt == null, ct))
             return TenantAccess.Missing();
         if (input.RoleId == Permissions.Owner)
         {
@@ -197,12 +197,13 @@ public static class TeamEndpoints
 
     private static Task<bool> OnboardingCompany(EfiscalDbContext db, Guid subscriber, Guid company, bool development, CancellationToken ct) =>
         db.Companies.AnyAsync(x => x.SubscriberId == subscriber && x.Id == company &&
+            x.ArchivedAt == null &&
             db.Subscribers.Any(s => s.Id == subscriber && s.DevelopmentFixture == development), ct);
 
     private static async Task<bool> CanInviteManualOwner(Subscriber subscriber, string email, EfiscalDbContext db, CancellationToken ct)
     {
         if (subscriber.Billing != ConnectionRequests.Manual) return false;
-        var contact = await db.Set<ConnectionRequest>().Where(x => x.SubscriberId == subscriber.Id && x.EmailConfirmedAt != null)
+        var contact = await db.Set<ConnectionRequest>().Where(x => x.SubscriberId == subscriber.Id && x.EmailConfirmedAt != null && x.ArchivedAt == null)
             .Select(x => x.Email).SingleOrDefaultAsync(ct);
         return string.Equals(contact, email.Trim(), StringComparison.OrdinalIgnoreCase) &&
             !await db.SubscriberMemberships.AnyAsync(x => x.SubscriberId == subscriber.Id && x.RoleId == Permissions.Owner, ct);
@@ -259,6 +260,7 @@ public static class TeamEndpoints
     }
 
     internal sealed record CompanyUserUpdate(string? RoleId, bool? Suspended);
+    internal sealed record CompanyUserProfile(string? FullName, string? Mobile);
 
     internal static async Task<IResult> CompanyUsers(Guid subscriberId, Guid companyId, string? q, int? page, HttpContext http,
         EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
@@ -278,16 +280,19 @@ public static class TeamEndpoints
                              from assignment in companyAssignments.DefaultIfEmpty()
                              where member.SubscriberId == subscriberId && user.Kind == IdentityKind.Customer &&
                                  (assignment != null || member.RoleId == Permissions.Owner ||
-                                  (search != "" && user.Status == IdentityStatus.Verified &&
+                                  (user.Status == IdentityStatus.Verified &&
                                    (member.RoleId == Permissions.Administrator || member.RoleId == Permissions.ClientOperator))) &&
                                  (search == "" || identity.NormalizedEmail.Contains(search) || user.FullName.ToUpper().Contains(search))
                              orderby user.FullName, user.Id
                              select new
                              {
-                                 user.Id, user.FullName, identity.Email, member.RoleId, user.Status,
+                                 user.Id, user.FullName, user.Mobile, identity.Email, member.RoleId, user.Status,
                                  assigned = assignment != null || member.RoleId == Permissions.Owner,
                                  suspended = assignment != null && assignment.SuspendedAt != null,
-                                 roleEditable = !assignments.Any(x => x.SubscriberId == subscriberId && x.UserId == user.Id && x.CompanyId != companyId)
+                                 roleEditable = !assignments.Any(x => x.SubscriberId == subscriberId && x.UserId == user.Id && x.CompanyId != companyId),
+                                 profileEditable = assignment != null && user.Status == IdentityStatus.Verified &&
+                                    (member.RoleId == Permissions.Administrator || member.RoleId == Permissions.ClientOperator) &&
+                                    !db.SubscriberMemberships.Any(x => x.UserId == user.Id && x.SubscriberId != subscriberId)
                              }).Skip((number - 1) * pageSize).Take(pageSize + 1).ToArrayAsync(ct);
         var company = await db.Companies.AsNoTracking().Where(x => x.SubscriberId == subscriberId && x.Id == companyId)
             .Select(x => new { x.Id, x.Code, x.RegisteredName }).SingleAsync(ct);
@@ -295,10 +300,38 @@ public static class TeamEndpoints
         {
             company, hasMore = members.Length > pageSize,
             members = members.Take(pageSize).Select(x => new
-                { x.Id, x.FullName, x.Email, x.RoleId, identityStatus = x.Status.ToString(), x.assigned, x.suspended, x.roleEditable })
+                { x.Id, x.FullName, x.Mobile, x.Email, x.RoleId, identityStatus = x.Status.ToString(), x.assigned, x.suspended, x.roleEditable, x.profileEditable })
         });
     }
 
+    internal static async Task<IResult> SaveCompanyUserProfile(Guid subscriberId, Guid companyId, Guid userId, CompanyUserProfile input,
+        HttpContext http, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct)
+    {
+        if (!ApiSupport.Text(input.FullName, 100) || !IdentityEndpoints.PhoneValid(input.Mobile))
+            return ApiSupport.Invalid("profile", "Enter a full name and a Philippine mobile number.");
+        var actor = http.UserId();
+        await using var transaction = await db.LockSubscriberAsync(subscriberId, ct);
+        if (!await CanOnboardCompany(db, actor, ct) || !await OnboardingCompany(db, subscriberId, companyId, env.IsDevelopment(), ct) ||
+            !await db.CompanyMemberships.AnyAsync(x => x.SubscriberId == subscriberId && x.CompanyId == companyId && x.UserId == userId, ct))
+            return TenantAccess.Missing();
+        var identity = await IdentitySecurity.LockAsync(db, userId, ct);
+        var member = await db.SubscriberMemberships.FindAsync([subscriberId, userId], ct);
+        if (identity is null || identity.User.Kind != IdentityKind.Customer || identity.User.Status != IdentityStatus.Verified ||
+            member?.RoleId is not (Permissions.Administrator or Permissions.ClientOperator) ||
+            await db.SubscriberMemberships.AnyAsync(x => x.UserId == userId && x.SubscriberId != subscriberId, ct))
+            return TenantAccess.Missing();
+        var name = input.FullName!.Trim();
+        var mobile = input.Mobile!.Trim();
+        if (identity.User.FullName != name || identity.User.Mobile != mobile)
+        {
+            identity.User.FullName = name;
+            identity.User.Mobile = mobile;
+            db.Audit("CompanyUser.ProfileUpdated", actor, subscriberId, userId, companyId);
+            await db.SaveChangesAsync(ct);
+        }
+        await transaction.CommitAsync(ct);
+        return Results.NoContent();
+    }
     internal static Task<IResult> SaveCompanyUser(Guid subscriberId, Guid companyId, Guid userId, CompanyUserUpdate input,
         HttpContext http, EfiscalDbContext db, IWebHostEnvironment env, CancellationToken ct) =>
         ChangeCompanyUser(subscriberId, companyId, userId, input, http, db, env, ct);

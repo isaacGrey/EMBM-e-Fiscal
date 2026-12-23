@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity, ArrowUpRight, Building2, Inbox, LayoutDashboard, LogOut, Plug, Settings2, ShieldCheck, SlidersHorizontal, Users, Wallet,
 } from 'lucide-react'
-import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Brand } from '@/components/brand'
 import { Badge, Button, Card, ErrorState, LoadingState } from '@/components/ui'
 import { api, errorMessage, sessionQuery, type Session } from '@/lib/account-api'
@@ -65,7 +65,8 @@ function VendorConsole({ user }: { user: Session }) {
   const cache = useQueryClient()
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const checkout = useQuery(catalogQuery).data?.checkoutAvailable === true
+  const catalog = useQuery(catalogQuery)
+  const checkout = catalog.data?.checkoutAvailable === true
   const subpath = useLocation().pathname.slice(root.length + 1)
   const [section = ''] = subpath.split('/')
   useEffect(() => {
@@ -81,7 +82,7 @@ function VendorConsole({ user }: { user: Session }) {
   const canReview = has('Vendor.Regulatory.Assign') || has('Vendor.Regulatory.ReviewAssigned')
   const canReviewAccreditation = !!user.vendor?.development && has('Accreditation.View')
   const tools = [
-    { section: 'platform', title: 'Platform settings', allowed: true },
+    { section: 'platform', title: 'Platform settings', allowed: checkout },
     { section: 'official-email', title: 'Official Email', allowed: canManageEmail },
     { section: 'access', title: 'Access management', allowed: !!user.vendor?.development && has('Access.ManageDevelopmentUsers') },
     { section: 'connectors', title: 'Universal API Connector Builder', allowed: canConnect },
@@ -98,12 +99,15 @@ function VendorConsole({ user }: { user: Session }) {
   ]
   const title = navigation.flatMap(([, entries]) => [...entries]).find(([path]) => section === path)?.[1]
     ?? tools.find(tool => section === tool.section)?.title ?? 'Super Admin workspace'
+  const platformTools = tools.filter(tool => tool.allowed && tool.section !== 'connectors')
+  const platformLanding = platformTools[0]?.section
   const platform = tools.some(tool => tool.section === section && section !== 'connectors')
   const allowed = (path: string) => {
     if (path === 'client-users' || path === 'connection-requests' || path === 'integration-requests') return canOnboard
     if (path === 'connectors') return canConnect
     if (path === 'bir-access') return canAssignBir
     if (path === 'fiscal-defaults') return has('FiscalDefaults.Manage')
+    if (path === 'platform') return !!platformLanding
     return true
   }
 
@@ -158,7 +162,11 @@ function VendorConsole({ user }: { user: Session }) {
       </>
       break
     case 'client-users':
-      content = canOnboard ? <VendorOnboarding invitationsOnly /> : <ErrorState>Company onboarding permission is required.</ErrorState>
+      content = canOnboard ? params.has('subscriber') && params.has('company')
+        ? <VendorOnboarding invitationsOnly />
+        : <><VendorDirectory type="companies" canOnboard canAssignBir={canAssignBir} accessOnly />
+          <VendorOnboarding invitationsOnly /></>
+        : <ErrorState>Company onboarding permission is required.</ErrorState>
       break
     case 'subscribers': case 'security':
       content = <VendorDirectory key={section} type={section} />
@@ -169,7 +177,9 @@ function VendorConsole({ user }: { user: Session }) {
       </Card>
       break
     case 'platform':
-      content = checkout ? <VendorBilling canManage={has('Billing.ManagePlatform')} /> : null
+      if (!checkout && !catalog.isPending)
+        return <Navigate to={platformLanding ? root + '/' + platformLanding : root} replace />
+      content = checkout ? <VendorBilling canManage={has('Billing.ManagePlatform')} /> : <LoadingState />
       break
     case 'credits':
       content = has('Billing.ManagePlatform') ? <VendorCreditManagement /> : <VendorOverview section="credits" />
@@ -210,7 +220,7 @@ function VendorConsole({ user }: { user: Session }) {
         {navigation.map(([group, entries]) => <div className="vendor-nav-group" key={group}>
           <p>{group}</p>
           {entries.filter(([path]) => allowed(path)).map(([path, label, Icon]) =>
-            <NavLink key={path} to={path ? root + '/' + path : root} end={path !== 'connectors'}
+            <NavLink key={path} to={path ? root + '/' + (path === 'platform' ? platformLanding : path) : root} end={path !== 'connectors'}
               className={path === 'platform' && platform ? 'vendor-nav-selected' : undefined}>
               <Icon aria-hidden="true" size={17} /><span>{label}</span>
             </NavLink>)}
@@ -222,7 +232,7 @@ function VendorConsole({ user }: { user: Session }) {
           {!section && canOnboard && <Button asChild><Link to={root + '/connection-requests'}>Review connection requests <ArrowUpRight size={16} /></Link></Button>}
         </div>
         {error && <ErrorState>{error}</ErrorState>}
-        {platform && <nav aria-label="Platform administration tools" className="vendor-subnav">
+        {platform && (platformTools.length > 1 || canConnect) && <nav aria-label="Platform administration tools" className="vendor-subnav">
           {tools.filter(tool => tool.allowed).map(tool =>
             <NavLink end key={tool.section} to={root + '/' + tool.section}>{tool.title}</NavLink>)}
         </nav>}
