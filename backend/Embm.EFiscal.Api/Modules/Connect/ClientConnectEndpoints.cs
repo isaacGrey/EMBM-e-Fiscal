@@ -33,6 +33,7 @@ internal static partial class ClientConnectEndpoints
         if (!app.Environment.IsDevelopment()) return;
         MapTikTokSandbox(connectors);
         MapShopeeSandbox(connectors);
+        MapLazadaSandbox(connectors);
         MapBridge(connectors);
         AccountingSuiteBridge.Map(app);
         MapFieldMapping(connectors);
@@ -113,8 +114,11 @@ internal static partial class ClientConnectEndpoints
             !version.Connector.Disabled && version.Connector.Lifecycle == null &&
             http.RequestServices.GetRequiredService<ShopeeSandboxClient>().Bindings()
                 .Any(binding => binding.Subscriber == subscriber && binding.Company == company);
+        var lazadaSandboxAvailable = code == LazadaCode && MockAccess(http) && Grant(http).Grants.Contains(Manage) &&
+            !version.Connector.Disabled && version.Connector.Lifecycle == null &&
+            http.RequestServices.GetRequiredService<LazadaSandboxClient>().Sellers(subscriber, company).Length > 0;
         return Results.Ok(await CatalogCard(version, company, Grant(http), db, runtime, await runtime.Plan(subscriber, ct),
-            LegacyBilling(http), MockAccess(http), ct, sandboxAvailable, shopeeSandboxAvailable));
+            LegacyBilling(http), MockAccess(http), ct, sandboxAvailable, shopeeSandboxAvailable, lazadaSandboxAvailable));
     }
 
     private static bool LegacyBilling(HttpContext http) => Modules.Billing.BillingCatalog.CheckoutEnabled(
@@ -122,7 +126,7 @@ internal static partial class ClientConnectEndpoints
 
     private static async Task<object> CatalogCard(ConnectorVersion v, Guid company, TenantGrant grant, EfiscalDbContext db, ConnectionRuntime runtime,
         Modules.Billing.PlanVersion? plan, bool checkout, bool developmentFixture, CancellationToken ct,
-        bool tikTokSandboxAvailable = false, bool shopeeSandboxAvailable = false)
+        bool tikTokSandboxAvailable = false, bool shopeeSandboxAvailable = false, bool lazadaSandboxAvailable = false)
     {
         var cfg = Read(v);
         var accountingSuite = v.Connector.Code == AccountingSuiteRegistration.Code;
@@ -132,7 +136,8 @@ internal static partial class ClientConnectEndpoints
         return new { versionId = v.Id, connectorId = v.ConnectorId, v.Connector.Code, version = v.Number, v.Category,
             availability = v.Connector.Lifecycle == "Retired" ? "Retired" : v.Connector.Disabled ? "Temporarily Unavailable" : v.Connector.Lifecycle ?? v.Availability,
             cfg.Name, cfg.Description, cfg.LogoLabel, cfg.Deployment, cfg.Editions, cfg.Regions, cfg.ApiVersion, cfg.Documentation,
-            cfg.Authentication, cfg.Requirements, cfg.Capabilities, cfg.Priority, development = IsMock(v.Adapter), tikTokSandboxAvailable, shopeeSandboxAvailable,
+            cfg.Authentication, cfg.Requirements, cfg.Capabilities, cfg.Priority, development = IsMock(v.Adapter),
+            tikTokSandboxAvailable, shopeeSandboxAvailable, lazadaSandboxAvailable,
             accountingSuiteOffer = accountingSuite ? new
             {
                 includedInCurrentPlan = entitled,
@@ -195,12 +200,14 @@ internal static partial class ClientConnectEndpoints
     private static async Task<IResult> Connections(Guid subscriber, Guid company, HttpContext http, ConnectionRuntime runtime, CancellationToken ct)
     {
         var rows = await runtime.Scoped(subscriber, company).AsNoTracking().Include(x => x.Version).ThenInclude(x => x.Connector)
-            .Where(x => MockAccess(http) || !x.Version.Adapter.StartsWith("mock-")).OrderByDescending(x => x.CreatedAt).Take(250).ToArrayAsync(ct);
+            .Where(x => x.ExternalAccountId != LazadaSandboxClient.Account && (MockAccess(http) || !x.Version.Adapter.StartsWith("mock-")))
+            .OrderByDescending(x => x.CreatedAt).Take(250).ToArrayAsync(ct);
         return Results.Ok(new { items = rows.Select(x => Present(x, x.Version)), canManage = Grant(http).Grants.Contains(Manage) });
     }
 
     private static Task<ExternalConnection?> Find(ConnectionRuntime runtime, Guid subscriber, Guid company, Guid id, CancellationToken ct) =>
-        runtime.Scoped(subscriber, company).Include(x => x.Version).ThenInclude(x => x.Connector).SingleOrDefaultAsync(x => x.Id == id, ct);
+        runtime.Scoped(subscriber, company).Include(x => x.Version).ThenInclude(x => x.Connector)
+            .SingleOrDefaultAsync(x => x.Id == id && x.ExternalAccountId != LazadaSandboxClient.Account, ct);
 
     private static async Task<IResult> Test(Guid subscriber, Guid company, Guid id, TestConnection input, HttpContext http,
         EfiscalDbContext db, ConnectionRuntime runtime, DevelopmentAdapters adapters, CancellationToken ct)

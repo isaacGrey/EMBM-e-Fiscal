@@ -9,6 +9,7 @@ import { Reference } from './master-fields'
 import './connect.css'
 import { coverageRoot } from '@/lib/reconciliation-api'
 import { MarketplaceSales } from './marketplace-sales'
+import { LazadaAuthorization } from './lazada-authorization'
 
 const catalogPath = connectRoot + '/marketplace'
 const time = (value: string) => manilaTimestamp.format(new Date(value))
@@ -110,9 +111,10 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
       {item.canConnect && !settings.wizard && <Button asChild><Link to={catalogPath + '/' + item.code + '/connect'}>Connect</Link></Button>}
       {!!configured.length && <div className="connect-actions">{configured.map(row => <Link className="text-link" key={row.id}
         to={connectRoot + '/connections/' + row.id}>{confirmedConnection(row) ? 'Manage ' : 'Continue setup for '}{row.name}</Link>)}</div>}
-      {!item.canConnect && !item.accountingSuiteOffer?.developmentSetupAvailable && !item.shopeeSandboxAvailable && !item.tikTokSandboxAvailable &&
+      {!item.canConnect && !item.accountingSuiteOffer?.developmentSetupAvailable && !item.shopeeSandboxAvailable && !item.tikTokSandboxAvailable && !item.lazadaSandboxAvailable &&
         <p>Connection setup is unavailable for the current company.</p>}
     </Card>
+    {item.lazadaSandboxAvailable && <LazadaAuthorization base={settings.base + '/lazada/authorization'} />}
     {item.accountingSuiteOffer && <Card className="workspace-card connect-stack">
       <h3>AccountingSuite connection</h3>
       <dl className="workspace-definitions">

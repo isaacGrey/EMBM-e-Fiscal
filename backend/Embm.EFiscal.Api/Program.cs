@@ -113,6 +113,12 @@ if (builder.Environment.IsDevelopment())
         .RemoveAllLoggers();
     builder.Services.AddScoped<ShopeeSalesSync>();
     builder.Services.AddHostedService<ShopeeSalesWorker>();
+    builder.Services.AddHttpClient<LazadaSandboxClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.MaxResponseContentBufferSize = 256 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+        .RemoveAllLoggers();
 }
 builder.Services.AddScoped<ConnectionRuntime>();
 builder.Services.AddScoped<AccountingRouting>();
