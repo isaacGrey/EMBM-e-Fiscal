@@ -118,6 +118,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     enabled: !!selectedCustomer && (menu.data?.definitions.some(definition => definition.key === 'customers') ?? false),
     queryFn: () => api<MasterDetail>(master + '/customers/' + selectedCustomer) })
   const customerFields = customer.data?.record.data
+  const billingAddress = asText(customerFields?.billingAddress) || asText(customerFields?.registeredAddress)
   const customerCurrencyId = asText(customerFields?.currency)
   const customerCurrency = options.currencies.find(choice => choice.id === customerCurrencyId)?.code
   const defaultCurrencyLabel = customer.isFetching && !customerFields ? 'Loading customer default…' : customerCurrencyId
@@ -544,11 +545,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 {shopeeRefund ? <Field id="doc-customer" label="Customer"><Input id="doc-customer" readOnly value={linked.data?.document.customerName ?? ''} /></Field>
                   : <Reference base={master} id="doc-customer" label="Customer" kind="customers"
                       value={enteredCustomer} required emptyLabel="Choose customer" onChange={changeCustomer} />}
-                <Field id="doc-date" label="Document date"><Input id="doc-date" type="date" value={date}
-                  onChange={e => {
-                    modify()
-                    setDate(e.target.value)
-                  }} required /></Field>
                 <Field id="doc-branch" label="Document branch">
                   {shopeeRefund ? <Input id="doc-branch" readOnly value={options.branches.find(row => row.id === linked.data?.document.branchId)?.name ?? ''} />
                     : <SearchDropdown id="doc-branch" label="Document branch" value={branchId} emptyLabel="Select branch" onSearch={setBranchSearch}
@@ -576,6 +572,11 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   <label className="doc-check doc-cwt-toggle"><input id="doc-cwht" type="checkbox" checked={creditableVatWithholding}
                     onChange={event => { modify(); setCreditableVatWithholding(event.target.checked) }} /> CWHT (5%)</label>
                 </div>}
+                <Field id="doc-date" label="Document date"><Input id="doc-date" type="date" value={date}
+                  onChange={e => {
+                    modify()
+                    setDate(e.target.value)
+                  }} required /></Field>
             </div>
             {(credit || selectedNumber || (openSources && !!pick.data?.length)) && <div className="doc-source-header">
                 {shopeeRefund && <div>
@@ -735,24 +736,28 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               <Field id="doc-externalReference" label="External reference"><Input id="doc-externalReference" readOnly={!!shopeeRefund} value={header.externalReference} maxLength={120}
                 onChange={e => changeHeader('externalReference', e.target.value)} /></Field>
               {order && <>
-                <Field id="doc-requested-date" label="Requested delivery date"><Input id="doc-requested-date" type="date" value={header.requestedDeliveryDate}
-                  onChange={e => changeHeader('requestedDeliveryDate', e.target.value)} /></Field>
-                <Field id="doc-ship" label="Shipping address"><textarea id="doc-ship" rows={2} maxLength={600} value={header.shippingAddress}
-                  placeholder={asText(customerFields?.shippingAddress) || 'Customer default'}
-                  onChange={e => changeHeader('shippingAddress', e.target.value)} /></Field>
                 <Field id="doc-warehouse" label="Warehouse reference"><Input id="doc-warehouse" value={header.warehouseReference} maxLength={100}
                   onChange={e => changeHeader('warehouseReference', e.target.value)} /></Field>
+                <Field id="doc-requested-date" label="Requested delivery date"><Input id="doc-requested-date" type="date" value={header.requestedDeliveryDate}
+                  onChange={e => changeHeader('requestedDeliveryDate', e.target.value)} /></Field>
               </>}
             </div>
-            {order && <label className="doc-check"><input type="checkbox" checked={allowPartial} onChange={e => { modify(); setAllowPartial(e.target.checked) }} />
-              Allow partial invoicing</label>}
+            {order && <div className="doc-stack">
+              <Field id="doc-ship" label="Shipping address"><textarea id="doc-ship" rows={2} maxLength={600} value={header.shippingAddress}
+                placeholder={asText(customerFields?.shippingAddress) || 'Customer default'}
+                onChange={e => changeHeader('shippingAddress', e.target.value)} /></Field>
+              <label className="doc-check"><input type="checkbox" checked={allowPartial} onChange={e => { modify(); setAllowPartial(e.target.checked) }} />
+                Allow partial invoicing</label>
+            </div>}
             </details>
             {customerFields && !credit && <dl className="doc-customer-details">
               {[
-                ['Billing address', asText(customerFields.billingAddress) || asText(customerFields.registeredAddress)],
                 ['Email', asText(customerFields.email)],
                 ['Contact number', asText(customerFields.mobile) || asText(customerFields.telephone)],
               ].filter(([, value]) => value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+              {billingAddress && <div className="doc-customer-address">
+                <dt>Billing address</dt><dd>{billingAddress}</dd>
+              </div>}
             </dl>}
             <div className="doc-fiscal-links">
               {menu.data?.definitions.some(definition => definition.key === 'customers' && definition.canWrite) &&
@@ -802,7 +807,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                   }]} />)}
             </Tabs.Content>}
             </Tabs.Root>
-            <div className="doc-grid">
+            <div className="doc-stack">
               <Field id="doc-remarks" label="Remarks"><textarea id="doc-remarks" className="control" rows={3}
                 maxLength={1000} value={header.remarks} onChange={event => changeHeader('remarks', event.target.value)} /></Field>
               {credit && <Field id="doc-reason" label="Adjustment reason"><textarea id="doc-reason" className="control" rows={3}

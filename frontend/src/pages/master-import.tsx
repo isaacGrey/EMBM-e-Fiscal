@@ -3,7 +3,19 @@ import { Button, ErrorState, Field, Input, Table } from '@/components/ui'
 import { api, apiBlob, errorMessage } from '@/lib/account-api'
 import type { ImportPreview, ImportResult } from '@/lib/master-data'
 
-export function MasterImportPanel({ path, close, saved }: { path: string; close: () => void; saved: (message: string) => Promise<void> }) {
+export async function downloadMasterFile(path: string, format: 'csv' | 'xlsx', purpose: 'template' | 'export') {
+  const file = await apiBlob(path + '/file?format=' + format + (purpose === 'template' ? '&template=true' : ''), 'GET')
+  const href = URL.createObjectURL(file)
+  const link = document.createElement('a')
+  link.href = href
+  link.download = path.split('/').at(-1) + '-' + purpose + '.' + format
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(href), 1000)
+}
+
+export function MasterImportPanel({ path, inDialog = false, onBusyChange, close, saved }: {
+  path: string; inDialog?: boolean; onBusyChange?: (busy: boolean) => void; close: () => void; saved: (message: string) => Promise<void>
+}) {
   const [file, setFile] = useState<File>()
   const [result, setResult] = useState<ImportPreview>()
   const [busy, setBusy] = useState(false)
@@ -14,10 +26,12 @@ export function MasterImportPanel({ path, close, saved }: { path: string; close:
     if (result?.previewToken) form.append('previewToken', result.previewToken)
     return form
   }
-  async function run(action: 'preview' | 'confirm' | 'errors') {
+  async function run(action: 'preview' | 'confirm' | 'errors' | 'template') {
     setBusy(true)
+    onBusyChange?.(true)
     setError('')
     try {
+      if (action === 'template') await downloadMasterFile(path, 'xlsx', 'template')
       if (action === 'preview') setResult(await api<ImportPreview>(path + '/import/preview', 'POST', contents()))
       if (action === 'confirm') {
         const imported = await api<ImportResult>(path + '/import/confirm', 'POST', contents())
@@ -33,17 +47,18 @@ export function MasterImportPanel({ path, close, saved }: { path: string; close:
         window.setTimeout(() => URL.revokeObjectURL(href), 1000)
       }
     } catch (failure) { setError(errorMessage(failure)) }
-    finally { setBusy(false) }
+    finally { setBusy(false); onBusyChange?.(false) }
   }
-  return <section className="master-panel" aria-labelledby="master-import-heading">
-    <h2 id="master-import-heading">Import records</h2>
+  return <section className={inDialog ? 'master-stack' : 'master-panel'} aria-labelledby={inDialog ? undefined : 'master-import-heading'}>
+    {!inDialog && <h2 id="master-import-heading">Import records</h2>}
     <p>Keep the template headers and enter one new record per row. For linked records such as an item's base unit, enter a code already set up in this company. Enter dates as YYYY-MM-DD and paste values into the first sheet.</p>
     {path.endsWith('/tax-groups') && <p>Enter VAT, creditable withholding, and withholding VAT rates as numbers such as 12. A blank calculation base uses NetSales. For GrossTotal withholding, enter GrossTotal in the matching base column.</p>}
     <div className="master-actions">
+      {inDialog ? <Button type="button" variant="light" disabled={busy} onClick={() => void run('template')}>Generate Excel template</Button>
+        : <a className="text-link" href={'/api' + path + '/file?format=xlsx&template=true'} download>Excel template</a>}
       <a className="text-link" href={'/api' + path + '/file?format=csv&template=true'} download>CSV template</a>
-      <a className="text-link" href={'/api' + path + '/file?format=xlsx&template=true'} download>Excel template</a>
     </div>
-    <Field id="master-import-file" label="CSV or XLSX file (up to 2 MB)">
+    <Field id="master-import-file" label={inDialog ? 'Import from file (CSV or XLSX, up to 2 MB)' : 'CSV or XLSX file (up to 2 MB)'}>
       <Input id="master-import-file" type="file" accept=".csv,.xlsx" disabled={busy} onChange={event => {
         setFile(event.target.files?.[0]); setResult(undefined); setError('')
       }} />

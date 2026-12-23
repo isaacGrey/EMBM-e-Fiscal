@@ -9,6 +9,11 @@
 .master-toolbar, .master-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1rem; }
 .master-toolbar { justify-content: space-between; }
 .master-toolbar p, .master-panel > p { color: #64748B; margin-top: .3rem; }
+.master-transfer-menu { z-index: 100; min-width: 11rem; max-width: calc(100vw - 1rem); padding: .25rem; background: var(--desk-paper, #fff);
+  border: 1px solid var(--color-line); border-radius: .5rem; box-shadow: 0 6px 18px #182b4626; }
+.master-transfer-item { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem .65rem;
+  border-radius: .25rem; color: inherit; font-size: .875rem; text-decoration: none; cursor: pointer; outline: none; }
+.master-transfer-item:is([data-highlighted], [data-state="open"]) { background: var(--action-surface); color: var(--action); }
 .master-filters, .master-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .8rem 1rem; margin: 0; min-width: 0; border: 0; padding: 0; align-items: start; }
 .master-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
 .master-wide { grid-column: 1 / -1; }

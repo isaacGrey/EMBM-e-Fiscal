@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useNavigate } from 'react-router-dom'
-import { Tabs } from 'radix-ui'
-import { ArrowDown, ArrowUp, Plus } from 'lucide-react'
+import { DropdownMenu, Tabs } from 'radix-ui'
+import { ArrowDown, ArrowUp, ChevronDown, Plus } from 'lucide-react'
 import { Badge, Button, Dialog, DialogContent, DialogTrigger, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
 import { masterQueryKey, masterRoot, optionLabel, type MasterDefinition, type MasterDetail, type MasterMenu, type MasterPage } from '@/lib/master-data'
 import { MasterRecordPanel, singular } from './master-record'
-import { MasterImportPanel } from './master-import'
+import { downloadMasterFile, MasterImportPanel } from './master-import'
 import { CalculationPreview } from './master-calculation'
 import './master-data.css'
 
@@ -80,7 +80,9 @@ export function Records({ base, menu, definition }: { base: string; menu: Master
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: 'code', descending: false })
   const [selected, select] = useState('')
   const [mode, setMode] = useState<'' | 'view' | 'edit' | 'create' | 'import'>('')
+  const [importBusy, setImportBusy] = useState(false)
   const [notice, setNotice] = useState('')
+  const [downloadError, setDownloadError] = useState('')
   const path = base + '/' + definition.key
   const params = new URLSearchParams({ q: search, sort: sort.key, descending: String(sort.descending), page: String(page) })
   if (status) params.set('active', status)
@@ -94,9 +96,11 @@ export function Records({ base, menu, definition }: { base: string; menu: Master
   const showPhp = includesPhp && page === 1
   const filterField = definition.fields.find(field => field.type === 'choice')
   const opener = useRef<HTMLElement | null>(null)
-  const modalOpen = mode === 'create' || mode === 'edit' || mode === 'view'
+  const transferTrigger = useRef<HTMLButtonElement>(null)
+  const modalOpen = mode !== ''
   function open(next: typeof mode, id = '') {
-    if (!modalOpen && next && next !== 'import' && document.activeElement instanceof HTMLElement) opener.current = document.activeElement
+    if (next === 'import') opener.current = transferTrigger.current
+    else if (!modalOpen && next && document.activeElement instanceof HTMLElement) opener.current = document.activeElement
     setNotice(''); select(id); setMode(next)
   }
   function order(key: SortKey) { setSort(prior => ({ key, descending: prior.key === key && !prior.descending })); setPage(1) }
@@ -104,23 +108,39 @@ export function Records({ base, menu, definition }: { base: string; menu: Master
     await client.invalidateQueries({ queryKey: masterQueryKey(base) })
     setNotice(message)
   }
+  async function download(format: 'csv' | 'xlsx') {
+    setDownloadError('')
+    try {
+      await downloadMasterFile(path, format, 'export')
+    } catch (failure) {
+      setDownloadError(errorMessage(failure))
+    }
+  }
 
   return <div className="master-stack">
     {notice && <p className="master-notice" role="status">{notice}</p>}
+    {downloadError && <ErrorState>{downloadError}</ErrorState>}
     <section className="master-panel" aria-labelledby="master-list-heading">
       <div className="master-toolbar"><div><h2 id="master-list-heading">{definition.label}</h2>
         {list.data && <p>{list.data.total + Number(includesPhp)} {list.data.total + Number(includesPhp) === 1 ? 'record' : 'records'}</p>}</div>
         <div className="master-actions">
           {definition.canWrite && <Button type="button" onClick={() => open('create')}><Plus size={16} aria-hidden="true" /> Add {singular(definition.label)}</Button>}
           {['customers', 'items'].includes(definition.key) && <AddCustomField base={base} menu={menu} recordTypes={[definition.key]} />}
-          {definition.canImport && <>
-            <Button type="button" variant="light" onClick={() => open('import')}>Import</Button>
-            <a className="text-link" href={'/api' + path + '/file?format=xlsx&template=true'} download>Download Excel template</a>
-          </>}
-          {definition.canExport && <>
-            <a className="text-link" href={'/api' + path + '/file?format=csv'} download>Export CSV</a>
-            <a className="text-link" href={'/api' + path + '/file?format=xlsx'} download>Export Excel</a>
-          </>}
+          {(definition.canImport || definition.canExport) && <DropdownMenu.Root modal={false}>
+            <DropdownMenu.Trigger asChild>
+              <Button ref={transferTrigger} type="button" variant="light">Import &amp; Export <ChevronDown size={16} aria-hidden="true" /></Button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content className="master-transfer-menu" align="end" sideOffset={4}
+                onCloseAutoFocus={event => { if (mode === 'import') event.preventDefault() }}>
+                {definition.canImport && <DropdownMenu.Item className="master-transfer-item" onSelect={() => open('import')}>Import</DropdownMenu.Item>}
+                {definition.canExport && <>
+                  <DropdownMenu.Item className="master-transfer-item" onSelect={() => void download('csv')}>Export CSV</DropdownMenu.Item>
+                  <DropdownMenu.Item className="master-transfer-item" onSelect={() => void download('xlsx')}>Export Excel</DropdownMenu.Item>
+                </>}
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>}
         </div>
       </div>
       <div className="master-filters">
@@ -159,12 +179,13 @@ export function Records({ base, menu, definition }: { base: string; menu: Master
           </div>}
         </> : <p>{search || status || filter ? 'No records match these filters.' : 'There are no records in this company.'}</p>}
     </section>
-    {mode === 'import' && <MasterImportPanel path={path} close={() => open('')} saved={async message => { open(''); await refreshed(message) }} />}
-    <Dialog open={modalOpen} onOpenChange={active => { if (!active) open('') }}>
-      <DialogContent className="master-record-dialog" title={mode === 'create' ? 'New ' + singular(definition.label)
+    <Dialog open={modalOpen} onOpenChange={active => { if (!active && !importBusy) open('') }}>
+      <DialogContent className="master-record-dialog" title={mode === 'import' ? 'Import records' : mode === 'create' ? 'New ' + singular(definition.label)
         : detail.data?.record.name ?? singular(definition.label)} description={detail.data?.record.code ?? definition.label}
         onCloseAutoFocus={event => { event.preventDefault(); opener.current?.focus() }}>
-        {mode === 'create' || detail.data
+        {mode === 'import' ? <MasterImportPanel path={path} inDialog onBusyChange={setImportBusy}
+          close={() => open('')} saved={async message => { open(''); await refreshed(message) }} />
+          : mode === 'create' || detail.data
           ? <MasterRecordPanel key={mode + selected + (detail.data?.record.revision ?? '')} initial={mode === 'create' ? undefined : detail.data?.record}
             history={mode === 'create' ? undefined : detail.data?.history} definition={definition} menu={menu} base={base} editing={mode !== 'view'}
             startEdit={() => setMode('edit')} close={() => open('')} saved={async (record, message) => { open('view', record.id); await refreshed(message) }} />

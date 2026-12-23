@@ -10,6 +10,8 @@ The shared lockup is **EMBM EFiscal powered by AccountingSuite**. It uses the or
 
 Use the existing workspace shell and responsive grid for company-scoped forms and registers. Keep document lines, calculated totals and the final action in separate sections. Use a confirmation dialog for Save & Send and place the official number in the permanent viewer after commitment. Allow wide tables to scroll within their labelled regions. Keep source references, the original PDF and independent accounting, delivery and regulatory statuses visible in the record. Mark locally produced documents as development fixtures.
 
+Place Document date at the trailing edge of the transaction header. Give shipping and billing addresses, remarks and adjustment reasons full-width rows below the shorter fields.
+
 ## Connect workspace
 
 The Integration Marketplace attaches its category tabs to the catalog panel, with search inside the active tab. Cards and connection guides share provider artwork bundled with the frontend. Keep provider names visible and preserve the original artwork proportions. Use generic marks for providers without cleared artwork and for custom connectors. Connector details keep provider requirements and configuration actions visible. Company and store bindings use the same scoped wizard and separate test, mapping and activation actions. Wide review tables scroll inside labelled regions.
@@ -27,6 +29,8 @@ Mapping tables label the scope, type, required status and transformation for eac
 The authenticated client shell shares the public palette. Group document registers under Sales. Keep Overview, Master Data and Reconciliation directly accessible. Integrations groups Accounting Software, BIR, E-commerce and Connection Activity with the existing catalog and mapping tools. BIR Compliance links to preparation, authorization and related evidence. Subscription and Settings retain commercial and company administration controls. Show links only when the corresponding workspace grants permit access. Frequent transactions remain available from the company header across viewport sizes.
 
 Each Sales card opens its document list. Place the plus action for a new transaction on the list and show it when the active role can create that document. Use a table with search, filters, and sortable column headings. The document link covers the full row and remains keyboard accessible. Excel exports use the same filters and sort order as the list, with the existing export grant and row limit.
+
+Master Data groups available file actions under Import & Export. The Import dialog lets the user generate the module’s Excel template or select a file for validation. CSV and Excel exports are available from the menu when authorized.
 
 Group Customer Groups under Customers, Item Categories under Items and Services, and Withholding references under EWT. Transaction entry puts the remove control first and includes Memo, Project, Department, Location, and Accounting account in the line grid. On narrow screens the same controls appear in labeled rows. Show eligibility evidence when the selected tax or discount needs it. Keep payment terms accessible and group optional source references and document-wide discounts under Terms & references.
 

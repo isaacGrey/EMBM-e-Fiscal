@@ -1534,8 +1534,13 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(page.getByText('Record created.', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Close record' }).click()
 
-    await page.getByRole('button', { name: 'Import', exact: true }).click()
-    await page.getByLabel('CSV or XLSX file (up to 2 MB)').setInputFiles({
+    const transfers = page.getByRole('button', { name: 'Import & Export', exact: true })
+    await transfers.click()
+    await page.getByRole('menuitem', { name: 'Import', exact: true }).click()
+    const template = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Generate Excel template' }).click()
+    expect((await template).suggestedFilename()).toBe('customers-template.xlsx')
+    await page.getByLabel('Import from file (CSV or XLSX, up to 2 MB)').setInputFiles({
       name: 'customers.csv', mimeType: 'text/csv', buffer: Buffer.from('code,name,classification\nIMPORT-02,Imported Consumer,Individual\n'),
     })
     await page.getByRole('button', { name: 'Validate file' }).click()
@@ -1546,7 +1551,8 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByLabel('Search by code or name').fill('IMPORT-02')
     await expect(page.getByRole('row', { name: /Imported Consumer/ })).toBeVisible()
     const download = page.waitForEvent('download')
-    await page.getByRole('link', { name: 'Export Excel', exact: true }).click()
+    await transfers.click()
+    await page.getByRole('menuitem', { name: 'Export Excel', exact: true }).click()
     expect((await download).suggestedFilename()).toBe('customers-export.xlsx')
     await capture(page, info.project.name + '-master-customers')
 
