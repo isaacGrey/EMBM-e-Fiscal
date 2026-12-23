@@ -43,6 +43,8 @@ export type CreditPackage = {
   validityDays: number | null; eligiblePlans: string[]
 }
 export const demoPlan = 'free-demo'
+export const planDisplayName = (plan: Pick<Plan, 'id' | 'name'>) =>
+  plan.id === demoPlan ? 'Free Practice Account' : plan.name
 export const paymentTestPlan = 'peso-payment-test'
 export const isTestOffer = (plan: string | null) => plan === demoPlan || plan === paymentTestPlan
 export type Catalog = { plans: Plan[]; packages: CreditPackage[]; checkoutAvailable: boolean; testOffers: Plan[]; payMongoSandboxAvailable: boolean }

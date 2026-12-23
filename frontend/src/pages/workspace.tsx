@@ -158,7 +158,7 @@ function PendingPayment({ pending }: { pending: PendingSubscription }) {
     const testPlan = catalog.data?.testOffers?.find(plan => plan.id === pending.planId)
     const ready = !!testPlan && (demo || !!catalog.data?.payMongoSandboxAvailable)
     return <Card className="workspace-card">
-      <h2>{demo ? 'Activate your Free Demo' : 'Test your ₱1 subscription payment'}</h2>
+      <h2>{demo ? 'Activate your practice account' : 'Test your ₱1 subscription payment'}</h2>
       <p>Your email is verified. The offer includes one year and 5,000 Save &amp; Send Credits.</p>
       {catalog.isPending ? <LoadingState /> : catalog.isError ? <ErrorState>{errorMessage(catalog.error)}</ErrorState> :
         <><TestSubscriptionButton demo={demo} available={ready} />
@@ -377,7 +377,7 @@ function WorkspaceShell({ user }: { user: Session }) {
       <Button variant="light" type="button" aria-expanded={showNavigation} aria-controls="client-navigation"
         onClick={() => setNavigationVisible(!showNavigation)}>{showNavigation ? 'Hide navigation' : 'Show navigation'}</Button>
       {company && <span className="workspace-context-name">{company.registeredName}</span>}
-      {subscriber?.developmentFixture && <Badge tone="warning">Development subscriber</Badge>}</div>
+      {subscriber?.developmentFixture && <Badge tone="warning">Local workspace</Badge>}</div>
       <div className="workspace-header-actions">
         {credits.data && <Badge>{credits.data.available.toLocaleString('en-PH')} credits remaining</Badge>}
         <details className="workspace-account-menu" ref={accountMenu}>

@@ -628,7 +628,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 {external.data.marketplace && <p>Invoice total PHP {transactionNumber(external.data.marketplace.invoiceTotal)} · Marketplace settlement PHP {transactionNumber(external.data.marketplace.settlement)}</p>}
                 <div className="doc-actions">{external.data.lines.map(line =>
                   <Button type="button" variant="light" key={line.key} disabled={(amountOnly ? Number(line.remainingAmount) <= 0 : Number(line.remainingQuantity) <= 0) || lines.some(row => row.externalLineKey === line.key)}
-                    onClick={() => append(externalLine(line))}>{incoming ? 'Add connected source line' : 'Add external fixture line'}</Button>)}</div></div>)}
+                    onClick={() => append(externalLine(line))}>{incoming ? 'Add connected source line' : 'Add simulated source line'}</Button>)}</div></div>)}
             <section className="doc-entry" aria-labelledby="doc-entry-title">
               <div className="doc-entry-header">
                 <h2 id="doc-entry-title">{credit ? 'Lines to credit' : 'Line items'}</h2>

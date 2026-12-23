@@ -34,7 +34,7 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
     internal byte[] RenderPlatformSample(FiscalDocument document, PdfLayout layout)
     {
         using var artwork = typeof(DocumentPdf).Assembly.GetManifestResourceStream("EfiscalDemoLogo.png")
-            ?? throw new InvalidDataException("The platform demo logo is missing.");
+            ?? throw new InvalidDataException("The platform logo is missing.");
         using var image = XImage.FromStream(artwork);
         return Render(document, layout, true, image);
     }
@@ -585,7 +585,7 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             right = page.Width.Point - margin;
             limit = page.Height.Point - margin - 28;
             y = margin;
-            Block(preview ? "PREVIEW — NOT ISSUED" : "DEVELOPMENT FIXTURE — NOT FOR TAX USE", margin, Width, bold, accentText);
+            Block(preview ? "PREVIEW — NOT ISSUED" : "NOT FOR TAX USE", margin, Width, bold, accentText);
             if (AnnexInvoice)
             {
                 Block(continuation ? "INVOICE · " + DisplayNumber : InvoiceTitle(), margin, Width, bold);

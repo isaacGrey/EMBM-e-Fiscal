@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, errorMessage, manilaTimestamp, sessionQuery } from '@/lib/account-api'
-import { billingPeriods, catalogQuery, documentTypes, formatCount, isTestOffer, type Billing, type CreditPackage, type Plan } from '@/lib/subscriptions'
+import { billingPeriods, catalogQuery, documentTypes, formatCount, isTestOffer, planDisplayName, type Billing, type CreditPackage, type Plan } from '@/lib/subscriptions'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Money, Select, Table } from '@/components/ui'
 import './billing.css'
 
@@ -85,7 +85,7 @@ export function TestSubscriptionButton({ demo, available }: { demo: boolean; ava
       }
       await api('/billing/demo/activate', 'POST')
       await Promise.all([client.invalidateQueries({ queryKey: ['workspace'] }), client.invalidateQueries({ queryKey: sessionQuery.queryKey })])
-    })}>{action.busy ? 'Please wait…' : demo ? 'Activate Free Demo' : 'Start ₱1 PayMongo test'}</Button>
+    })}>{action.busy ? 'Please wait…' : demo ? 'Activate Practice Account' : 'Start ₱1 PayMongo test'}</Button>
     {action.error && <ErrorState>{action.error}</ErrorState>}
   </div>
 }
@@ -223,7 +223,7 @@ function SubscriptionOverview({ base, data, plans, checkout, refresh }: {
   const settings = (body: object) => action.run(async () => { await api(base + '/subscription', 'PUT', body); await refresh() })
   return <>
     <Card className="workspace-card billing-card">
-      <div className="billing-heading"><h2>{plan.name} subscription</h2><Badge tone={data.status === 'Active' ? undefined : 'warning'}>{label(data.status)}</Badge></div>
+      <div className="billing-heading"><h2>{planDisplayName(plan)} subscription</h2><Badge tone={data.status === 'Active' ? undefined : 'warning'}>{label(data.status)}</Badge></div>
       <dl className="workspace-definitions">
         <Fact name="Billing cycle">{billingPeriods[data.billingFrequency].label}</Fact>
         <Fact name="Subscription start">{date(data.startedAt)}</Fact>
@@ -271,7 +271,7 @@ function SubscriptionOverview({ base, data, plans, checkout, refresh }: {
       {data.renewalConsentAt && <p>Renewal consent recorded {date(data.renewalConsentAt)}.</p>}
       <div className="access-actions">
         {checkout && <Button variant="light" disabled={action.busy}
-          onClick={() => void settings({ storeDemoMethod: !data.hasPaymentMethod })}>{data.hasPaymentMethod ? 'Remove demo payment method' : 'Add demo payment method'}</Button>}
+          onClick={() => void settings({ storeDemoMethod: !data.hasPaymentMethod })}>{data.hasPaymentMethod ? 'Remove simulated payment method' : 'Add simulated payment method'}</Button>}
         {(checkout || data.renewalConsentAt) && (data.renewalConsentAt
           ? <Button variant="light" disabled={action.busy} onClick={() => void settings({ autoRenew: false })}>Withdraw renewal consent</Button>
           : <Button variant="light" disabled={action.busy || !data.hasPaymentMethod || !plan.renewal || data.cancelAtPeriodEnd}

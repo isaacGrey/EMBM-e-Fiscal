@@ -962,3 +962,9 @@ The shared header symbol clips out the wordmark below the supplied artwork. The 
 Companies and Connection Requests have active and Deleted views. The company register opens the existing company wizard and editor. Connection Requests accepts manually entered inquiries and edits before or after review, while preserving the confirmed contact email. Delete and Restore write audit events. Archived companies retain issued documents and stop accepting new document commits until restored. Archived requests pause new onboarding actions. Apply `20261223055626_VendorRegisterArchive` before releasing the API.
 
 Client User Access opens from the company directory. Eligible verified users on the same client account can be reused on another company, with profile editing for assigned administrators and operators and removal of individual company access. Development BIR identities can be reused through explicit read-only company grants. Platform Administration opens Official Email directly when it is the only available tool. The frontend build, local Edge fixture workflows, focused PostgreSQL tests, and EF model comparison passed.
+
+## Local workspace and document wording
+
+Updated client portal, invoice viewer, practice offer, and simulated connector wording without changing access rules or connector identifiers. Newly generated local document PDFs retain the “Not for tax use” notice, and previews retain their unissued status. Previously issued documents, files, and pinned email templates remain intact.
+
+The frontend and API builds passed. Three isolated PostgreSQL document delivery and immutability checks passed, and text extraction verified the notice in a newly generated PDF. The local company email templates were updated through company administration and verified through the email preview API. New numbering revisions preserve the company’s sequence counters. No schema migration is required.

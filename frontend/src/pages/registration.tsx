@@ -9,7 +9,7 @@ import { PageIntro } from '@/components/public-content'
 import { api, ApiError, errorMessage } from '@/lib/account-api'
 import { PasswordInput } from '@/components/password-input'
 import { Badge, Button, Card, Dialog, DialogContent, DialogTrigger, ErrorState, Field, Input, LoadingState, Money, Select } from '@/components/ui'
-import { billingPeriods, catalogQuery, formatCount, isBilling, pricingUrl, type Billing } from '@/lib/subscriptions'
+import { billingPeriods, catalogQuery, formatCount, isBilling, planDisplayName, pricingUrl, type Billing } from '@/lib/subscriptions'
 
 const registrationSchema = z.object({
   classification: z.enum(['b2b', 'b2c']),
@@ -147,7 +147,7 @@ export function GetStarted() {
       {planId && catalog.isPending ? <LoadingState label="Loading your subscription…" /> : planId && catalog.isError
         ? <ErrorState>{errorMessage(catalog.error)}</ErrorState> : selected && offer && !invalid ? <div className="registration-layout">
         <Card className="registration-summary">
-          <Badge tone="warning">{testOffer ? 'Development offer' : 'Illustrative plan'}</Badge><h2>{selected.name}</h2>
+          <Badge tone="warning">{testOffer ? 'Practice offer' : 'Illustrative plan'}</Badge><h2>{planDisplayName(selected)}</h2>
           <div className="subscription-price"><strong><Money amount={offer.price} /></strong><span> / {billingPeriods[billing].unit}</span></div>
           <dl className="subscription-limits">
             <div><dt>Billing frequency</dt><dd>{billingPeriods[billing].label}</dd></div>
@@ -157,7 +157,7 @@ export function GetStarted() {
           </dl>
           <p>Included Credits are for successful Save &amp; Send commitments. Sales Order saving uses zero credits.</p>
           <p>Company TIN, RDO, taxpayer information, files, and branches are collected during company onboarding.</p>
-          <p>{testOffer ? planId === 'free-demo' ? 'Sign in after email verification to activate your demo.' :
+          <p>{testOffer ? planId === 'free-demo' ? 'Sign in after email verification to activate your practice account.' :
             'Sign in after email verification to open the PayMongo sandbox checkout.' :
             'Checkout follows email verification. The server activates the subscription after confirming payment.'}</p>
         </Card>
@@ -168,7 +168,7 @@ export function GetStarted() {
         <p>Compare monthly and annual plans.</p>
         <div className="access-actions">
           {catalog.data?.testOffers?.map(plan => <Button key={plan.id} asChild><Link to={'/get-started?plan=' + plan.id + '&billing=annual'}>
-            {plan.name}
+            {planDisplayName(plan)}
           </Link></Button>)}
           <Button asChild><Link to={pricingUrl(billing)}>Browse pricing <ArrowRight size={16} /></Link></Button>
         </div>

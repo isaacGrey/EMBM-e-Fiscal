@@ -62,7 +62,7 @@ export function BirSignIn() {
           <Button type="submit" disabled={!canSignIn}>{busy ? 'Signing in…' : 'Sign In'} <LockKeyhole size={15} /></Button>
         </fieldset></form>
         <p className="access-footnote">{enabled
-          ? 'This demo uses synthetic records. The selected RDO filters the companies already assigned to your account.'
+          ? 'This portal uses fictional records. The selected RDO filters the companies already assigned to your account.'
           : 'An RDO request never grants access. An authorized identity provider will enforce regulator permissions and multi-factor authentication.'}</p>
       </Card>
     </div>

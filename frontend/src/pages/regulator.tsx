@@ -124,7 +124,7 @@ function RegulatorRecords({ initialRdo, userId }: { initialRdo: string; userId: 
 
   return <AccountShell title="BIR Portal" description="Synthetic regulator workspace for scoped record review." wide>
     <div className="connect-stack">
-      <div className="connect-actions"><Badge>Development fixture</Badge><WorkspaceAppearance key={userId} userId={userId} />
+      <div className="connect-actions"><Badge>Read-only practice portal</Badge><WorkspaceAppearance key={userId} userId={userId} />
         <Button variant="light" disabled={busy} onClick={() => void signOut()}>Sign Out</Button></div>
       <div className="connect-grid">
         <Field id="regulator-rdo-filter" label="Filter companies by RDO"><Select id="regulator-rdo-filter" value={rdoFilter}

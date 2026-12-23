@@ -49,8 +49,8 @@ internal sealed class DevelopmentAdapters(IWebHostEnvironment environment)
         public string Key => commerce ? "mock-commerce" : "mock-accounting";
         public string[] Capabilities => ConnectorRules.MockCapabilities(Key);
         public ProviderAccount Discover() => commerce
-            ? new("sample-merchant", "Development merchant", [new("sample-store-mnl", "Demo Manila Store", "Store"), new("sample-store-ceb", "Demo Cebu Store", "Store")])
-            : new("sample-accountant", "Development accounting account", [new("sample-company-mnl", "Demo Manila Company File", "CompanyFile"), new("sample-company-ceb", "Demo Cebu Company File", "CompanyFile")]);
+            ? new("sample-merchant", "Simulated merchant", [new("sample-store-mnl", "Manila Store", "Store"), new("sample-store-ceb", "Cebu Store", "Store")])
+            : new("sample-accountant", "Simulated accounting account", [new("sample-company-mnl", "Manila Company File", "CompanyFile"), new("sample-company-ceb", "Cebu Company File", "CompanyFile")]);
 
         public string? Test(string protectedProof, string scenario) => !Guid.TryParse(protectedProof, out _) || scenario == "authentication"
             ? "AuthenticationFailed" : scenario == "timeout" ? "TimedOut" : scenario == "capability" ? "CapabilityUnavailable" : null;

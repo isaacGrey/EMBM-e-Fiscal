@@ -100,7 +100,7 @@ export function DocumentViewer({ base, type, id, options, readOnly }: { base: st
     <Card className="workspace-card doc-panel">
       <div className="doc-toolbar"><div><h2>{doc.number}</h2><p>{documentLabels[type]}</p></div>
         <div className="doc-actions"><Badge tone="success">Committed · Read-only</Badge>
-          {doc.developmentFixture && <Badge tone="warning">Development fixture</Badge>}</div></div>
+          {doc.developmentFixture && <Badge tone="warning">Not for tax use</Badge>}</div></div>
       <div className="doc-actions">
         <Link className="text-link" to={documentsRoot + '/' + type + (readOnly ? '?view=report' : '')}>Back to register</Link>
         {result.file && <>

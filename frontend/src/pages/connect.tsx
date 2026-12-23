@@ -316,10 +316,10 @@ function CompanyWizard({ base, connector, branches, branch }: Settings & { conne
   const action = useAction()
   const store = connector.category === 'E-Commerce'
   return <Card className="workspace-card connect-stack">
-    <h3>Connect {store ? 'a development store' : 'a development company file'}</h3>
+    <h3>Connect {store ? 'a simulated store' : 'a simulated company file'}</h3>
     <p>Use a fictional account for this connection. Setup requires an external resource, a successful test and a company mapping.</p>
     {!authorization && <div><Button type="button" disabled={action.busy} onClick={() => void action.run(async () =>
-      setAuthorization(await api<Authorization>(base + '/catalog/' + connector.code + '/authorize', 'POST')))}>Authorize demo account</Button></div>}
+      setAuthorization(await api<Authorization>(base + '/catalog/' + connector.code + '/authorize', 'POST')))}>Authorize simulated account</Button></div>}
     {authorization && !binding && <form className="connect-stack" onSubmit={event => {
       event.preventDefault()
       void action.run(async () => setBinding(await api<Connection>(base + '/connections', 'POST', {
@@ -362,7 +362,7 @@ function Connections({ base, mode }: { base: string; mode: string }) {
     <tbody>{rows.map(x => <tr key={x.id}><td>{query.data.canManage
       ? <Link className="text-link" to={connectRoot + '/connections/' + x.id}>{x.name}</Link> : x.name}</td>
       <td>{x.externalResourceName}</td><td><Badge tone={x.status === 'Connected' ? 'success' : 'neutral'}>{x.status}</Badge></td>
-      <td>{x.connector} · v{x.version}{x.development && <div><Badge tone="warning">Development connection</Badge></div>}</td></tr>)}</tbody>
+      <td>{x.connector} · v{x.version}{x.development && <div><Badge tone="warning">Simulated connection</Badge></div>}</td></tr>)}</tbody>
   </ScrollTable></Card> : <Card className="workspace-card"><p>No connections in this view.</p></Card>}</div>
 }
 
@@ -397,7 +397,7 @@ function ConnectionDetail({ base, master, branches, branch, id }: Settings & { i
     </Link>
     <Card className="workspace-card"><h2>{link.name}</h2><div className="connect-actions">
       <Badge tone={link.status === 'Connected' ? 'success' : 'warning'}>{link.status}</Badge>
-      {link.development && <Badge tone="warning">Development connection</Badge>}</div>
+      {link.development && <Badge tone="warning">Simulated connection</Badge>}</div>
       <dl className="workspace-definitions">
         <div><dt>External resource</dt><dd>{link.externalResourceName}</dd></div><div><dt>Connector version</dt><dd>{link.connector} · v{link.version}</dd></div>
         <div><dt>Authorization</dt><dd>{link.authorization}</dd></div><div><dt>Mapping</dt><dd>{link.mappingStatus}{link.mappingVersion ? ' · v' + link.mappingVersion : ''}</dd></div>
@@ -407,7 +407,7 @@ function ConnectionDetail({ base, master, branches, branch, id }: Settings & { i
       {confirmedConnection(link) && link.development && link.resourceType === 'CompanyFile' && <Link className="text-link" to={coverageRoot + '/' + link.id}>Configure reconciliation coverage</Link>}
       {action.error && <ErrorState>{action.error}</ErrorState>}{action.notice && <p role="status">{action.notice}</p>}
       {link.status !== 'Suspended' && link.authorization === 'Authorized' && <div className="connect-actions">
-        <Field id="mock-test" label="Development test scenario"><Select id="mock-test" value={scenario} onChange={e => setScenario(e.target.value)}>
+        <Field id="mock-test" label="Simulation scenario"><Select id="mock-test" value={scenario} onChange={e => setScenario(e.target.value)}>
           <option value="success">Successful connection</option><option value="authentication">Failed authentication</option>
           <option value="timeout">Timeout</option><option value="capability">Unavailable capability</option></Select></Field>
         <Button disabled={action.busy} onClick={() => post('test', { scenario })}>Test connection</Button>
@@ -418,7 +418,7 @@ function ConnectionDetail({ base, master, branches, branch, id }: Settings & { i
         {link.status !== 'Suspended' && link.authorization !== 'Authorized' && <Button variant="light" disabled={action.busy} onClick={() => void action.run(async () => {
           const authorization = await api<Authorization>(base + '/catalog/' + link!.connectorCode + '/authorize?connection=' + id, 'POST')
           await api(path + '/reauthorize', 'POST', { proof: authorization.proof }); await refresh()
-        })}>Reauthorize demo account</Button>}
+        })}>Reauthorize simulated account</Button>}
       </div>
     </Card>
     {link.authorization === 'Authorized' && link.status !== 'Suspended' && <Mapping key={link.mappingVersion ?? 0} path={path} master={master} link={link} refresh={refresh} />}
@@ -464,7 +464,7 @@ function MappingForm({ path, master, link, refresh, metadata }: { path: string; 
   const [shipping, setShipping] = useState(saved?.shippingItemId ?? '')
   const [sellerDiscount, setSellerDiscount] = useState(saved?.sellerDiscountGroupId ?? '')
   const action = useAction()
-  return <Card className="workspace-card"><h3>Company field mapping</h3><p>{metadata.template} maps fixture codes to this company’s records.</p>
+  return <Card className="workspace-card"><h3>Company field mapping</h3><p>{metadata.template} maps source codes to this company’s records.</p>
     <form className="connect-stack" onSubmit={event => {
       event.preventDefault()
       void action.run(async () => {
