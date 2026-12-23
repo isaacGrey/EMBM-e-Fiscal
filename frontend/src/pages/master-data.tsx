@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
+import { Tabs } from 'radix-ui'
 import { ArrowDown, ArrowUp, Plus } from 'lucide-react'
 import { Badge, Button, Dialog, DialogContent, DialogTrigger, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
@@ -33,6 +34,16 @@ export function MasterData({ base, section }: { base: string; section: string })
   const sections = data.definitions.filter(item => item.key === area || groupedAreas[item.key] === area)
     .map(item => ({ key: item.key, label: item.label }))
   if (area === 'ewt-codes') sections.push({ key: 'withholding-reference', label: 'Withholding references' })
+  const content = withholding ? <section className="master-panel"><h2>Withholding Tax</h2>
+    <p>Use these references to review transactions where withholding may apply.</p>
+    {withholdingChoices.length > 0 ? <ul>{withholdingChoices.map(choice => <li key={choice.id}>
+      <strong>{choice.label}{choice.rate != null ? ' · ' + choice.rate + '%' : ''}</strong> {choice.note} {choice.source && <a className="text-link" href={choice.source}
+        target="_blank" rel="noreferrer">Official source</a>}
+    </li>)}</ul> : <p>There are no published withholding references.</p>}
+    <p>Confirm the payer, payment type and applicable rate. Special categories have their own rates.</p>
+  </section>
+    : calculation ? data.canCalculate ? <CalculationPreview key={base} base={base} /> : <ErrorState>Calculation preview is unavailable for this role.</ErrorState>
+    : <Records key={base + definition.key} base={base} menu={data} definition={definition} />
   return <div className="master-stack">
     <div className="master-navigation">
       <Field id="master-area" label="Master data area"><Select id="master-area" value={calculation ? section : area}
@@ -46,20 +57,13 @@ export function MasterData({ base, section }: { base: string; section: string })
         {data.canCalculate && <option value="calculator">Calculation Preview</option>}
       </Select></Field>
     </div>
-    {!calculation && sections.length > 1 && <nav className="master-area-tabs" aria-label={sections[0].label}>
-      {sections.map(item => <Link key={item.key} to={masterRoot + '/' + item.key}
-        aria-current={item.key === selected ? 'page' : undefined}>{item.label}</Link>)}
-    </nav>}
-    {withholding ? <section className="master-panel"><h2>Withholding Tax</h2>
-      <p>Use these references to review transactions where withholding may apply.</p>
-      {withholdingChoices.length > 0 ? <ul>{withholdingChoices.map(choice => <li key={choice.id}>
-        <strong>{choice.label}{choice.rate != null ? ' · ' + choice.rate + '%' : ''}</strong> {choice.note} {choice.source && <a className="text-link" href={choice.source}
-          target="_blank" rel="noreferrer">Official source</a>}
-      </li>)}</ul> : <p>There are no published withholding references.</p>}
-      <p>Confirm the payer, payment type and applicable rate. Special categories have their own rates.</p>
-    </section>
-      : calculation ? data.canCalculate ? <CalculationPreview key={base} base={base} /> : <ErrorState>Calculation preview is unavailable for this role.</ErrorState>
-      : <Records key={base + definition.key} base={base} menu={data} definition={definition} />}
+    {!calculation && sections.length > 1 ? <Tabs.Root className="master-tab-panel" value={selected}
+      onValueChange={value => navigate(masterRoot + '/' + value)}>
+      <Tabs.List className="master-area-tabs" aria-label={sections[0].label}>
+        {sections.map(item => <Tabs.Trigger key={item.key} value={item.key}>{item.label}</Tabs.Trigger>)}
+      </Tabs.List>
+      {sections.map(item => <Tabs.Content key={item.key} value={item.key}>{selected === item.key && content}</Tabs.Content>)}
+    </Tabs.Root> : content}
   </div>
 }
 

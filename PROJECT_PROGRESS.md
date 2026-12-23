@@ -936,3 +936,5 @@ Sales Order, Sales Invoice, and Credit Memo registers show an explicit Add actio
 Master Data record dialogs expose Edit and Delete for authorized users. Delete deactivates the record through the versioned write path, preserving history and references. Stale revisions and cross-company or read-only requests are rejected. Two focused PostgreSQL Master Data tests and the frontend build passed.
 
 Transaction entry fills the available header columns and gives item, unit, discount, VAT, WHT and memo controls more room in the scrollable grid. The government transaction checkbox still applies the existing CWHT calculation. Terms & References places Salesperson before the other inputs. Line discounts remain available and the document-wide discount control was removed from entry. The frontend build passed.
+
+Grouped Master Data lists use tabs attached to the record panel, with keyboard navigation and direct URLs for each list. The frontend build passed.

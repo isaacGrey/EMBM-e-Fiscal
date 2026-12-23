@@ -48,6 +48,10 @@
 .master-record-dialog .master-form-grid { row-gap: .9rem; }
 .master-record-dialog .master-nested > summary { cursor: pointer; font-weight: 600; }
 .master-record-dialog .master-nested[open] > .master-form-grid { margin-top: .8rem; }
-.master-area-tabs { display: flex; flex-wrap: wrap; gap: .45rem; }
-.master-area-tabs a { padding: .55rem .8rem; border: 1px solid var(--color-line); border-radius: .4rem; }
-.master-area-tabs a[aria-current="page"], .master-area-tabs a:hover { background: var(--action-surface); color: var(--action); }
+.master-tab-panel { min-width: 0; overflow: hidden; background: var(--desk-paper, #fff); border: 1px solid var(--color-line); border-radius: .55rem; }
+.master-area-tabs { display: flex; overflow-x: auto; padding-inline: clamp(.5rem, 2vw, 1.6rem); border-bottom: 1px solid var(--color-line); }
+.master-area-tabs button { flex: 0 0 auto; padding: .7rem .85rem; border: 0; border-bottom: 2px solid transparent; background: transparent; color: inherit; font: inherit; font-weight: 650; cursor: pointer; }
+.master-area-tabs button:hover { background: var(--action-surface); }
+.master-area-tabs button[data-state="active"] { border-bottom-color: var(--action); color: var(--action); }
+.master-area-tabs button:focus-visible { outline: 2px solid var(--action); outline-offset: -3px; }
+.master-tab-panel [role="tabpanel"] .master-panel { border: 0; border-radius: 0; }
