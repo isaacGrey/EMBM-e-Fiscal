@@ -13,6 +13,12 @@
 .doc-table table { width:100%; border-collapse:collapse; font-size:.875rem; white-space:nowrap; }
 .doc-table :is(th,td) { text-align:left; border-bottom:1px solid #e2e8f0; padding:.7rem .75rem; }
 .doc-table th { background:#f4f7fb; }
+.doc-register :is(select.control, .record-search-trigger.button) {
+  width: 100%; min-height: 42px; padding: 9px 11px;
+  background: var(--desk-paper, #fff); border: 1px solid #cdd8e6; border-radius: 8px;
+  color: var(--color-ink); font-size: 14px; font-weight: 400;
+}
+.doc-register .record-search-trigger.button { justify-content: space-between; }
 .document-drilldown { cursor: pointer; }
 .document-drilldown:hover { background: var(--action-surface); }
 .transaction-register .document-drilldown { position: relative; }

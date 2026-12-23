@@ -105,7 +105,7 @@ function Register({ base, master, type, options, report }: { base: string; maste
     <Select id={'register-' + key} value={filters[key]} onChange={e => change(key, e.target.value)}>
       <option value="">All</option>{choices.map(value => <option value={value} key={value}>{statusName(value)}</option>)}
     </Select></Field>
-  return <Card className="workspace-card doc-panel">
+  return <Card className="workspace-card doc-panel doc-register">
     <div className="doc-toolbar">
       <div><h2>{documentLabels[type]} register</h2>{query.data && <p className="doc-note">{query.data.total} committed</p>}</div>
       <div className="doc-actions">
@@ -125,7 +125,8 @@ function Register({ base, master, type, options, report }: { base: string; maste
     </div>
     <details><summary>More filters</summary><div className="doc-grid">
       {text('number', 'Document number')}
-      <Reference id="register-customer" label="Customer" kind="customers" base={master} value={filters.customer} onChange={value => change('customer', value)} />
+      <Reference id="register-customer" label="Customer" kind="customers" base={master} value={filters.customer}
+        emptyLabel="All customers" onChange={value => change('customer', value)} />
       {text('source', 'Source reference')}
       {type !== 'SalesOrder' && select('delivery', 'Electronic delivery', ['PendingPdf', 'Queued', 'Sending', 'AcceptedByProvider', 'Failed', 'RetryScheduled', 'RequiresReview', 'Delivered', 'Bounced'])}
       {select('accounting', 'Accounting synchronization', ['AwaitingConnection', 'NotConfigured'])}

@@ -30,6 +30,8 @@ The authenticated client shell shares the public palette. Group document registe
 
 Each Sales card opens its document list. Place the plus action for a new transaction on the list and show it when the active role can create that document. Use a table with search, filters, and sortable column headings. The document link covers the full row and remains keyboard accessible. Excel exports use the same filters and sort order as the list, with the existing export grant and row limit.
 
+In the transaction registers, align searchable references and native dropdowns with the other filter inputs. Keep the customer filter searchable and label its unfiltered state All customers.
+
 Master Data groups available file actions under Import & Export. The Import dialog lets the user generate the module’s Excel template or select a file for validation. CSV and Excel exports are available from the menu when authorized.
 
 Group Customer Groups under Customers, Item Categories under Items and Services, and Withholding references under EWT. Transaction entry puts the remove control first and includes Memo, Project, Department, Location, and Accounting account in the line grid. On narrow screens the same controls appear in labeled rows. Show eligibility evidence when the selected tax or discount needs it. Keep payment terms accessible and group optional source references and document-wide discounts under Terms & references.
