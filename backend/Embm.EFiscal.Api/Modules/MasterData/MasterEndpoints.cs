@@ -46,6 +46,7 @@ internal static class MasterEndpoints
         routes.MapGet("/{kind}/{id:guid}", Detail);
         routes.MapPost("/{kind}", Create);
         routes.MapPut("/{kind}/{id:guid}", Update);
+        routes.MapPost("/{kind}/{id:guid}/deactivate", Deactivate);
         routes.MapGet("/{kind}/file", Download);
         routes.MapPost("/{kind}/import/{action}", Import).DisableAntiforgery(); // The route group enforces the SPA antiforgery header.
         routes.MapPost("/calculate", Calculate).WithMetadata(new CompanyActivity.TransientOperation());
@@ -162,8 +163,14 @@ internal static class MasterEndpoints
         EfiscalDbContext db, MasterRegistry registry, CancellationToken ct) =>
         Write(subscriber, company, kind, id, input, http, db, registry, ct);
 
+    private sealed record Deactivation(int Revision);
+
+    private static Task<IResult> Deactivate(Guid subscriber, Guid company, string kind, Guid id, Deactivation input, HttpContext http,
+        EfiscalDbContext db, MasterRegistry registry, CancellationToken ct) =>
+        Write(subscriber, company, kind, id, new(null, null, false, input.Revision, null), http, db, registry, ct, deactivate: true);
+
     private static async Task<IResult> Write(Guid subscriber, Guid company, string kind, Guid? id, MasterInput input, HttpContext http,
-        EfiscalDbContext db, MasterRegistry registry, CancellationToken ct)
+        EfiscalDbContext db, MasterRegistry registry, CancellationToken ct, bool deactivate = false)
     {
         var definition = Definition(kind);
         if (definition is null || await Authorize(subscriber, company, definition.Write, http, db, ct) is null) return TenantAccess.Missing();
@@ -171,6 +178,12 @@ internal static class MasterEndpoints
         if (await Authorize(subscriber, company, definition.Write, http, db, ct) is null) return TenantAccess.Missing();
         var record = id is null ? null : await registry.Scope(subscriber, company).SingleOrDefaultAsync(x => x.Kind == kind && x.Id == id, ct);
         if (id is not null && record is null) return TenantAccess.Missing();
+        if (deactivate && record is not null)
+        {
+            if (record.Revision != input.Revision) return ApiSupport.Problem(409, "The record has changed. Reload it before deleting.");
+            if (!record.Active) return Results.Ok(ToRow(record, definition));
+            input = input with { Code = record.Code, Name = record.Name, Data = record.Data.Deserialize<Dictionary<string, JsonElement>>() };
+        }
         try
         {
             var action = record is null ? "Created" : record.Active != input.Active ? input.Active ? "Activated" : "Deactivated" : "Updated";

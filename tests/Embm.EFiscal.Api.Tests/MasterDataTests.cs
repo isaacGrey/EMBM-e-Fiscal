@@ -38,12 +38,14 @@ public sealed partial class IdentityTenantTests
         await Expect(Mutate(owner, a + "/customers", Record("C-5", "Foreign linkage", new { classification = "Individual",
             paymentTerm = term.GetProperty("id").GetGuid() })), HttpStatusCode.BadRequest);
 
-        await Expect(Mutate(owner, a + "/customers/" + id, new { code = "C-1", name = "Inactive consumer", active = false, revision = 1, data }, HttpMethod.Put), HttpStatusCode.OK);
+        await Expect(Mutate(owner, b + "/customers/" + id + "/deactivate", new { revision = 1 }), HttpStatusCode.NotFound);
+        await Expect(Mutate(owner, a + "/customers/" + id + "/deactivate", new { revision = 0 }), HttpStatusCode.Conflict);
+        await Expect(Mutate(owner, a + "/customers/" + id + "/deactivate", new { revision = 1 }), HttpStatusCode.OK);
         await Expect(Mutate(owner, a + "/customers/" + id, new { code = "C-1", name = "Stale edit", active = true, revision = 1, data }, HttpMethod.Put), HttpStatusCode.Conflict);
         var detail = await Json(owner, a + "/customers/" + id);
         Assert.Equal(2, detail.GetProperty("history").GetArrayLength());
         Assert.Equal("Sample consumer", detail.GetProperty("history")[1].GetProperty("name").GetString());
-        Assert.Single((await Json(owner, a + "/customers?q=inactive&active=false&filter=Individual&sort=name")).GetProperty("items").EnumerateArray());
+        Assert.Single((await Json(owner, a + "/customers?q=sample&active=false&filter=Individual&sort=name")).GetProperty("items").EnumerateArray());
         Assert.Empty((await Json(owner, a + "/customers?active=true")).GetProperty("items").EnumerateArray());
         await Db(async db =>
         {
@@ -66,6 +68,7 @@ public sealed partial class IdentityTenantTests
         await Expect(member.GetAsync(b + "/customers"), HttpStatusCode.NotFound);
         await Expect(Mutate(member, a + "/tax-groups", Record("VA", "Domestic VAT", Vat("Exclusive", "2026-01-01"))), HttpStatusCode.NotFound);
         await Expect(member.GetAsync(a + "/customers/file?format=csv"), HttpStatusCode.NotFound);
+        await Expect(Mutate(member, a + "/customers/" + id + "/deactivate", new { revision = 2 }), HttpStatusCode.NotFound);
 
         var (foreignTenant, _, foreignEmail) = await SeedSubscriber();
         using var outsider = Browser();

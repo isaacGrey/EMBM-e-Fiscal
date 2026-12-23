@@ -120,11 +120,22 @@ export function MasterRecordPanel({ initial, initialValues, allowedRecordTypes, 
     } finally { setBusy(false) }
   }
 
+  async function removeRecord() {
+    if (!initial || !initial.active || busy || !window.confirm(`Remove ${initial.name} from active records? Its history will be retained.`)) return
+    setBusy(true); setError(''); setErrors({})
+    try {
+      const result = await api<MasterRow>(path + '/' + initial.id + '/deactivate', 'POST', { revision: initial.revision })
+      await saved(result, 'Record removed from active use.')
+    } catch (failure) { setError(errorMessage(failure)) }
+    finally { setBusy(false) }
+  }
+
   return <section className="master-record">
     <div className="master-toolbar">
       <div>{initial && <p>Revision {initial.revision}{initial.verificationStatus ? ' · ' + optionLabel(initial.verificationStatus) : ''}</p>}</div>
       <div className="master-actions">
-        {!editing && definition.canWrite && <Button type="button" onClick={startEdit}>Edit record</Button>}
+        {!editing && definition.canWrite && <Button type="button" disabled={busy} onClick={startEdit}>Edit record</Button>}
+        {!editing && definition.canWrite && initial?.active && <Button type="button" variant="light" disabled={busy} onClick={() => void removeRecord()}>Delete record</Button>}
         <Button type="button" variant="light" disabled={busy} onClick={close}>{editing ? 'Cancel' : 'Close record'}</Button>
       </div>
     </div>
