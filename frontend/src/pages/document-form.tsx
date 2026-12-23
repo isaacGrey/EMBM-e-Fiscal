@@ -9,7 +9,7 @@ import { api, apiBlob, ApiError, errorMessage, manilaDate } from '@/lib/account-
 import { asText, masterQueryKey, masterRoot, type MasterDetail, type MasterFields, type MasterMenu } from '@/lib/master-data'
 import {
   decimalEntry, documentLabels, documentsRoot, procedureName, transactionNumber, type DocumentOptions, type DocumentPreview, type DocumentReceipt,
-  type DocumentSourceChoice, type DocumentType, type EmailPreview, type ExternalSource, type SourceDocument, type SourceLine,
+  type DocumentSourceChoice, type DocumentType, type EmailPreview, type ExternalSource, type ShopeeRefundReview, type SourceDocument, type SourceLine,
 } from '@/lib/document-api'
 import { Reference } from './master-fields'
 import { MasterRecordPanel } from './master-record'
@@ -40,9 +40,10 @@ function lineErrorMessages(error: unknown) {
   })
 }
 
-export function DocumentForm({ base, master, type, options, branch, canManageCompany, source, externalKey, historicalReference, onCommitted }: {
+export function DocumentForm({ base, master, type, options, branch, canManageCompany, source, externalKey, historicalReference, shopeeRefund, onCommitted }: {
   base: string; master: string; type: DocumentType; options: DocumentOptions; branch?: string; source: string; externalKey: string; historicalReference: string
   canManageCompany: boolean
+  shopeeRefund?: ShopeeRefundReview['evidence'] & { sourceOrderId: string; items: NonNullable<ShopeeRefundReview['items']> }
   onCommitted: (result: DocumentReceipt) => void
 }) {
   const order = type === 'SalesOrder'
@@ -72,7 +73,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const [salePayment, setSalePayment] = useState('')
   const [allowPartial, setAllowPartial] = useState(false)
   const [tab, setTab] = useState('items')
-  const [header, setHeader] = useState(emptyHeader)
+  const [header, setHeader] = useState(() => shopeeRefund ? { ...emptyHeader, adjustmentKind: 'PriceAdjustment',
+    adjustmentReason: 'Shopee refund ' + shopeeRefund.returnId, externalReference: 'Shopee refund ' + shopeeRefund.returnId } : emptyHeader)
   const [custom, setCustom] = useState<MasterFields>({})
   const [lines, setLines] = useState<LineDraft[]>(credit || source || incoming ? [] : [blankLine(1)])
   const [discounts, setDiscounts] = useState<string[]>([])
@@ -122,7 +124,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
   const defaultCurrencyLabel = customer.isFetching && !customerFields ? 'Loading customer default…' : customerCurrencyId
     ? customerCurrency ? customerCurrency + ' · Customer default' : 'Customer default' : 'PHP · Default'
   const amountOnly = credit && header.adjustmentKind === 'PriceAdjustment'
-  const openSources = !order && !!selectedCustomer && !!branchId && !!date
+  const openSources = !shopeeRefund && !order && !!selectedCustomer && !!branchId && !!date
   const sourceFilters = new URLSearchParams({ customer: selectedCustomer, branch: branchId,
     q: pickerOpen ? sourceSearch : '', on: date, ...(credit ? { adjustment: header.adjustmentKind } : {}) })
   const pick = useQuery({ queryKey: ['fiscal-documents', base, 'source-lookup', type, sourceFilters.toString()],
@@ -168,7 +170,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     return {
       itemId: line.itemId, unitId: line.unitId, sourceLineId: line.id, description: line.description,
       quantity: amountOnly ? '' : decimalEntry(line.remainingQuantity),
-      adjustmentAmount: amountOnly ? decimalEntry(line.remainingAmount) : '',
+      adjustmentAmount: amountOnly ? decimalEntry(shopeeRefund ? String(Math.min(shopeeRefund.amount, Number(line.remainingAmount))) : line.remainingAmount) : '',
       unitPrice: decimalEntry(line.unitPrice), taxGroupId: line.taxGroupId ?? '', vatPricing: line.vatPricing ?? '',
       vatCodeSelection: line.vatCodeSelection ?? '', vatBasis: line.vatBasis ?? '',
       discountGroupIds: line.lineDiscountIds ?? null, manualDiscount: line.manualDiscount,
@@ -192,6 +194,17 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     if (seeded.current === seedKey || !(sourcing === 'internal' && native || sourcing === 'external' && connected)) return
     seeded.current = seedKey
     if (sourcing === 'internal' && native && source === native.document.id) setBranchId(native.document.branchId)
+    if (shopeeRefund) {
+      const matches = shopeeRefund.items.map(item => {
+        const candidates = native?.lines.filter(line => line.itemCode === item.sku && eligible(line)) ?? []
+        return candidates.length === 1 && item.amount && item.amount <= Number(candidates[0].remainingAmount)
+          ? { line: candidates[0], amount: item.amount } : null
+      })
+      const exact = amountOnly && matches.every(match => match !== null) && new Set(matches.map(match => match?.line.id)).size === matches.length
+        && matches.reduce((cents, match) => cents + Math.round(match.amount * 100), 0) === Math.round(shopeeRefund.amount * 100)
+      setLines(exact ? matches.map(({ line, amount }) => ({ ...blankLine(nextLine.current++), ...nativeLine(line), adjustmentAmount: decimalEntry(String(amount)) })) : [])
+      return
+    }
     if (nativeOrderInvoice && native) setClassId(native.class?.id ?? '')
     const defaults = type === 'SalesInvoice' && sourcing === 'internal' ? native?.invoiceDefaults : null
     if (defaults) {
@@ -208,7 +221,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       (connected?.lines ?? []).filter(line => amountOnly ? Number(line.remainingAmount) > 0 : Number(line.remainingQuantity) > 0)
         .map(externalLine)
     setLines(mapped.map(line => ({ ...blankLine(nextLine.current++), ...line })))
-  }, [sourcing, currentSource, amountOnly, native, connected, source, credit, type, nativeOrderInvoice])
+  }, [sourcing, currentSource, amountOnly, native, connected, source, credit, type, nativeOrderInvoice, shopeeRefund])
 
   useEffect(() => {
     if (!dirty) return
@@ -334,6 +347,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       salePayment: type === 'SalesInvoice' ? optional(salePayment) : null,
       sourceDocumentId: sourcing === 'internal' ? optional(sourceId) : null, externalOrderKey: sourcing === 'external' && !credit ? external.data?.key : null,
       historicalInvoiceReferenceId: sourcing === 'external' && credit ? external.data?.key : null,
+      shopeeRefund: shopeeRefund ? { sourceOrderId: shopeeRefund.sourceOrderId, returnId: shopeeRefund.returnId } : undefined,
       documentDiscountIds: !credit ? discounts : null, recipient: order ? null : optional(recipient),
       emailTemplateId: order ? null : optional(emailTemplate),
       emailBody: order ? null : emailBody,
@@ -528,19 +542,21 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         <fieldset className={type === 'SalesInvoice' && pdf && !confirm ? 'doc-layout doc-fieldset doc-invoice-preview-layout' : 'doc-layout doc-fieldset'} disabled={!!busy || uncertain}>
           <div className="doc-entry-fields doc-stack">
             <div className="doc-compact-header" role="group" aria-label="Transaction header">
-                <Reference base={master} id="doc-customer" label="Customer" kind="customers"
-                  value={enteredCustomer} required emptyLabel="Choose customer" onChange={changeCustomer} />
+                {shopeeRefund ? <Field id="doc-customer" label="Customer"><Input id="doc-customer" readOnly value={linked.data?.document.customerName ?? ''} /></Field>
+                  : <Reference base={master} id="doc-customer" label="Customer" kind="customers"
+                      value={enteredCustomer} required emptyLabel="Choose customer" onChange={changeCustomer} />}
                 <Field id="doc-date" label="Document date"><Input id="doc-date" type="date" value={date}
                   onChange={e => {
                     modify()
                     setDate(e.target.value)
                   }} required /></Field>
                 <Field id="doc-branch" label="Document branch">
-                  <SearchDropdown id="doc-branch" label="Document branch" value={branchId} emptyLabel="Select branch" onSearch={setBranchSearch}
+                  {shopeeRefund ? <Input id="doc-branch" readOnly value={options.branches.find(row => row.id === linked.data?.document.branchId)?.name ?? ''} />
+                    : <SearchDropdown id="doc-branch" label="Document branch" value={branchId} emptyLabel="Select branch" onSearch={setBranchSearch}
                     options={options.branches.filter(x => !branchSearch || x.id === branchId ||
                       (x.code + ' ' + x.name).toLowerCase().includes(branchSearch.trim().toLowerCase()))
                       .map(x => ({ value: x.id, label: x.code + ' · ' + x.name }))}
-                    choose={changeBranch} />
+                    choose={changeBranch} />}
                 </Field>
                 <Field id="doc-currency" label="Currency">
                   {sourcing === 'direct' || nativeOrderInvoice ? <SearchDropdown id="doc-currency" label="Currency"
@@ -562,7 +578,14 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 </div>
             </div>
             {(credit || selectedNumber || (openSources && !!pick.data?.length)) && <div className="doc-source-header">
-                {!order && openSources && (selectedNumber || !!pick.data?.length) && <div className="doc-actions">
+                {shopeeRefund && <div>
+                  <p className="doc-source-reference">Shopee order {shopeeRefund.orderId} · Refund {shopeeRefund.returnId} · PHP {transactionNumber(String(shopeeRefund.amount))}</p>
+                  {selectedNumber && <Link className="text-link" to={documentsRoot + '/SalesInvoice/' + sourceId}>Original Sales Invoice {selectedNumber}</Link>}
+                  {!!shopeeRefund.items.length && <ul>{shopeeRefund.items.map((item, index) => <li key={index}>{item.sku} · Qty {item.quantity}
+                    {item.amount != null && ' · PHP ' + transactionNumber(String(item.amount))}</li>)}</ul>}
+                  <p>Choose the original invoice lines and review the adjustment before Save &amp; Send.</p>
+                </div>}
+                {!shopeeRefund && !order && openSources && (selectedNumber || !!pick.data?.length) && <div className="doc-actions">
                   <Button type="button" variant="light" onClick={() => { setSourceSearch(''); setPickerOpen(true) }}>
                     {selectedNumber ? 'Change source' : credit ? 'Choose Sales Invoice' : 'Choose Sales Order'}
                   </Button>
@@ -587,7 +610,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 {!order && <Tabs.Trigger value="delivery">Delivery</Tabs.Trigger>}
               </Tabs.List>
               <Tabs.Content value="items" className="doc-entry-tabpanel" data-document-tab="items" forceMount>
-                {sourcing === 'internal' && linked.data && <details key={sourceId} className="doc-source-options">
+                {sourcing === 'internal' && linked.data && <details key={sourceId} className="doc-source-options" open={shopeeRefund ? true : undefined}>
                   <summary>Available lines from {linked.data.document.number}</summary>
                   <ul className="doc-source-lines">{linked.data.lines.map(line => <li key={line.id}>
                     <div><strong>{line.itemCode}</strong> · {line.description}
@@ -707,7 +730,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               {(['salesperson', 'purchaseOrderReference'] as const).map((key, index) =>
                 <Field key={key} id={'doc-' + key} label={['Salesperson', 'Purchase order reference'][index]}>
                   <Input id={'doc-' + key} value={header[key]} maxLength={120} onChange={e => changeHeader(key, e.target.value)} /></Field>)}
-              <Field id="doc-externalReference" label="External reference"><Input id="doc-externalReference" value={header.externalReference} maxLength={120}
+              <Field id="doc-externalReference" label="External reference"><Input id="doc-externalReference" readOnly={!!shopeeRefund} value={header.externalReference} maxLength={120}
                 onChange={e => changeHeader('externalReference', e.target.value)} /></Field>
               {order && <>
                 <Field id="doc-requested-date" label="Requested delivery date"><Input id="doc-requested-date" type="date" value={header.requestedDeliveryDate}

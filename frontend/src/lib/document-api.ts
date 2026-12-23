@@ -2,6 +2,13 @@ export const documentTypes = ['SalesInvoice', 'CreditMemo', 'SalesOrder'] as con
 export type DocumentType = typeof documentTypes[number]
 export const documentLabels: Record<DocumentType, string> = { SalesInvoice: 'Sales Invoice', CreditMemo: 'Credit Memo', SalesOrder: 'Sales Order' }
 export const documentsRoot = '/portal/client/documents'
+
+export type ShopeeRefundReview = {
+  evidence: { shopId: string; orderId: string; returnId: string; amount: number }
+  status: string; ready: boolean; invoiceId: string | null; invoiceNumber: string | null
+  creditMemoId: string | null; message: string | null
+  items?: { sku: string; quantity: number; amount: number | null }[] | null
+}
 export const documentPath = (type: DocumentType, id: string, readOnly = false) => documentsRoot + '/' + type + '/' + id + (readOnly ? '?view=report' : '')
 export type Choice = { id: string; code: string; name: string }
 export type TemplateChoice = { id: string | null; name: string; version: number }

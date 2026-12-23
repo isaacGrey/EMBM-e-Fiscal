@@ -7,7 +7,7 @@ import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select, Ta
 import { api, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
 import {
   documentLabels, documentPath, documentsRoot, documentTypes, statusName, transactionNumber, type Choice, type DeliveryAttempt, type DocumentOptions,
-  type DocumentReceipt, type DocumentRegisterData, type DocumentType,
+  type DocumentReceipt, type DocumentRegisterData, type DocumentType, type ShopeeRefundReview,
 } from '@/lib/document-api'
 import { Reference } from './master-fields'
 import { DocumentForm } from './document-form'
@@ -34,6 +34,12 @@ export function DocumentsWorkspace({ base, companyPath, section, branch, grants 
   const type = documentTypes.find(item => item === view)
   const options = useQuery({ queryKey: [...queryRoot(base), 'options', type],
     queryFn: () => api<DocumentOptions>(base + '/' + type + '/options'), enabled: !!type, retry: false })
+  const shopeeOrder = params.get('shopeeOrder') ?? ''
+  const shopeeRefund = params.get('shopeeRefund') ?? ''
+  const refundEntry = type === 'CreditMemo' && selected === 'new' && !!(shopeeOrder || shopeeRefund)
+  const refund = useQuery({ queryKey: [...queryRoot(base), 'shopee-refund', shopeeOrder, shopeeRefund],
+    queryFn: () => api<ShopeeRefundReview>(base + '/shopee-refund/' + encodeURIComponent(shopeeOrder) + '/' + encodeURIComponent(shopeeRefund)),
+    enabled: refundEntry && options.data?.canWrite === true, retry: false, staleTime: 0 })
   if (view === 'numbering') return grants.includes('Company.Manage')
     ? <Numbering key={base + params.toString()} base={base} initialType={documentTypes.find(value => value === params.get('type'))}
       initialBranch={params.get('branch') ?? ''} initialDate={params.get('date') ?? ''} />
@@ -51,9 +57,22 @@ export function DocumentsWorkspace({ base, companyPath, section, branch, grants 
   }
   if (options.isPending) return <LoadingState label="Loading document options…" />
   if (options.isError) return <ErrorState>{errorMessage(options.error)}</ErrorState>
+  if (refundEntry && options.data.canWrite) {
+    if (refund.isPending) return <LoadingState label="Matching Shopee refund…" />
+    if (refund.isError) return <ErrorState>{errorMessage(refund.error)}</ErrorState>
+    if (!refund.data.ready || !refund.data.invoiceId) return <Card className="workspace-card doc-stack">
+      <h2>Shopee refund {refund.data.evidence.returnId}</h2><p>{refund.data.message}</p>
+      {refund.data.creditMemoId && <Link className="text-link" to={documentsRoot + '/CreditMemo/' + refund.data.creditMemoId}>View Credit Memo</Link>}
+      <Link className="text-link" to="/portal/client/integrations/shopee-sales">Back to Shopee sales</Link>
+    </Card>
+  }
   if (selected === 'new') return options.data.canWrite
-    ? <DocumentForm key={base + type + (branch ?? '') + (params.get('externalSource') ?? '') + (params.get('historicalInvoice') ?? '')} base={base} master={companyPath + '/master-data'} type={type} options={options.data}
-      branch={branch} canManageCompany={grants.includes('Company.Manage')} source={params.get('source') ?? ''} externalKey={params.get('externalSource') ?? ''} historicalReference={params.get('historicalInvoice') ?? ''} onCommitted={doc => navigate(documentsRoot + '/' + doc.type + '/' + doc.id, { replace: true })} />
+    ? <DocumentForm key={base + type + (branch ?? '') + (params.get('externalSource') ?? '') + (params.get('historicalInvoice') ?? '') + shopeeOrder + shopeeRefund}
+      base={base} master={companyPath + '/master-data'} type={type} options={options.data}
+      branch={branch} canManageCompany={grants.includes('Company.Manage')} source={refund.data?.invoiceId ?? params.get('source') ?? ''}
+      externalKey={refundEntry ? '' : params.get('externalSource') ?? ''} historicalReference={refundEntry ? '' : params.get('historicalInvoice') ?? ''}
+      shopeeRefund={refundEntry && refund.data ? { sourceOrderId: shopeeOrder, ...refund.data.evidence, items: refund.data.items ?? [] } : undefined}
+      onCommitted={doc => navigate(documentsRoot + '/' + doc.type + '/' + doc.id, { replace: true })} />
     : <ErrorState>Document creation is unavailable for this role.</ErrorState>
   if (selected) return <DocumentViewer key={selected} base={base} type={type} id={selected} options={options.data} readOnly={report} />
   return <Register key={base + type} base={base} master={companyPath + '/master-data'} type={type} options={options.data} report={report} />

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Billing;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
+using Embm.EFiscal.Api.Modules.Connect;
 using Embm.EFiscal.Api.Modules.MasterData;
 using Embm.EFiscal.Api.Modules.Reporting;
 using Embm.EFiscal.Api.Modules.Tenants;
@@ -26,6 +27,8 @@ internal static partial class DocumentEndpoints
         group.MapPost("/numbering/{type}", RejectClientNumbering);
         group.MapGet("/external-order/{key}", ExternalSource).WithMetadata(new CompanyActivity.TransientOperation());
         group.MapGet("/historical-credit/{reference:guid}", HistoricalSource).WithMetadata(new CompanyActivity.TransientOperation());
+        if (app.Environment.IsDevelopment())
+            group.MapGet("/shopee-refund/{source:guid}/{refund}", ShopeeRefund).WithMetadata(new CompanyActivity.TransientOperation());
         group.MapGet("/commit-result/{key}", RecoverCommit);
         group.MapGet("/{type}/options", Options);
         group.MapGet("/{type}/email-message", EmailMessage).WithMetadata(new CompanyActivity.TransientOperation());
@@ -119,14 +122,28 @@ internal static partial class DocumentEndpoints
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
         if (await Access(subscriber, company, Permission(type, true), http, db, ct) is not { } scope ||
-            !MayUseHistoricalInvoice(input, scope.Grant)) return TenantAccess.Missing();
+            !MayUseSource(input, scope.Grant)) return TenantAccess.Missing();
         try { return await execute(scope); }
         catch (MasterValidation error) { return Invalid(error); }
         catch (OverflowException) { return ApiSupport.Invalid("amount", "The document exceeds supported decimal limits."); }
     }
 
-    internal static bool MayUseHistoricalInvoice(DocumentInput input, TenantGrant grant) =>
-        input.HistoricalInvoiceReferenceId is null || grant.Grants.Contains(Coverage.References);
+    internal static bool MayUseSource(DocumentInput input, TenantGrant grant) =>
+        (input.HistoricalInvoiceReferenceId is null || grant.Grants.Contains(Coverage.References)) &&
+        (input.ShopeeRefund is null || MayUseShopeeRefund(grant));
+
+    internal static bool MayUseShopeeRefund(TenantGrant grant) => grant.Subscriber.DevelopmentFixture &&
+        grant.Grants.Contains("Integration.Manage") && grant.Grants.Contains(Permission("SalesInvoice", false)) &&
+        grant.Grants.Contains(Permission("CreditMemo", false));
+
+    private static async Task<IResult> ShopeeRefund(Guid subscriber, Guid company, Guid source, string refund, HttpContext http,
+        EfiscalDbContext db, ShopeeCreditMemos credits, CancellationToken ct)
+    {
+        if (await Access(subscriber, company, Permission("CreditMemo", true), http, db, ct) is not { } scope || !MayUseShopeeRefund(scope.Grant))
+            return TenantAccess.Missing();
+        var review = await credits.Review(subscriber, company, new(source, refund), ct);
+        return review is null ? TenantAccess.Missing() : Results.Ok(review);
+    }
 
     private static async Task<IResult> Commit(Guid subscriber, Guid company, string type, CommitInput input, HttpContext http, EfiscalDbContext db,
         DocumentCommitService service, CancellationToken ct)

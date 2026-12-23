@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
+using Embm.EFiscal.Api.Modules.Connect;
 using Embm.EFiscal.Api.Modules.MasterData;
 using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +11,7 @@ using static Embm.EFiscal.Api.Modules.Documents.DocumentRules;
 namespace Embm.EFiscal.Api.Modules.Documents;
 
 internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview calculation, MasterRegistry registry, DocumentRelationships relationships,
-    DocumentSettings settings, HistoricalCreditSource historicalCredits)
+    DocumentSettings settings, HistoricalCreditSource historicalCredits, ShopeeCreditMemos shopeeCredits)
 {
     public async Task<PreparedDocument> Prepare(Company company, Guid actor, string type, DocumentInput input, bool fixture, CancellationToken ct,
         bool canAuthorizeDiscount = false, bool committing = false)
@@ -67,6 +68,15 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             (historical.BranchId is null || historical.BranchId == branch!.Id),
             "historicalInvoiceReferenceId", "Complete, current original-invoice and adjustment evidence is required for this branch.");
         Need(type != "CreditMemo" || source is not null || historical is not null, "sourceDocumentId", "Select an original Sales Invoice.");
+        ShopeeCreditEvidence? shopeeRefund = null;
+        if (input.ShopeeRefund is { } refundInput)
+        {
+            Need(fixture && type == "CreditMemo" && source is not null, "shopeeRefund", "Use the matching posted Sales Invoice for this sandbox refund.");
+            var review = await shopeeCredits.Review(subscriber, companyId, refundInput, ct);
+            Need(review is { Ready: true } && review.InvoiceId == source!.Id,
+                "shopeeRefund", review?.Message ?? "Use the Sales Invoice matched to this paid Shopee refund.");
+            shopeeRefund = review!.Evidence;
+        }
         var external = await relationships.External(subscriber, companyId, input.ExternalOrderKey, ct);
         Need(external?.FinancialReview is null, "externalOrderKey", external?.FinancialReview ?? "");
         var tax = await db.TaxpayerProfiles.AsNoTracking().SingleAsync(x => x.SubscriberId == subscriber && x.CompanyId == companyId, ct);
@@ -202,6 +212,8 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
         document.CustomerCode = customer.Code;
         document.LineCount = document.Lines.Count;
         Accumulate(document);
+        Need(shopeeRefund is null || document.Total == shopeeRefund.Amount,
+            "shopeeRefund", "The gross Credit Memo total must equal the Shopee refund. Review marketplace vouchers, fees, and the original invoice lines.");
         CwtSnapshot? cwt = null;
         if (input.Cwt is { } withholding)
         {
@@ -230,12 +242,13 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
         var headerSnap = new DocumentHeader(Text(input.Remarks, 1000, "remarks"), Text(input.AdjustmentReason, 500, "adjustmentReason"),
             input.AdjustmentKind, input.RequestedDeliveryDate, Text(input.ShippingAddress, 600, "shippingAddress") ?? customer.ShippingAddress,
             Text(input.Salesperson, 120, "salesperson"), Text(input.PurchaseOrderReference, 120, "purchaseOrderReference"),
-            Text(input.ExternalReference, 120, "externalReference"), Text(input.WarehouseReference, 100, "warehouseReference"),
+            shopeeRefund is null ? Text(input.ExternalReference, 120, "externalReference") : "Shopee refund " + shopeeRefund.ReturnId,
+            Text(input.WarehouseReference, 100, "warehouseReference"),
             source?.Number ?? historical?.Number ?? external?.Number, term, exchange, headerCustom,
             external is null ? historical?.Evidence : new { external.Connector, external.Account, external.ExternalCompany, external.RecordId, external.SourceAt, external.Number, marketplace = external.Marketplace,
                 lines = external.Lines.Select(x => new { x.Key, x.Quantity, x.PreviouslyInvoiced }) }, ExactPdfUnitPrice: true,
             Cwt: cwt, StatutoryIdentity: identity, InvoicePermit: permitBlock is null ? permit : null, SalePayment: salePayment,
-            Class: classification, FixedWithholding: fixedSnapshot, CustomerReportFields: customerReportFields);
+            Class: classification, FixedWithholding: fixedSnapshot, CustomerReportFields: customerReportFields, ShopeeRefund: shopeeRefund);
         document.Snapshot = new FiscalDocumentSnapshot { SubscriberId = subscriber, CompanyId = companyId, DocumentId = document.Id,
             Parties = Freeze(new DocumentParties(seller, customer, branch.Code, branch.Name, branch.Address)), Header = Freeze(headerSnap),
             Templates = Freeze(templates), Delivery = Freeze(delivery), Numbering = Freeze(series is null ? null : new

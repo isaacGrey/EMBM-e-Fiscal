@@ -23,8 +23,19 @@ internal sealed class ShopeeSalesSync(ShopeeSandboxClient client, MarketplaceSal
             Refresh, actor, authorized, ct);
     }
 
-    private static ProviderOrder? Refresh(ProviderOrder prior, ProviderOrder incoming) =>
-        prior.Shopee is not null && (prior.Shopee.UpdatedAt > incoming.Shopee!.UpdatedAt ||
-            prior.Shopee == incoming.Shopee && prior.Status == incoming.Status && prior.Total == incoming.Total)
-            ? null : incoming with { Revision = prior.Revision + 1 };
+    private static ProviderOrder? Refresh(ProviderOrder prior, ProviderOrder incoming)
+    {
+        if (prior.Shopee is not { } current) return incoming with { Revision = prior.Revision + 1 };
+        var updated = current.UpdatedAt > incoming.Shopee!.UpdatedAt ? prior : incoming;
+        var originalRefunds = current.Refunds ?? [];
+        var refunds = originalRefunds.Concat(incoming.Shopee.Refunds ?? []).GroupBy(refund => refund.Id)
+            .Select(group => group.OrderByDescending(refund => refund.UpdatedAt).First())
+            .OrderBy(refund => refund.Id, StringComparer.Ordinal).ToArray();
+        var facts = updated.Shopee!;
+        if (current.UpdatedAt == facts.UpdatedAt && current.PaidAt == facts.PaidAt && prior.Status == updated.Status &&
+            prior.Total == updated.Total && originalRefunds.Length == refunds.Length && originalRefunds.Zip(refunds).All(pair =>
+                pair.First with { Items = null } == pair.Second with { Items = null } &&
+                (pair.First.Items ?? []).SequenceEqual(pair.Second.Items ?? []))) return null;
+        return updated with { Revision = prior.Revision + 1, Shopee = facts with { Refunds = refunds.Length == 0 ? null : refunds } };
+    }
 }

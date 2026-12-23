@@ -91,6 +91,7 @@ builder.Services.AddScoped<MasterImport>();
 builder.Services.AddSingleton<MasterImportProof>();
 builder.Services.AddScoped<FinancialPreview>();
 builder.Services.AddScoped<DocumentAssembly>();
+builder.Services.AddScoped<ShopeeCreditMemos>();
 if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Efiscal")))
     builder.Services.AddHostedService<ReportingOperationWorker>();
 builder.Services.AddScoped<DocumentCommitService>();
