@@ -13,12 +13,12 @@
 .doc-table table { width:100%; border-collapse:collapse; font-size:.875rem; white-space:nowrap; }
 .doc-table :is(th,td) { text-align:left; border-bottom:1px solid #e2e8f0; padding:.7rem .75rem; }
 .doc-table th { background:#f4f7fb; }
-.doc-register :is(select.control, .record-search-trigger.button) {
-  width: 100%; min-height: 42px; padding: 9px 11px;
+.doc-register :is(select.control, .record-search-trigger.button), .doc-core-terms .record-search-trigger.button {
+  width: 100%; min-width: 0; min-height: 42px; padding: 9px 11px;
   background: var(--desk-paper, #fff); border: 1px solid #cdd8e6; border-radius: 8px;
   color: var(--color-ink); font-size: 14px; font-weight: 400;
 }
-.doc-register .record-search-trigger.button { justify-content: space-between; }
+.doc-register .record-search-trigger.button, .doc-core-terms .record-search-trigger.button { justify-content: space-between; }
 .document-drilldown { cursor: pointer; }
 .document-drilldown:hover { background: var(--action-surface); }
 .transaction-register .document-drilldown { position: relative; }
@@ -64,7 +64,7 @@
 .doc-compact-header > .field:has(#doc-date) { grid-column: -2 / -1; }
 .doc-compact-header .control, .doc-compact-header .master-reference { width: 100%; }
 .doc-compact-header .doc-cwt-toggle { min-height: 2.3rem; font-size: .85rem; font-weight: 500; }
-.doc-core-terms .record-search-trigger { width: 100%; justify-content: space-between; }
+.doc-core-terms .field { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .doc-source-header { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); padding-inline: .1rem; }
 .doc-entry-tabs { min-width: 0; }
 .doc-entry-tablist { display: flex; flex-wrap: wrap; gap: .15rem .35rem; padding: .1rem .2rem 0; border-bottom: 1px solid var(--desk-line); }
