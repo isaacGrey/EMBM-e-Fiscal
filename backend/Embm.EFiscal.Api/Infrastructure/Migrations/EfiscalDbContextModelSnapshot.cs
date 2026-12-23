@@ -4880,6 +4880,9 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<bool?>("HasBranches")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Logo")
                         .HasColumnType("text");
 

@@ -158,9 +158,12 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         await Expect(Mutate(other, $"/api/workspace/{tenant}", new { name = "Foreign Edit" }, HttpMethod.Put), HttpStatusCode.NotFound);
         await Expect(Mutate(owner, $"/api/workspace/{tenant}", new { name = "Updated Synthetic Subscriber" }, HttpMethod.Put), HttpStatusCode.NoContent);
         Assert.Equal("Updated Synthetic Subscriber", (await Json(owner, $"/api/workspace/{tenant}")).GetProperty("name").GetString());
-        var company = await CreateCompany(owner, tenant, "MNL");
+        var company = await CreateCompany(owner, tenant, "MNL", hasBranches: false);
         var secondCompany = await CreateCompany(owner, tenant, "CEB");
         var outsider = await CreateCompany(other, otherTenant, "OTH");
+        var companyListPath = $"/api/workspace/{tenant}/companies";
+        Assert.All((await Json(owner, companyListPath)).GetProperty("companies").EnumerateArray(),
+            row => Assert.False(row.GetProperty("hasBranches").GetBoolean()));
         var ownerPath = $"/api/workspace/{tenant}/companies/{company}";
         var foreignPath = $"/api/workspace/{otherTenant}/companies/{outsider}";
         await Expect(owner.GetAsync(foreignPath), HttpStatusCode.NotFound);
@@ -176,6 +179,8 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         await Expect(Mutate(owner, ownerPath + "/branches", Branch("SUB")), HttpStatusCode.NotFound);
         using var branchResponse = await Mutate(provisioningVendor, vendorPath + "/branches", Branch("SUB"));
         Assert.Equal(HttpStatusCode.Created, branchResponse.StatusCode);
+        var companies = (await Json(owner, companyListPath)).GetProperty("companies").EnumerateArray();
+        Assert.Equal(company, Assert.Single(companies, row => row.GetProperty("hasBranches").GetBoolean()).GetProperty("id").GetGuid());
         var branch = (await branchResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         await Expect(other.GetAsync(ownerPath + "/branches/" + branch), HttpStatusCode.NotFound);
         await Expect(Mutate(owner, $"/api/workspace/{tenant}/context", new { companyId = secondCompany, branchId = branch }), HttpStatusCode.NotFound);
@@ -341,13 +346,17 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         var create = $"/api/vendor/onboarding/{tenant}/companies";
         var numbering = new[] { new FirstDocumentSeries("SalesInvoice", "SI-", 6, 51, ManilaToday()),
             new FirstDocumentSeries("CreditMemo", "CM-", 6, 1, ManilaToday()), new FirstDocumentSeries("SalesOrder", "SO-", 6, 1, ManilaToday()) };
-        var input = Form("VENDOR-SETUP") with { Logo = SampleCompanyLogo, Numbering = numbering };
+        var input = Form("VENDOR-SETUP") with { Logo = SampleCompanyLogo, Numbering = numbering, HasBranches = true };
         await Expect(Mutate(vendor, create, input with { Numbering = [numbering[0]] }), HttpStatusCode.BadRequest);
+        await Expect(Mutate(vendor, create, input with { HasBranches = false, Branch = Branch("ANNEX") }), HttpStatusCode.BadRequest);
         using var created = await Mutate(vendor, create, input);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var company = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var second = await CreateCompany(owner, tenant, "VENDOR-SECOND");
         var prefix = $"/api/workspace/{tenant}/companies/{company}";
+        var companies = (await Json(owner, $"/api/workspace/{tenant}/companies")).GetProperty("companies").EnumerateArray();
+        Assert.Equal(company, Assert.Single(companies, row => row.GetProperty("hasBranches").GetBoolean()).GetProperty("id").GetGuid());
+        Assert.Equal("HeadOffice", Assert.Single((await Json(owner, prefix + "/branches")).EnumerateArray()).GetProperty("type").GetString());
         Assert.Equal(SampleCompanyLogo, (await Json(owner, prefix)).GetProperty("company").GetProperty("logo").GetString());
         var series = (await Json(owner, prefix + "/documents/numbering")).GetProperty("series").EnumerateArray();
         Assert.Contains(series, x => x.GetProperty("type").GetString() == "SalesInvoice" && x.GetProperty("nextNumber").GetInt64() == 51);
@@ -656,10 +665,10 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         new TaxpayerInput("000000000", "VAT", "001", ManilaToday().AddDays(-1), null, null),
         new BranchInput("HeadOffice", "HQ", "Test Head Office", "Test location", null, null, null));
     private static BranchInput Branch(string code) => new("Branch", code, "Synthetic branch", "Test location", null, null, null);
-    private async Task<Guid> CreateCompany(HttpClient client, Guid subscriber, string code)
+    private async Task<Guid> CreateCompany(HttpClient client, Guid subscriber, string code, bool? hasBranches = null)
     {
         using var vendor = await ConnectorVendor(TenantEndpoints.OnboardClients);
-        using var response = await Mutate(vendor, $"/api/vendor/onboarding/{subscriber}/companies", Form(code));
+        using var response = await Mutate(vendor, $"/api/vendor/onboarding/{subscriber}/companies", Form(code) with { HasBranches = hasBranches });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var created = await response.Content.ReadFromJsonAsync<JsonElement>();
         var id = created.GetProperty("id").GetGuid();

@@ -98,9 +98,9 @@ function integrationTools(path: string, connections: Connection[], bridge: boole
   }
 }
 
-function WorkspaceNavigation({ subscriber, grants, section, onNavigate, checkout, connections, bridge }: {
+function WorkspaceNavigation({ subscriber, grants, section, onNavigate, checkout, connections, bridge, hasBranches }: {
   subscriber?: Subscriber; grants: string[]; section: string; onNavigate: () => void; checkout: boolean
-  connections: Connection[]; bridge: boolean
+  connections: Connection[]; bridge: boolean; hasBranches: boolean
 }) {
   const [expanded, setExpanded] = useState<string>()
   const visible = links.filter(link => {
@@ -108,6 +108,7 @@ function WorkspaceNavigation({ subscriber, grants, section, onNavigate, checkout
     if (link.path === 'documents') return grants.some(grant => ['Invoice.View', 'CreditMemo.View', 'SalesOrder.View'].includes(grant))
     if (link.path === 'reports') return grants.some(grant => ['Reports.View', 'Invoice.View', 'SalesOrder.View', 'CreditMemo.View'].includes(grant))
     if (!subscriber || link.billing && subscriber.roleId !== 'owner') return false
+    if (link.path === 'branches' && !hasBranches) return false
     if (link.path === 'subscription' && !checkout) return false
     if (subscriber.billing === 'manual' && link.billing && link.path !== 'credits') return false
     if (subscriber.roleId === 'client-operator')
@@ -203,10 +204,12 @@ function SubscriberWorkspace({ subscriber, active, section, connections, bridge,
   const base = '/workspace/' + subscriber.id
   const companyPath = base + '/companies/' + active?.companyId
   const query = useQuery({ queryKey: ['companies', base], queryFn: () => api<CompanyList>(base + '/companies') })
+  const canViewBranches = !!query.data?.companies.find(company => company.id === active?.companyId)?.hasBranches &&
+    query.data.permissions.includes('Branch.View')
   const details = useQuery({ queryKey: ['company', companyPath], queryFn: () => api<CompanyDetails>(companyPath), enabled: !!active })
   const branches = useQuery({ queryKey: ['branches', companyPath], queryFn: () => api<Branch[]>(companyPath + '/branches'), enabled: !!active })
   const rdos = useQuery({ queryKey: ['rdos', base], queryFn: () => api<RdoReference[]>(base + '/rdos'),
-    enabled: ['taxpayer', 'branches'].includes(section) })
+    enabled: section === 'taxpayer' || (section === 'branches' && canViewBranches) })
   async function refresh() {
     await Promise.all([query.refetch(), active ? details.refetch() : null, active ? branches.refetch() : null])
   }
@@ -223,6 +226,7 @@ function SubscriberWorkspace({ subscriber, active, section, connections, bridge,
   if (['subscriber', 'profile', 'security', 'company-setup', 'roles', 'team', 'integrations/bir', 'reporting', 'onboarding'].some(path => matchesSection(path, section)))
     return <Navigate replace to={root} />
   if (section === 'workstations') return <Navigate replace to={root + '/documents'} />
+  if (section === 'branches' && !canViewBranches) return <Navigate replace to={root + '/company'} />
   let content
   const [, integrationView, integrationId] = section.split('/')
   if (section.startsWith('integrations/') && integrationView !== 'marketplace' &&
@@ -399,7 +403,7 @@ function WorkspaceShell({ user }: { user: Session }) {
       <Brand />
       {company && <p className="workspace-company-name">{company.registeredName}</p>}
       <WorkspaceNavigation key={section} subscriber={subscriber} grants={companies.data?.permissions ?? []} section={section} checkout={checkout}
-        connections={connections.data?.items ?? []} bridge={connectedBridge}
+        connections={connections.data?.items ?? []} bridge={connectedBridge} hasBranches={company?.hasBranches === true}
         onNavigate={() => { if (window.matchMedia('(max-width: 760px)').matches) setNavigationVisible(false) }} />
     </aside>
     <div className="portal-main">

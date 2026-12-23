@@ -17,7 +17,8 @@ public sealed record BranchInput(string Type, string Code, string Name, string A
 public sealed record FirstDocumentSeries(string Type, string Prefix, int Digits, long InitialNumber, DateOnly EffectiveFrom);
 public sealed record CreateCompanyRequest(CompanyInput Company, TaxpayerInput Taxpayer, BranchInput Branch,
     string? Logo = null, FirstDocumentSeries[]? Numbering = null, Guid? OperationId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InvoicePermitInput? InvoicePermit = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InvoicePermitInput? InvoicePermit = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasBranches = null);
 public sealed record CompanyBrandingInput(string? Logo);
 public sealed record ContextRequest(Guid CompanyId, Guid? BranchId);
 public sealed record SubscriberInput(string Name);
@@ -220,7 +221,12 @@ public static partial class TenantEndpoints
         if (grant is null) return TenantAccess.Missing();
         var query = TenantAccess.Companies(db, subscriberId, http.UserId(), grant);
         var companies = await query.OrderBy(x => x.RegisteredName)
-            .Select(x => new { x.Id, x.Code, x.RegisteredName }).ToListAsync(ct);
+            .Select(x => new
+            {
+                x.Id, x.Code, x.RegisteredName,
+                HasBranches = x.HasBranches == true || db.Branches.Any(branch =>
+                    branch.SubscriberId == x.SubscriberId && branch.CompanyId == x.Id && branch.Type == "Branch")
+            }).ToListAsync(ct);
         return Results.Ok(new { companies, permissions = grant.Grants, canAddCompany = false });
     }
 
@@ -268,6 +274,8 @@ public static partial class TenantEndpoints
         if (ValidateCompany(input.Company) is { } companyError) return companyError;
         if (ValidateTax(input.Taxpayer) is { } taxError) return taxError;
         if (ValidateBranch(input.Branch) is { } branchError) return branchError;
+        if (input.HasBranches == false && input.Branch.Type != "HeadOffice")
+            return ApiSupport.Invalid("branch.type", "The location for a single-location company must be a head office.");
         if (!TemplateRules.ValidLogo(input.Logo)) return ApiSupport.Invalid("logo", TemplateRules.LogoSizeMessage);
         var numbering = input.Numbering ?? [];
         if (numbering.Length != 0 && (numbering.Length != 3 || numbering.Any(x => x is null) ||
@@ -329,7 +337,7 @@ public static partial class TenantEndpoints
 
         var binding = storage.Required ? CompanyDatabases.Bind(subscriberId, operation, requestHash!) : null;
         var company = new Company { Id = binding?.CompanyId ?? Guid.NewGuid(), SubscriberId = subscriberId,
-            CreatedAt = DateTimeOffset.UtcNow, ConfigurationStatus = ConfigurationStatus.Configured };
+            CreatedAt = DateTimeOffset.UtcNow, ConfigurationStatus = ConfigurationStatus.Configured, HasBranches = input.HasBranches };
         ApplyCompany(company, input.Company);
         company.Logo = input.Logo;
         var taxpayer = new TaxpayerProfile { SubscriberId = subscriberId, CompanyId = company.Id };

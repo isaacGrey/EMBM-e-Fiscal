@@ -52,6 +52,7 @@ public sealed class Company
     public string Address { get; set; } = "";
     public string Email { get; set; } = "";
     public string Phone { get; set; } = "";
+    public bool? HasBranches { get; set; }
     public ConfigurationStatus ConfigurationStatus { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }

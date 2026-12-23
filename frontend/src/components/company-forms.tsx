@@ -69,12 +69,14 @@ export function TaxpayerFields({ value, change, rdos }: { value: TaxpayerInput; 
   </>
 }
 
-export function BranchFields({ value, change, rdos }: { value: BranchInput; change: (value: BranchInput) => void; rdos: RdoReference[] }) {
+export function BranchFields({ value, change, rdos, headOfficeOnly = false }: {
+  value: BranchInput; change: (value: BranchInput) => void; rdos: RdoReference[]; headOfficeOnly?: boolean
+}) {
   const { requireClass, ...details } = value
   return <div className="form-grid">
-    <Field id="branch-type" label="Location Type"><Select id="branch-type" value={value.type} onChange={event => change({ ...value, type: event.target.value })}>
+    {!headOfficeOnly && <Field id="branch-type" label="Location Type"><Select id="branch-type" value={value.type} onChange={event => change({ ...value, type: event.target.value })}>
       <option value="HeadOffice">Head Office</option><option value="Branch">Branch</option>
-    </Select></Field>
+    </Select></Field>}
     <Fields prefix="branch" specs={branchFields} value={details} change={next => change({ ...next, requireClass })} />
     <RdoSelect id="branch-rdo" options={rdos} value={value.rdoCode} change={code => change({ ...value, rdoCode: code })} />
     <label className="connect-check"><input type="checkbox" checked={value.requireClass}
@@ -102,6 +104,7 @@ export function CompanyWizard({ path, rdos, complete, suggestedCompany, suggeste
   const [company, setCompany] = useState({ ...emptyCompany, ...suggestedCompany })
   const [taxpayer, setTaxpayer] = useState({ ...emptyTaxpayer, effectiveFrom: manilaDate(), ...suggestedTaxpayer })
   const [branch, setBranch] = useState({ ...emptyBranch, address: suggestedCompany?.address ?? '' })
+  const [hasBranches, setHasBranches] = useState(false)
   const [logo, setLogo] = useState<CompanyLogo | null>(() => suggestedLogo ? { dataUrl: suggestedLogo } : null)
   const [logoBlocked, setLogoBlocked] = useState(false)
   const [series, setSeries] = useState(initialSeries)
@@ -118,8 +121,9 @@ export function CompanyWizard({ path, rdos, complete, suggestedCompany, suggeste
     ['Taxpayer', taxpayer.tin + ' · ' + taxpayer.vatStatus],
     ['Registered RDO', taxpayer.rdoCode + ' · ' + (rdos.find(rdo => rdo.code === taxpayer.rdoCode)?.name ?? '')],
     ['Effective date', taxpayer.effectiveFrom],
-    ['Branch', branch.code + ' · ' + branch.name],
-    ['Branch address', branch.address],
+    ['Locations', hasBranches ? 'Company has branches' : 'Head office only'],
+    [branch.type === 'HeadOffice' ? 'Head office' : 'Branch', branch.code + ' · ' + branch.name],
+    ['Location address', branch.address],
     ['Company logo', logo?.width && logo.height ? `${logo.width} × ${logo.height} px` : logo ? 'Logo selected' : 'No logo selected'],
   ]
 
@@ -144,7 +148,7 @@ export function CompanyWizard({ path, rdos, complete, suggestedCompany, suggeste
     try {
       const numbering = series.map(({ type, prefix, digits, initialNumber }) => ({ type, prefix, digits, initialNumber, effectiveFrom: startDate }))
       const created = await api<CreatedCompany>(path + '/companies', 'POST', {
-        company, taxpayer, branch, logo: logo?.dataUrl ?? null, numbering, operationId,
+        company, taxpayer, branch, hasBranches, logo: logo?.dataUrl ?? null, numbering, operationId,
         invoicePermit: recordPermit && permit ? { ...permit, expectedRevision: 0 } : null,
       })
       complete(created)
@@ -162,7 +166,16 @@ export function CompanyWizard({ path, rdos, complete, suggestedCompany, suggeste
         <CompanyLogoField id="setup-company-logo" logo={logo} onChange={setLogo} onBlocked={setLogoBlocked} />
       </>}
       {index === 1 && <TaxpayerFields value={taxpayer} change={setTaxpayer} rdos={rdos} />}
-      {index === 2 && <BranchFields value={branch} change={setBranch} rdos={rdos} />}
+      {index === 2 && <>
+        <label className="connect-check"><input type="checkbox" checked={hasBranches}
+          onChange={event => {
+            setHasBranches(event.target.checked)
+            if (!event.target.checked) setBranch(current => ({ ...current, type: 'HeadOffice' }))
+          }} /> This company has branches</label>
+        <p className="content-note">{hasBranches ? 'Additional locations can be added from the vendor company record.' :
+          'Enter the head office details for this company’s transactions.'}</p>
+        <BranchFields value={branch} change={setBranch} rdos={rdos} headOfficeOnly={!hasBranches} />
+      </>}
       {index === 3 && <><dl className="workspace-definitions">{review.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         <h3>Document numbering</h3>
         <p>Set the initial series for each document type. Only EMBM vendor users can publish later revisions.</p>
@@ -194,7 +207,7 @@ export function CompanyWizard({ path, rdos, complete, suggestedCompany, suggeste
         </> : <p>You can enter the approved PTI later from the vendor company register.</p>}
       </>}
       {index === 4 && <>
-        <p>Company setup saves the company profile, first branch, and the three numbering series. The next step is to grant company access.</p>
+        <p>Company setup saves the company profile, initial location, and the three numbering series. The next step is to grant company access.</p>
         {recordPermit && permit && <p>Approved PTI {permit.permitNumber} · Valid {permit.validFrom} to {permit.validThrough}</p>}
       </>}
       {error && <ErrorState>{error}</ErrorState>}

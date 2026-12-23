@@ -57,6 +57,8 @@ Sales Invoices keep buyer-confirmed CWT, ID and signature in the Tax & discounts
 
 Use a vendor workspace sidebar on desktop and a scrollable navigation strip on narrow screens. Lead with Dashboard, Connection Requests, Companies, Client User Access, and Client Credits. Give frequently used API and BIR tools their own entries, with secondary tools grouped within the active workspace. Dashboard totals come from server monitoring. Place company setup and owner invitations next to their company context. Use scoped company names in the BIR portal and keep technical evidence in labelled, scrollable details. Preserve the customer’s original branding in document PDFs and delivery.
 
+In vendor company setup, use the branch checkbox to identify companies with additional locations. For a single-location company, capture the head office for transactions and omit the client’s Branches tab. Show Branches to authorized clients when the vendor selects the checkbox or adds a branch later.
+
 Group platform VAT, withholding, discount, and shared invoice settings in Fiscal Defaults. Show the published revision, label the pending choices, and provide a fictional PDF preview before publishing.
 
 In Client Credits, show each client's billing mode and allow billing administrators to set the PHP rate per posted Sales Invoice. Show invoice count and usage total by Philippine calendar month or year. Use the same review panel and confirmation dialog to show the charge before posting. In the client Company Audit Trail, support date, activity, user and transaction searches, link events to the original records and open request details on demand. The Excel action exports the filtered results across pages for authorized users, up to 1,000 events.
