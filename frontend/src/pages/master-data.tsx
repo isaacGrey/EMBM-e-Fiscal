@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { Tabs } from 'radix-ui'
 import { ArrowDown, ArrowUp, Plus } from 'lucide-react'
 import { Badge, Button, Dialog, DialogContent, DialogTrigger, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
@@ -24,14 +24,16 @@ export function MasterData({ base, section }: { base: string; section: string })
   if (menu.isPending) return <LoadingState label="Loading company master data…" />
   if (menu.isError) return <ErrorState>{errorMessage(menu.error)}</ErrorState>
   const data = menu.data
+  const areas = data.definitions.filter(item => item.key !== 'custom-fields')
   const calculation = section === 'calculator'
-  const withholding = section === 'withholding-reference' && data.definitions.some(item => item.key === 'ewt-codes')
+  const withholding = section === 'withholding-reference' && areas.some(item => item.key === 'ewt-codes')
   const withholdingChoices = data.fiscalChoices.filter(choice => choice.group === 'WHT')
-  const definition = data.definitions.find(item => item.key === section) ?? data.definitions[0]
+  const definition = areas.find(item => item.key === section) ?? areas[0]
   if (!definition) return <ErrorState>Master data is unavailable for this role.</ErrorState>
+  if (section === 'custom-fields') return <Navigate to={masterRoot + '/' + definition.key} replace />
   const selected = withholding ? section : definition.key
   const area = groupedAreas[selected] ?? selected
-  const sections = data.definitions.filter(item => item.key === area || groupedAreas[item.key] === area)
+  const sections = areas.filter(item => item.key === area || groupedAreas[item.key] === area)
     .map(item => ({ key: item.key, label: item.label }))
   if (area === 'ewt-codes') sections.push({ key: 'withholding-reference', label: 'Withholding references' })
   const content = withholding ? <section className="master-panel"><h2>Withholding Tax</h2>
@@ -48,10 +50,10 @@ export function MasterData({ base, section }: { base: string; section: string })
     <div className="master-navigation">
       <Field id="master-area" label="Master data area"><Select id="master-area" value={calculation ? section : area}
         onChange={event => navigate(masterRoot + '/' + event.target.value)}>
-        <optgroup label="Company records">{data.definitions.filter(item => !fiscalSetup.includes(item.key) &&
+        <optgroup label="Company records">{areas.filter(item => !fiscalSetup.includes(item.key) &&
           !groupedAreas[item.key] && (item.key !== 'dimensions' || area === 'dimensions')).map(item =>
           <option key={item.key} value={item.key}>{item.label}</option>)}</optgroup>
-        <optgroup label="Philippine tax and discount setup">{data.definitions.filter(item => fiscalSetup.includes(item.key)).map(item =>
+        <optgroup label="Philippine tax and discount setup">{areas.filter(item => fiscalSetup.includes(item.key)).map(item =>
           <option key={item.key} value={item.key}>{item.label}</option>)}
         </optgroup>
         {data.canCalculate && <option value="calculator">Calculation Preview</option>}

@@ -938,3 +938,5 @@ Master Data record dialogs expose Edit and Delete for authorized users. Delete d
 Transaction entry fills the available header columns and gives item, unit, discount, VAT, WHT and memo controls more room in the scrollable grid. The government transaction checkbox still applies the existing CWHT calculation. Terms & References places Salesperson before the other inputs. Line discounts remain available and the document-wide discount control was removed from entry. The frontend build passed.
 
 Grouped Master Data lists use tabs attached to the record panel, with keyboard navigation and direct URLs for each list. The frontend build passed.
+
+The standalone Custom Fields area is hidden from Master Data, and its old URL returns users to the first available record list. Authorized users still add fields from Customers, Items and Services, or a sales transaction’s Dimensions & Fields tab. The frontend build and an Edge fixture check passed.
