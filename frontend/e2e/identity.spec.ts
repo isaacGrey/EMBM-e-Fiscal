@@ -238,7 +238,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
       env: { ...process.env, ASPNETCORE_ENVIRONMENT: 'Development' }, stdio: 'pipe',
     })
     await page.reload()
-    await expect(page.getByText('Local workspace', { exact: true })).toBeVisible()
+    await expect(page.getByText('Evaluation workspace · Production use not authorized', { exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Waiting for company setup' })).toBeVisible()
     const clientCsrf = (await (await page.request.get('/api/auth/csrf')).json()).token
     const denied = await page.request.post('/api/vendor/onboarding/lookup', { data: { email }, headers: { 'X-EFiscal-CSRF': clientCsrf } })
@@ -331,7 +331,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
       stdio: 'pipe',
     })
     await page.reload()
-    await expect(page.getByText('Local workspace', { exact: true })).toBeVisible()
+    await expect(page.getByText('Evaluation workspace · Production use not authorized', { exact: true })).toBeVisible()
     const administratorEmail = 'company-admin-' + suffix() + '@example.test'
     await createCompany(page, 'MNL', 'Synthetic Manila Company', info.project.name + '-onboarding', administratorEmail)
     await page.getByRole('link', { name: 'Open company setup' }).click()

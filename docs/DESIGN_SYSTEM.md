@@ -8,7 +8,7 @@ The shared lockup is **EMBM EFiscal powered by AccountingSuite**. It uses the su
 
 ## Document workstations and records
 
-Use the existing workspace shell and responsive grid for company-scoped forms and registers. Keep document lines, calculated totals and the final action in separate sections. Use a confirmation dialog for Save & Send and place the official number in the permanent viewer after commitment. Allow wide tables to scroll within their labelled regions. Keep source references, the original PDF and independent accounting, delivery and regulatory statuses visible in the record. Mark locally committed documents as not for tax use and clearly identify previews as not issued.
+Use the existing workspace shell and responsive grid for company-scoped forms and registers. Keep document lines, calculated totals and the final action in separate sections. Use a confirmation dialog for Save & Send and place the official number in the permanent viewer after commitment. Allow wide tables to scroll within their labelled regions. Keep source references, the original PDF and independent accounting, delivery and regulatory statuses visible in the record. Identify previews as not issued. Display production authorization status in the local workspace.
 
 Place Document date at the trailing edge of the transaction header. Give shipping and billing addresses, remarks and adjustment reasons full-width rows below the shorter fields.
 

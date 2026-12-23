@@ -377,7 +377,7 @@ function WorkspaceShell({ user }: { user: Session }) {
       <Button variant="light" type="button" aria-expanded={showNavigation} aria-controls="client-navigation"
         onClick={() => setNavigationVisible(!showNavigation)}>{showNavigation ? 'Hide navigation' : 'Show navigation'}</Button>
       {company && <span className="workspace-context-name">{company.registeredName}</span>}
-      {subscriber?.developmentFixture && <Badge tone="warning">Local workspace</Badge>}</div>
+      {subscriber?.developmentFixture && <Badge tone="warning">Evaluation workspace · Production use not authorized</Badge>}</div>
       <div className="workspace-header-actions">
         {credits.data && <Badge>{credits.data.available.toLocaleString('en-PH')} credits remaining</Badge>}
         <details className="workspace-account-menu" ref={accountMenu}>
