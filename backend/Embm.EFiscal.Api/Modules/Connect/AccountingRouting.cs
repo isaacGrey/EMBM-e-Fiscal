@@ -40,6 +40,8 @@ internal sealed class AccountingRouting(EfiscalDbContext db, ConnectionRuntime r
         if (profile.Connection.ExternalAccountId is { } account && Guid.TryParseExact(account, "N", out var registrationId) &&
             await db.Connectors.AnyAsync(x => x.Id == profile.Connection.ConnectorId && x.Code == AccountingSuiteRegistration.Code, ct))
         {
+            if (!await IntegrationRequests.Allowed(db, document.SubscriberId, document.CompanyId, AccountingSuiteRegistration.Code, ct))
+            { Update("AwaitingConnection"); return; }
             var bridge = await db.DesktopAgentRegistrations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == registrationId &&
                 x.SubscriberId == document.SubscriberId && x.CompanyId == document.CompanyId && x.RevokedAt == null, ct);
             if (BridgeProtocol.Entity(document.Type) is null ||

@@ -135,6 +135,7 @@ public sealed class EfiscalDbContext(DbContextOptions<EfiscalDbContext> options)
         MasterModel.Configure(b);
         DocumentModel.Configure(b);
         ConnectModel.Configure(b);
+        IntegrationRequests.Configure(b);
         MappingModel.Configure(b);
         ExecutionModel.Configure(b);
         SyncModel.Configure(b);

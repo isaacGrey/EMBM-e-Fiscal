@@ -16,7 +16,7 @@ internal static partial class ClientConnectEndpoints
     private static async Task<IResult> TikTokSales(Guid subscriber, Guid company, DateOnly? from, DateOnly? through,
         HttpContext http, EfiscalDbContext db, TikTokSandboxClient client, IConfiguration configuration, CancellationToken ct)
     {
-        if (!MockAccess(http)) return TenantAccess.Missing();
+        if (!MockAccess(http) || !await IntegrationRequests.Allowed(db, subscriber, company, "tiktok", ct)) return TenantAccess.Missing();
         var shops = client.Shops(subscriber, company);
         if (shops.Length == 0) return Results.Ok(new { enabled = false });
         var (start, end) = SandboxSalesDates(from, through);

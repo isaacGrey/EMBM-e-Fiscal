@@ -7,7 +7,7 @@ internal sealed class ShopeeSalesSync(ShopeeSandboxClient client, MarketplaceSal
     public async Task<MarketplaceSalesSyncResult?> Run(Guid subscriber, Guid company, ShopeeShop shop,
         DateOnly from, DateOnly through, Guid? actor, Func<CancellationToken, Task<bool>> authorized, CancellationToken ct)
     {
-        var version = await store.ActiveVersion("shopee", ct);
+        var version = await store.ApprovedVersion(subscriber, company, "shopee", ct);
         if (version is null) return null;
         ProviderOrder[] orders;
         try

@@ -35,7 +35,8 @@ internal static partial class ClientConnectEndpoints
         EfiscalDbContext db, LazadaSandboxClient client, IDataProtectionProvider protection, CancellationToken ct)
     {
         var sellers = client.Sellers(subscriber, company);
-        if (!MockAccess(http) || sellers.Length == 0 || await LazadaVersion(runtime, ct) is null) return TenantAccess.Missing();
+        if (!MockAccess(http) || sellers.Length == 0 || !await IntegrationRequests.Allowed(db, subscriber, company, LazadaCode, ct) ||
+            await LazadaVersion(runtime, ct) is null) return TenantAccess.Missing();
         http.Response.Headers.CacheControl = "no-store";
         var links = await LazadaLinks(runtime, subscriber, company).AsNoTracking().Where(row => sellers.Contains(row.ExternalResourceId))
             .ToDictionaryAsync(row => row.ExternalResourceId, ct);
@@ -53,9 +54,10 @@ internal static partial class ClientConnectEndpoints
     }
 
     private static async Task<IResult> StartLazadaAuthorization(Guid subscriber, Guid company, string seller, HttpContext http,
-        ConnectionRuntime runtime, LazadaSandboxClient client, IDataProtectionProvider protection, CancellationToken ct)
+        EfiscalDbContext db, ConnectionRuntime runtime, LazadaSandboxClient client, IDataProtectionProvider protection, CancellationToken ct)
     {
-        if (!MockAccess(http) || !client.Sellers(subscriber, company).Contains(seller) || await LazadaVersion(runtime, ct) is null)
+        if (!MockAccess(http) || !client.Sellers(subscriber, company).Contains(seller) ||
+            !await IntegrationRequests.Allowed(db, subscriber, company, LazadaCode, ct) || await LazadaVersion(runtime, ct) is null)
             return TenantAccess.Missing();
         var state = LazadaState(protection, client, subscriber, company, http.UserId(), seller).Protect("authorize", TimeSpan.FromMinutes(30));
         http.Response.Headers.CacheControl = "no-store";
@@ -67,6 +69,7 @@ internal static partial class ClientConnectEndpoints
         EfiscalDbContext db, ConnectionRuntime runtime, LazadaSandboxClient client, IDataProtectionProvider protection, CancellationToken ct)
     {
         if (!MockAccess(http) || !client.Sellers(subscriber, company).Contains(seller) ||
+            !await IntegrationRequests.Allowed(db, subscriber, company, LazadaCode, ct) ||
             await LazadaVersion(runtime, ct) is not { } version) return TenantAccess.Missing();
         if (client.ReadCallback(input.CallbackUrl?.Trim()) is not { } callback ||
             !ValidLazadaState(LazadaState(protection, client, subscriber, company, http.UserId(), seller), callback.State))
@@ -101,7 +104,8 @@ internal static partial class ClientConnectEndpoints
     private static async Task<IResult> LazadaRefresh(Guid subscriber, Guid company, string seller, HttpContext http,
         EfiscalDbContext db, ConnectionRuntime runtime, LazadaSandboxClient client, IDataProtectionProvider protection, CancellationToken ct)
     {
-        if (!MockAccess(http) || !client.Sellers(subscriber, company).Contains(seller) || await LazadaVersion(runtime, ct) is null ||
+        if (!MockAccess(http) || !client.Sellers(subscriber, company).Contains(seller) ||
+            !await IntegrationRequests.Allowed(db, subscriber, company, LazadaCode, ct) || await LazadaVersion(runtime, ct) is null ||
             await LazadaLinks(runtime, subscriber, company).SingleOrDefaultAsync(row => row.ExternalResourceId == seller && row.Status == LazadaAuthorizationOnly, ct) is not { } link)
             return TenantAccess.Missing();
         var credential = await LazadaCredential(db, link, ct);

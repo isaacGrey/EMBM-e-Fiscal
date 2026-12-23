@@ -24,6 +24,7 @@ import { VendorConnectionRequests } from './vendor-connection-requests'
 import { VendorOfficialEmail } from './vendor-official-email'
 import { VendorRegulatorySchemas } from './vendor-regulatory-schemas'
 import { VendorTaxpayerReview } from './vendor-taxpayer-review'
+import { VendorIntegrationRequests } from './vendor-integration-requests'
 import './workspace.css'
 import './vendor-workspace.css'
 
@@ -32,6 +33,7 @@ const navigation = [
   ['Operations', [
     ['', 'Dashboard', LayoutDashboard],
     ['connection-requests', 'Connection Requests', Inbox],
+    ['integration-requests', 'Integration Requests', Plug],
     ['companies', 'Companies', Building2],
     ['client-users', 'Client User Access', Users],
     ['subscribers', 'Client Accounts', Users],
@@ -98,7 +100,7 @@ function VendorConsole({ user }: { user: Session }) {
     ?? tools.find(tool => section === tool.section)?.title ?? 'Super Admin workspace'
   const platform = tools.some(tool => tool.section === section && section !== 'connectors')
   const allowed = (path: string) => {
-    if (path === 'client-users' || path === 'connection-requests') return canOnboard
+    if (path === 'client-users' || path === 'connection-requests' || path === 'integration-requests') return canOnboard
     if (path === 'connectors') return canConnect
     if (path === 'bir-access') return canAssignBir
     if (path === 'fiscal-defaults') return has('FiscalDefaults.Manage')
@@ -123,6 +125,9 @@ function VendorConsole({ user }: { user: Session }) {
       break
     case 'connection-requests':
       content = canOnboard ? <VendorConnectionRequests canManageEmail={canManageEmail} /> : <ErrorState>Company onboarding permission is required.</ErrorState>
+      break
+    case 'integration-requests':
+      content = canOnboard ? <VendorIntegrationRequests /> : <ErrorState>Company onboarding permission is required.</ErrorState>
       break
     case 'companies':
       if (params.has('create') || params.has('details')) {

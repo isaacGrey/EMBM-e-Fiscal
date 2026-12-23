@@ -1426,6 +1426,53 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                     b.ToTable("ExternalDocumentIdentities");
                 });
 
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.Connect.IntegrationRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ConnectorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RequestedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<Guid>("SubscriberId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConnectorId");
+
+                    b.HasIndex("Status", "RequestedAt");
+
+                    b.HasIndex("SubscriberId", "CompanyId", "ConnectorId")
+                        .IsUnique();
+
+                    b.ToTable("IntegrationRequests", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_IntegrationRequests_Status", "\"Status\" IN ('Pending','Approved','Declined')");
+                        });
+                });
+
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.Connect.MappingProfile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4352,7 +4399,7 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
 
                             t.HasCheckConstraint("CK_RegulatorySchema_Integrity", "length(\"Sha256\") = 64 AND (\"EffectiveUntil\" IS NULL OR \"EffectiveUntil\" > \"EffectiveFrom\")");
 
-                            t.HasCheckConstraint("CK_RegulatorySchema_Use", "(\"Classification\" = 'InternalCanonical' AND \"Environment\" = 'Internal' AND \"Verification\" = 'InternalOnly') OR\r\n(\"Classification\" = 'DevelopmentSimulation' AND \"Environment\" = 'Development' AND \"Verification\" = 'InternalOnly') OR\r\n(\"Classification\" IN ('FutureOfficialCertification','FutureOfficialProduction') AND \"Environment\" = 'Disabled' AND \"Verification\" = 'Unverified')");
+                            t.HasCheckConstraint("CK_RegulatorySchema_Use", "(\"Classification\" = 'InternalCanonical' AND \"Environment\" = 'Internal' AND \"Verification\" = 'InternalOnly') OR\n(\"Classification\" = 'DevelopmentSimulation' AND \"Environment\" = 'Development' AND \"Verification\" = 'InternalOnly') OR\n(\"Classification\" IN ('FutureOfficialCertification','FutureOfficialProduction') AND \"Environment\" = 'Disabled' AND \"Verification\" = 'Unverified')");
                         });
 
                     b.HasData(
@@ -7138,6 +7185,24 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .HasPrincipalKey("SubscriberId", "CompanyId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Embm.EFiscal.Api.Modules.Connect.IntegrationRequest", b =>
+                {
+                    b.HasOne("Embm.EFiscal.Api.Modules.Connect.Connector", "Connector")
+                        .WithMany()
+                        .HasForeignKey("ConnectorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Embm.EFiscal.Api.Modules.Tenants.Company", null)
+                        .WithMany()
+                        .HasForeignKey("SubscriberId", "CompanyId")
+                        .HasPrincipalKey("SubscriberId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Connector");
                 });
 
             modelBuilder.Entity("Embm.EFiscal.Api.Modules.Connect.MappingProfile", b =>

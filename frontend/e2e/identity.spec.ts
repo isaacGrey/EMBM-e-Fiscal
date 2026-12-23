@@ -85,6 +85,36 @@ async function workspaceLink(page: Page, name: string, group?: string) {
   await navigation.getByRole('link', { name, exact: true }).click()
 }
 
+async function approveMarketplaceIntegration(client: Page, connector: string) {
+  const vendorEmail = process.env.EFISCAL_PHASE7_VENDOR_EMAIL
+  const vendorPassword = process.env.EFISCAL_PHASE7_VENDOR_PASSWORD
+  test.skip(!vendorEmail || !vendorPassword, 'Integration approval requires the local vendor fixture.')
+  const { active } = await (await client.request.get('/api/workspace')).json()
+  const root = `/api/workspace/${active.subscriberId}/companies/${active.companyId}/connect`
+  const token = (await (await client.request.get('/api/auth/csrf')).json()).token
+  const request = await client.request.post(root + '/catalog/' + connector + '/request', { headers: { 'X-EFiscal-CSRF': token } })
+  expect(request.ok(), await request.text()).toBeTruthy()
+  const { id, status } = await request.json()
+  if (status === 'Approved') return
+  const context = await client.context().browser()!.newContext({ baseURL: new URL(client.url()).origin })
+  try {
+    const vendor = await context.newPage()
+    await vendor.goto('/admin/sign-in')
+    await vendor.getByLabel('Administrator email').fill(vendorEmail!)
+    await vendor.getByLabel('Password', { exact: true }).fill(vendorPassword!)
+    await vendor.getByRole('button', { name: 'Sign In', exact: true }).click()
+    await expect(vendor).toHaveURL(/\/portal\/admin$/)
+    const queue = '/api/vendor/onboarding/integration-requests'
+    const { items } = await (await vendor.request.get(queue)).json()
+    const row = items.find((record: { id: string }) => record.id === id)
+    expect(row).toBeDefined()
+    const csrf = (await (await vendor.request.get('/api/auth/csrf')).json()).token
+    const result = await vendor.request.post(queue + '/' + id + '/decision', { headers: { 'X-EFiscal-CSRF': csrf },
+      data: { status: 'Approved', requestedAt: row.requestedAt } })
+    expect(result.status(), await result.text()).toBe(204)
+  } finally { await context.close() }
+}
+
 async function createCompany(client: Page, code: string, name: string, screenshot?: string, administratorEmail?: string) {
   const vendorEmail = process.env.EFISCAL_PHASE7_VENDOR_EMAIL
   const vendorPassword = process.env.EFISCAL_PHASE7_VENDOR_PASSWORD
@@ -787,12 +817,14 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(navigation.getByRole('link', { name: 'Field Mapping', exact: true })).toBeVisible()
     await navigation.getByRole('link', { name: 'Integration Marketplace', exact: true }).click()
     await owner.getByLabel('Search integrations').fill('AccountingSuite')
-    await owner.getByRole('link', { name: 'View Details for AccountingSuite / 1C' }).click()
+    await owner.getByRole('link', { name: 'Connection guide for AccountingSuite / 1C' }).click()
+    await expect(owner.getByRole('button', { name: 'Request integration for AccountingSuite / 1C' })).toBeVisible()
+    await expect(owner.getByRole('heading', { name: 'How to connect AccountingSuite / 1C' })).toBeVisible()
+    await approveMarketplaceIntegration(owner, 'accountingsuite')
+    await owner.reload()
     await expect(owner.getByText('1 per subscriber account', { exact: true })).toBeVisible()
     await expect(owner.getByText('Available for testing', { exact: true })).toBeVisible()
     await expect(owner.getByRole('link', { name: 'Review subscription' })).toHaveAttribute('href', '/portal/client/subscription')
-    await owner.getByText('How to connect AccountingSuite', { exact: true }).click()
-    await expect(owner.getByRole('heading', { name: 'Prepare your test database' })).toBeVisible()
     await expect(owner.getByRole('heading', { name: 'AccountingSuite test connection' })).toBeVisible()
     await expect(owner.getByLabel('Windows bridge public key fingerprint')).toBeVisible()
     await page.goto(await emailLink(administratorEmail, 'Your eFiscal invitation'))
@@ -1244,13 +1276,13 @@ test.describe('PostgreSQL identity and onboarding', () => {
     const wallet = '/api/billing/subscribers/' + active.subscriberId + '/summary'
     const starting = (await (await page.request.get(wallet)).json()).wallet.available
     await workspaceLink(page, 'Integration Marketplace', 'Integrations')
-    await page.getByLabel('Category', { exact: true }).selectOption('E-Commerce')
+    await page.getByRole('tab', { name: 'E-commerce', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Shopee Philippines' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'MYOB Business' })).toHaveCount(0)
-    await page.getByLabel('Category', { exact: true }).selectOption('')
+    await page.getByRole('tab', { name: 'Accounting', exact: true }).click()
     await capture(page, info.project.name + '-integration-marketplace')
     await page.getByLabel('Search integrations').fill(name)
-    await page.getByRole('link', { name: 'View Details for ' + name }).click()
+    await page.getByRole('link', { name: 'Connection guide for ' + name }).click()
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
 
     async function activate(resource: string, commerce: boolean) {
@@ -1267,7 +1299,9 @@ test.describe('PostgreSQL identity and onboarding', () => {
       await page.getByRole('button', { name: 'Activate connection' }).click()
       await expect(page.getByText('Connected', { exact: true })).toBeVisible()
     }
-    await page.getByRole('link', { name: 'Connect', exact: true }).click()
+    await approveMarketplaceIntegration(page, tag)
+    await page.reload()
+    await page.getByRole('link', { name: 'Set up approved connection', exact: true }).click()
     await activate('Demo Manila Company File', false)
     await page.getByLabel('External Sales Order number').fill('1001')
     await page.getByRole('button', { name: 'Find Sales Orders' }).click()
@@ -1277,8 +1311,12 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await expect(page.getByText(/EXT-SO-MNL-1001/)).toBeVisible()
 
     await workspaceLink(page, 'Integration Marketplace', 'Integrations')
+    await page.getByRole('tab', { name: 'E-commerce', exact: true }).click()
     await page.getByLabel('Search integrations').fill('Development Commerce')
-    await page.getByRole('link', { name: 'Connect Development Commerce' }).click()
+    await page.getByRole('link', { name: 'Connection guide for Development Commerce' }).click()
+    await approveMarketplaceIntegration(page, 'development-commerce')
+    await page.reload()
+    await page.getByRole('link', { name: 'Set up approved connection', exact: true }).click()
     await activate('Demo Manila Store', true)
     const storeConnectionUrl = page.url()
     await workspaceLink(page, 'My Connections', 'Integrations')
@@ -1378,6 +1416,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     } }, 'PUT')
 
     const connect = company + '/connect'
+    await approveMarketplaceIntegration(page, 'development-accounting')
     const declared = await mutate(connect + '/catalog/development-accounting/authorize')
     const link = await mutate(connect + '/connections', { versionId: declared.versionId, proof: declared.proof, resourceId: 'sample-company-mnl',
       name: 'Accounting fixture', branchId: active.branchId })
@@ -1639,6 +1678,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     const connect = company + '/connect'
     const reconciliation = connect + '/reconciliation'
     async function bind(code: string, resourceId: string, mapping = {}) {
+      await approveMarketplaceIntegration(page, code)
       const auth = await mutate(connect + '/catalog/' + code + '/authorize', {})
       const link = await mutate(connect + '/connections', { versionId: auth.versionId, proof: auth.proof, resourceId, name: resourceId, branchId })
       const endpoint = connect + '/connections/' + link.id

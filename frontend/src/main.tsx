@@ -89,6 +89,7 @@ function App() {
         {['subscribers', 'connection-requests', 'companies', 'client-users', 'subscriptions', 'credits', 'bir-access', 'fiscal-defaults', 'system', 'security', 'platform', 'official-email'].map(section =>
           <Route key={section} path={'/portal/admin/' + section} element={<VendorWorkspace />} />)}
         <Route path="/portal/admin/access" element={<VendorWorkspace />} />
+        <Route path="/portal/admin/integration-requests" element={<VendorWorkspace />} />
         <Route path="/portal/admin/bir-connector" element={<VendorWorkspace />} />
         <Route path="/portal/admin/taxpayer-review" element={<VendorWorkspace />} />
         <Route path="/portal/admin/accreditation" element={<VendorWorkspace />} />

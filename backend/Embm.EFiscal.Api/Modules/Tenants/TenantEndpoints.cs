@@ -62,6 +62,7 @@ public static partial class TenantEndpoints
         onboarding.MapPost("/lookup", FindOnboardingSubscribers);
         onboarding.MapGet("/requests/{id:guid}/setup", ConnectionRequests.Setup);
         ConnectionRequests.MapVendor(onboarding);
+        Modules.Connect.IntegrationRequests.MapVendor(onboarding);
         InvoicePermits.Map(onboarding);
         Modules.Documents.DocumentEndpoints.MapVendorNumbering(onboarding);
         onboarding.MapPost("/{subscriberId:guid}/companies", CreateCompany);

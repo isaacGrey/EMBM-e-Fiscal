@@ -7,7 +7,7 @@ internal sealed class TikTokSalesSync(TikTokSandboxClient client, MarketplaceSal
     public async Task<MarketplaceSalesSyncResult?> Run(Guid subscriber, Guid company, TikTokShopBinding shop,
         DateOnly start, DateOnly end, Guid? actor, Func<CancellationToken, Task<bool>> authorized, CancellationToken ct)
     {
-        var version = await store.ActiveVersion("tiktok", ct);
+        var version = await store.ApprovedVersion(subscriber, company, "tiktok", ct);
         if (version is null) return null;
 
         ProviderOrder[] remote;

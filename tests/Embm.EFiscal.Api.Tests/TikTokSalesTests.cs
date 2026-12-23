@@ -24,6 +24,8 @@ public sealed partial class IdentityTenantTests
         await Login(setupB, second.Email, _password);
         var companyA = await CreateCompany(setupA, first.Tenant, "TIKTOK-A");
         var companyB = await CreateCompany(setupB, second.Tenant, "TIKTOK-B");
+        await ApproveIntegration(setupA, $"/api/workspace/{first.Tenant}/companies/{companyA}/connect", "tiktok");
+        await ApproveIntegration(setupB, $"/api/workspace/{second.Tenant}/companies/{companyB}/connect", "tiktok");
         var date = ManilaToday();
         var transport = new TikTokFixtureTransport(date);
         var config = new Dictionary<string, string?> {

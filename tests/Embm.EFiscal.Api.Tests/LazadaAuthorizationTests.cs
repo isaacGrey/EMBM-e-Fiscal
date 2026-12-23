@@ -34,6 +34,8 @@ public sealed partial class IdentityTenantTests
         var sellerIdA = Random.Shared.NextInt64(1_000_000_000, 9_000_000_000).ToString(CultureInfo.InvariantCulture);
         var sellerIdB = Random.Shared.NextInt64(10_000_000_000, 90_000_000_000).ToString(CultureInfo.InvariantCulture);
         await Expect(setupA.GetAsync(a + "/lazada/authorization"), HttpStatusCode.NotFound);
+        await ApproveIntegration(setupA, a, "lazada");
+        await ApproveIntegration(setupB, b, "lazada");
         var config = new Dictionary<string, string?>
         {
             ["LazadaSandbox:Enabled"] = "true", ["LazadaSandbox:AppKey"] = "fixture-app", ["LazadaSandbox:AppSecret"] = "fixture-secret",

@@ -163,6 +163,6 @@ internal static class AccountingSuiteBridge
     {
         var subscriber = await db.Subscribers.AsNoTracking().SingleOrDefaultAsync(x =>
             x.Id == row.SubscriberId && x.DevelopmentFixture && x.Status == CommercialStatus.Active, ct);
-        return subscriber is not null && await runtime.AccountingSuiteAllowed(subscriber, await runtime.Plan(row.SubscriberId, ct), ct);
+        return subscriber is not null && await runtime.AccountingSuiteAllowed(subscriber, row.CompanyId, await runtime.Plan(row.SubscriberId, ct), ct);
     }
 }

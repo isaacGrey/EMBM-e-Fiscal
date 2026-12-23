@@ -50,7 +50,9 @@ internal static partial class ClientConnectEndpoints
         if (!MockAccess(http)) return TenantAccess.Missing();
         var registrations = await BridgeScope(db, subscriber, company).AsNoTracking()
             .OrderByDescending(x => x.RegisteredAt).Take(100).ToArrayAsync(ct);
-        return Results.Ok(new { items = registrations.Select(BridgeView), runtimeAvailable = false, readOnlyBridgeAvailable = true });
+        var approved = await IntegrationRequests.Allowed(db, subscriber, company, AccountingSuiteRegistration.Code, ct);
+        return Results.Ok(new { items = registrations.Where(row => approved || !AccountingSuiteBridge.Installed(row)).Select(BridgeView),
+            runtimeAvailable = false, readOnlyBridgeAvailable = true });
     }
 
     private static async Task<IResult> RegisterBridge(Guid subscriber, Guid company, BridgeRegistrationInput input, HttpContext http,
@@ -74,7 +76,7 @@ internal static partial class ClientConnectEndpoints
         }).ToArray();
         Require(adapters.Select(x => x.code).Distinct().Count() == adapters.Length, "Adapter codes must be unique.");
         if (adapters.Any(x => x.code == AccountingSuiteRegistration.Code) &&
-            (!Grant(http).IsOwner || !await runtime.AccountingSuiteAllowed(Grant(http).Subscriber, await runtime.Plan(subscriber, ct), ct)))
+            (!Grant(http).IsOwner || !await runtime.AccountingSuiteAllowed(Grant(http).Subscriber, company, await runtime.Plan(subscriber, ct), ct)))
             return TenantAccess.Missing();
         var scope = BridgeScope(db, subscriber, company);
         if (await scope.AnyAsync(x => x.PublicKeyFingerprint == fingerprint, ct))
@@ -115,7 +117,7 @@ internal static partial class ClientConnectEndpoints
         HttpContext http, EfiscalDbContext db, ConnectionRuntime runtime, CancellationToken ct)
     {
         if (!MockAccess(http) || !Grant(http).IsOwner ||
-            !await runtime.AccountingSuiteAllowed(Grant(http).Subscriber, await runtime.Plan(subscriber, ct), ct))
+            !await runtime.AccountingSuiteAllowed(Grant(http).Subscriber, company, await runtime.Plan(subscriber, ct), ct))
             return TenantAccess.Missing();
         var row = await BridgeScope(db, subscriber, company).SingleOrDefaultAsync(x => x.Id == id && x.RevokedAt == null, ct);
         if (row is null || !AccountingSuiteBridge.Installed(row)) return TenantAccess.Missing();

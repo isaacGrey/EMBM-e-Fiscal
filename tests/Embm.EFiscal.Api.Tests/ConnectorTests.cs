@@ -273,9 +273,10 @@ public sealed partial class IdentityTenantTests
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    private static async Task<Guid> BindFixture(HttpClient owner, DocumentFixture f, string code, string resource)
+    private async Task<Guid> BindFixture(HttpClient owner, DocumentFixture f, string code, string resource)
     {
         var path = ConnectPath(f);
+        await ApproveIntegration(owner, path, code);
         var authorized = await RequestJson(owner, path + "/catalog/" + code + "/authorize", new { });
         Assert.Contains(authorized.GetProperty("account").GetProperty("resources").EnumerateArray(), x => x.GetProperty("id").GetString() == resource);
         using var response = await Mutate(owner, path + "/connections", new { versionId = authorized.GetProperty("versionId").GetGuid(),

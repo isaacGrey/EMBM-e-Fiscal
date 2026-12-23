@@ -16,6 +16,7 @@ internal sealed class ShopeeCreditMemos(EfiscalDbContext db, IConfiguration conf
     public async Task<ShopeeCreditReview?> Review(Guid subscriber, Guid company, ShopeeRefundInput input, CancellationToken ct)
     {
         if (input.ReturnId is not { Length: > 0 and <= 40 } || !input.ReturnId.All(char.IsAsciiLetterOrDigit)) return null;
+        if (!await IntegrationRequests.Allowed(db, subscriber, company, "shopee", ct)) return null;
         var order = await db.SourceOrders.AsNoTracking().Include(row => row.Connection).ThenInclude(link => link.Version)
             .ThenInclude(version => version.Connector).SingleOrDefaultAsync(row => row.SubscriberId == subscriber &&
                 row.CompanyId == company && row.Id == input.SourceOrderId && row.Connection.ExternalAccountId == ShopeeSandboxClient.Account &&

@@ -12,12 +12,16 @@ internal sealed class MarketplaceSalesStore(EfiscalDbContext db, ConnectionRunti
         runtime.Catalog().AsNoTracking().SingleOrDefaultAsync(v => v.Connector.Code == code &&
             !v.Connector.Disabled && v.Connector.Lifecycle == null, ct);
 
+    public async Task<ConnectorVersion?> ApprovedVersion(Guid subscriber, Guid company, string code, CancellationToken ct) =>
+        await IntegrationRequests.Allowed(db, subscriber, company, code, ct) ? await ActiveVersion(code, ct) : null;
+
     public async Task<MarketplaceSalesSyncResult?> Save(Guid subscriber, Guid company, ConnectorVersion version,
         string account, string provider, string shopId, string shopName, ProviderOrder[] remote,
         Func<ProviderOrder, ProviderOrder, ProviderOrder?> refresh, Guid? actor, Func<CancellationToken, Task<bool>> authorized, CancellationToken ct)
     {
         await using var tx = await db.LockSubscriberAsync(subscriber, ct);
-        if (!(await authorized(ct)) ||
+        if (!(await authorized(ct)) || !await IntegrationRequests.Company(db, subscriber, company)
+                .AnyAsync(x => x.ConnectorId == version.ConnectorId && x.Status == IntegrationRequests.Approved, ct) ||
             await db.Set<Connector>().AnyAsync(row => row.Id == version.ConnectorId && (row.Disabled || row.Lifecycle != null), ct))
             return null;
         var link = await runtime.Scoped(subscriber, company).SingleOrDefaultAsync(row => row.ConnectorId == version.ConnectorId &&

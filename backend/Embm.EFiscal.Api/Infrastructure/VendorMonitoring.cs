@@ -21,7 +21,7 @@ internal static class VendorMonitoring
     private sealed record Navigation(string? Section);
     private static readonly HashSet<string> VendorSections =
     [
-        "dashboard", "connection-requests", "companies", "client-users", "subscribers", "credits", "connectors",
+        "dashboard", "connection-requests", "integration-requests", "companies", "client-users", "subscribers", "credits", "connectors",
         "connectors/api-sandbox", "connectors/mapping-templates", "connectors/monitor", "bir-access", "fiscal-defaults",
         "system", "security", "platform", "official-email", "access", "accreditation", "bir-connector",
         "taxpayer-review", "regulatory-schemas", "subscriptions"

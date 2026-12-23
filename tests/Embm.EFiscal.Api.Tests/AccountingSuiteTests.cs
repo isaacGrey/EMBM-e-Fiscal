@@ -158,6 +158,7 @@ public sealed partial class IdentityTenantTests
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var wrongKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var registrationPath = ConnectPath(company) + "/bridge/registrations";
+        await ApproveIntegration(owner, ConnectPath(company), "accountingsuite");
         using var registered = await Mutate(owner, registrationPath, new
         {
             publicKeyFingerprint = BridgeProtocol.Fingerprint(key.ExportSubjectPublicKeyInfo()),
@@ -223,6 +224,7 @@ public sealed partial class IdentityTenantTests
         var company = await PaidCompany(owner, "ACS-WRITE");
         var connect = ConnectPath(company);
         var registrations = connect + "/bridge/registrations";
+        await ApproveIntegration(owner, connect, "accountingsuite");
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var publicKey = key.ExportSubjectPublicKeyInfo();
         using var registered = await Mutate(owner, registrations, new
@@ -343,6 +345,10 @@ public sealed partial class IdentityTenantTests
         var starterPath = $"/api/workspace/{starterSubscriber}/companies/{starterCompany}/connect";
         const string registrations = "/bridge/registrations";
         const string listing = "/catalog/accountingsuite";
+        await ApproveIntegration(owner, path, "accountingsuite");
+        await ApproveIntegration(owner, siblingPath, "accountingsuite");
+        await ApproveIntegration(otherOwner, otherPath, "accountingsuite");
+        await ApproveIntegration(starterOwner, starterPath, "accountingsuite");
 
         var card = await Json(owner, path + listing);
         Assert.Equal("Planned", card.GetProperty("availability").GetString());

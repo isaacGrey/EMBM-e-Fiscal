@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Building2, ChevronLeft, Cloud, Plug, Search, Store } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Building2, ChevronLeft, Cloud, Search, Store } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Tabs } from 'radix-ui'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, errorMessage, manilaTimestamp, type Branch } from '@/lib/account-api'
 import { confirmedConnection, connectRoot, invoiceFromSource, type Authorization, type Connection, type ConnectionLog, type ConnectorCard, type MappingInfo, type ProviderOrder, type SourceOrder } from '@/lib/connect-api'
@@ -10,13 +11,13 @@ import './connect.css'
 import { coverageRoot } from '@/lib/reconciliation-api'
 import { MarketplaceSales } from './marketplace-sales'
 import { LazadaAuthorization } from './lazada-authorization'
+import { IntegrationGuide } from './integration-guide'
 
 const catalogPath = connectRoot + '/marketplace'
 const time = (value: string) => manilaTimestamp.format(new Date(value))
 const label = (value: string) => value.replace(/([a-z])([A-Z])/g, '$1 $2')
 const availability = (item: ConnectorCard) => item.accountingSuiteOffer?.connection?.status ??
   (item.accountingSuiteOffer?.developmentSetupAvailable ? 'Setup required' : item.availability)
-const suiteLabel = (status: string) => status === 'Connected' ? 'Manage connection' : 'Set up AccountingSuite'
 const money = (value: number) => new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(value)
 type Settings = { base: string; master: string; branches: Branch[]; branch?: string }
 type Rows<T> = { items: T[] }
@@ -51,42 +52,67 @@ function ConnectorMark({ connector }: { connector: ConnectorCard }) {
   const Icon = connector.category === 'E-Commerce' ? Store : connector.deployment.includes('Desktop') ? Building2 : Cloud
   return <span className="connect-mark" aria-hidden="true">{connector.logoLabel || <Icon size={20} />}</span>
 }
+const marketplaceCategory = (category: string) => category === 'E-Commerce' ? 'commerce' : category === 'Accounting Software' ? 'accounting' : 'other'
+
+function IntegrationRequestAction({ base, item, showAvailability = false }: { base: string; item: ConnectorCard; showAvailability?: boolean }) {
+  const action = useAction()
+  const cache = useQueryClient()
+  return <div className="connect-stack marketplace-request">
+    <div className="connect-actions">
+      {item.canRequest && <Button disabled={action.busy} onClick={() => void action.run(async () => {
+        await api(base + '/catalog/' + encodeURIComponent(item.code) + '/request', 'POST')
+        await cache.invalidateQueries({ queryKey: ['connect', base, 'catalog'] })
+      })}>{action.busy ? 'Requesting…' : item.requestStatus === 'Declined' ? 'Request again' : 'Request integration'}<span className="sr-only"> for {item.name}</span></Button>}
+      {item.requestStatus && <Badge tone={item.requestStatus === 'Approved' ? 'success' : item.requestStatus === 'Pending' ? 'warning' : 'neutral'}>
+        {item.requestStatus === 'Pending' ? 'Pending approval' : item.requestStatus}
+      </Badge>}
+      {showAvailability && <Badge tone="neutral">{availability(item)}</Badge>}
+    </div>
+    {action.error && <ErrorState>{action.error}</ErrorState>}
+  </div>
+}
+
 function Marketplace({ base }: { base: string }) {
   const [search, setSearch] = useState('')
-  const [category, setCategory] = useState('')
+  const [params, setParams] = useSearchParams()
   const query = useQuery({ queryKey: ['connect', base, 'catalog'], queryFn: () => api<Rows<ConnectorCard>>(base + '/catalog'), refetchInterval: 10_000, retry: false })
   if (query.isPending) return <LoadingState label="Loading connector catalog…" />
   if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
-  const categories = [...new Set(query.data.items.map(x => x.category))]
+  const categories = [['accounting', 'Accounting'], ['commerce', 'E-commerce']]
+  if (query.data.items.some(item => marketplaceCategory(item.category) === 'other')) categories.push(['other', 'Other integrations'])
+  const category = categories.find(([value]) => value === params.get('category'))?.[0] ?? 'accounting'
   const term = search.trim().toLowerCase()
-  const items = query.data.items.filter(x => (!category || x.category === category) &&
+  const items = query.data.items.filter(x => marketplaceCategory(x.category) === category &&
     [x.name, x.description, x.code, ...x.editions].join(' ').toLowerCase().includes(term))
   return <div className="connect-stack">
-    <Card className="workspace-card connect-intro"><span className="connect-mark"><Plug size={22} /></span><div>
-      <h2>EMBM EFiscal Connect</h2><p>Connect accounting systems and sales channels to your company’s invoicing workflows.</p>
-    </div></Card>
-    <Card className="workspace-card"><div className="connect-grid">
-      <Field id="connect-search" label="Search integrations"><Input id="connect-search" type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Platform or edition" /></Field>
-      <Field id="connect-filter" label="Category"><Select id="connect-filter" value={category} onChange={e => setCategory(e.target.value)}>
-        <option value="">All categories</option>{categories.map(value => <option key={value}>{value}</option>)}</Select></Field>
-    </div></Card>
-    {items.length === 0 ? <p>No connectors match these filters.</p> : <div className="connect-cards">{items.map(item => <Card className="workspace-card connect-card" key={item.code}>
-      <div className="connect-title"><ConnectorMark connector={item} /><div><h3>{item.name}</h3><p>{item.category}</p></div></div>
-      <div className="connect-actions"><Badge tone={availability(item) === 'Connected' ? 'success' : item.development ? 'warning' : 'neutral'}>{availability(item)}</Badge>
-        {item.priority === 'Primary' && <Badge>Priority</Badge>}</div>
-      <p>{item.description}</p>
-      <div className="connect-actions"><Button asChild variant="light"><Link to={catalogPath + '/' + item.code}>View Details<span className="sr-only"> for {item.name}</span></Link></Button>
-      {item.accountingSuiteOffer?.developmentSetupAvailable && <Button asChild>
-        <Link to={catalogPath + '/accountingsuite#accountingsuite-setup'}>{suiteLabel(availability(item))}</Link>
-      </Button>}
-      {item.canConnect && <Button asChild><Link to={catalogPath + '/' + item.code + '/connect'}>Connect<span className="sr-only"> {item.name}</span></Link></Button>}</div>
-    </Card>)}</div>}
+    <Tabs.Root value={category} onValueChange={value => setParams({ category: value })} className="connect-stack">
+      <Card className="workspace-card marketplace-toolbar">
+        <Tabs.List className="marketplace-tabs" aria-label="Integration categories">
+          {categories.map(([value, title]) => <Tabs.Trigger key={value} value={value}>{title}</Tabs.Trigger>)}
+        </Tabs.List>
+        <Field id="connect-search" label="Search integrations"><Input id="connect-search" type="search" value={search}
+          onChange={e => setSearch(e.target.value)} placeholder="Platform or edition" /></Field>
+      </Card>
+      <Tabs.Content value={category} className="connect-stack">
+        {items.length === 0 ? <Card className="workspace-card">No integrations match your search.</Card> : <div className="connect-cards">
+          {items.map(item => <Card className="workspace-card connect-card marketplace-card" key={item.code}>
+            <div className="connect-title"><ConnectorMark connector={item} /><h3>{item.name}</h3></div>
+            <Badge tone="neutral">{availability(item)}</Badge>
+            <p>{item.description}</p>
+            <div className="marketplace-card-actions">
+              <Link className="text-link" to={catalogPath + '/' + item.code}>Connection guide<span className="sr-only"> for {item.name}</span></Link>
+              <IntegrationRequestAction base={base} item={item} />
+            </div>
+          </Card>)}
+        </div>}
+      </Tabs.Content>
+    </Tabs.Root>
   </div>
 }
 
 function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean }) {
   const query = useQuery({ queryKey: ['connect', settings.base, 'catalog', settings.code],
-    queryFn: () => api<ConnectorCard>(settings.base + '/catalog/' + settings.code), refetchInterval: settings.code === 'accountingsuite' ? 10_000 : false, retry: false })
+    queryFn: () => api<ConnectorCard>(settings.base + '/catalog/' + settings.code), refetchInterval: 10_000, retry: false })
   const connections = useQuery({ queryKey: ['connect', settings.base, 'connections'],
     queryFn: () => api<Rows<Connection> & { canManage: boolean }>(settings.base + '/connections'), retry: false })
   const configured = connections.data?.canManage ? connections.data.items.filter(row =>
@@ -94,28 +120,23 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
   if (query.isPending) return <LoadingState label="Loading integration…" />
   if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
   const item = query.data
-  return <div className="connect-stack"><Link className="back-link" to={catalogPath}><ChevronLeft size={16} /> Back to marketplace</Link>
+  return <div className="connect-stack"><Link className="back-link" to={catalogPath + '?category=' + marketplaceCategory(item.category)}><ChevronLeft size={16} /> Back to marketplace</Link>
     {(item.tikTokSandboxAvailable || item.shopeeSandboxAvailable) && <div><Button asChild variant="light">
       <Link to={connectRoot + '/' + settings.code + '-sales'}>Seller sales dashboard</Link>
     </Button></div>}
-    <Card className="workspace-card"><div className="connect-title"><ConnectorMark connector={item} /><div>
-      <h2>{item.name}</h2><p>{item.category} · Version {item.version}</p></div></div>
-      <Badge tone={availability(item) === 'Connected' ? 'success' : item.development ? 'warning' : 'neutral'}>{availability(item)}</Badge><p>{item.description}</p>
-      <dl className="workspace-definitions">
-        <div><dt>Implementation</dt><dd>{item.deployment}</dd></div><div><dt>Editions</dt><dd>{item.editions.join(', ') || 'Pending verification'}</dd></div>
-        <div><dt>Regions</dt><dd>{item.regions.join(', ') || 'Pending verification'}</dd></div><div><dt>Authorization</dt><dd>{item.authentication.join(', ') || 'Pending verification'}</dd></div>
-        <div><dt>API version</dt><dd>{item.apiVersion || 'Pending verification'}</dd></div>
-      </dl>
-      <h3>Connection requirements</h3><ul>{item.requirements.map(value => <li key={value}>{value}</li>)}</ul>
-      {!!item.documentation.length && <ul>{item.documentation.map((link, index) => <li key={link}><a className="text-link" href={link} target="_blank" rel="noreferrer">Provider documentation {index + 1}</a></li>)}</ul>}
-      {item.canConnect && !settings.wizard && <Button asChild><Link to={catalogPath + '/' + item.code + '/connect'}>Connect</Link></Button>}
-      {!!configured.length && <div className="connect-actions">{configured.map(row => <Link className="text-link" key={row.id}
+    <Card className="workspace-card connect-stack"><div className="connect-title"><ConnectorMark connector={item} /><div>
+      <h2>{item.name}</h2><p>{item.category}</p></div></div>
+      <p>{item.description}</p>
+      <IntegrationRequestAction base={settings.base} item={item} showAvailability />
+      {item.canConnect && !settings.wizard && <div><Button asChild><Link to={catalogPath + '/' + item.code + '/connect'}>Set up approved connection</Link></Button></div>}
+      {item.requestStatus === 'Approved' && !!configured.length && <div className="connect-actions">{configured.map(row => <Link className="text-link" key={row.id}
         to={connectRoot + '/connections/' + row.id}>{confirmedConnection(row) ? 'Manage ' : 'Continue setup for '}{row.name}</Link>)}</div>}
-      {!item.canConnect && !item.accountingSuiteOffer?.developmentSetupAvailable && !item.shopeeSandboxAvailable && !item.tikTokSandboxAvailable && !item.lazadaSandboxAvailable &&
-        <p>Connection setup is unavailable for the current company.</p>}
+      {item.requestStatus === 'Approved' && !item.canConnect && !item.accountingSuiteOffer?.developmentSetupAvailable && !item.shopeeSandboxAvailable && !item.tikTokSandboxAvailable && !item.lazadaSandboxAvailable &&
+        <p>EMBM will confirm the supported setup for this company.</p>}
     </Card>
+    <IntegrationGuide item={item} />
     {item.lazadaSandboxAvailable && <LazadaAuthorization base={settings.base + '/lazada/authorization'} />}
-    {item.accountingSuiteOffer && <Card className="workspace-card connect-stack">
+    {item.requestStatus === 'Approved' && item.accountingSuiteOffer && <Card className="workspace-card connect-stack">
       <h3>AccountingSuite connection</h3>
       <dl className="workspace-definitions">
         <div><dt>Connection status</dt><dd>{item.accountingSuiteOffer.connection?.status ?? (item.accountingSuiteOffer.developmentSetupAvailable ? 'Setup required' : item.accountingSuiteOffer.includedInCurrentPlan ? 'Production approval required' : 'Ask EMBM eFiscal about adding this connection')}</dd></div>
@@ -131,27 +152,22 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
         <Link className="text-link" to={connectRoot + '/synchronization'}>View synchronization results</Link>
       </>}
       {item.accountingSuiteOffer.canReviewSubscription && <div><Button variant="light" asChild><Link to="/portal/client/subscription">Review subscription</Link></Button></div>}
-      <details>
-        <summary>How to connect AccountingSuite</summary>
-        <h4>Prepare your test database</h4>
-        <ol>
-          <li>Choose the matching Company File in eFiscal.</li>
-          <li>Ask your AccountingSuite administrator to publish OData for a test copy of that company’s database on its Windows host.</li>
-          <li>Use a dedicated test account with read access to the published data. Enter the credentials in the local Windows prompt.</li>
-        </ol>
-        <h4>Set up the Windows bridge</h4>
-        <ol>
-          <li>Have the eFiscal Account Owner register the approved Windows bridge.</li>
-          <li>Bind the verified database to the matching Company File and confirm customer, item, unit and tax mappings.</li>
-          <li>Verify test posting and readback before turning on automatic synchronization.</li>
-        </ol>
-      </details>
     </Card>}
     {item.accountingSuiteOffer?.developmentSetupAvailable && <AccountingSuiteSetup {...settings} />}
     {item.canConnect && settings.wizard && <CompanyWizard {...settings} connector={item} />}
-    <Card className="workspace-card"><h3>Capabilities</h3>{item.capabilities.length ? <ul className="connect-capabilities">
+    <Card className="workspace-card"><details><summary>Technical details</summary>
+      <dl className="workspace-definitions">
+        <div><dt>Connection method</dt><dd>{item.deployment}</dd></div>
+        {!!item.editions.length && <div><dt>Editions</dt><dd>{item.editions.join(', ')}</dd></div>}
+        {!!item.regions.length && <div><dt>Regions</dt><dd>{item.regions.join(', ')}</dd></div>}
+        {!!item.authentication.length && <div><dt>Authorization</dt><dd>{item.authentication.join(', ')}</dd></div>}
+        {item.apiVersion && <div><dt>API version</dt><dd>{item.apiVersion}</dd></div>}
+      </dl>
+      {!!item.requirements.length && <ul>{item.requirements.map(value => <li key={value}>{value}</li>)}</ul>}
+      {!!item.capabilities.length && <ul className="connect-capabilities">
       {item.capabilities.map(cap => <li key={cap.code}>{label(cap.code)} <Badge tone={cap.verification === 'Development Verified' ? 'success' : 'neutral'}>{cap.verification}</Badge></li>)}
-    </ul> : <p>Capability verification is pending.</p>}</Card>
+      </ul>}
+    </details></Card>
   </div>
 }
 

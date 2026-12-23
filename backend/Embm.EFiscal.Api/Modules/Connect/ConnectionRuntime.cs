@@ -31,20 +31,19 @@ internal sealed class ConnectionRuntime(EfiscalDbContext db, DevelopmentAdapters
                       select plan).SingleOrDefaultAsync(ct);
     }
 
-    internal async Task<bool> AccountingSuiteAllowed(Subscriber subscriber, PlanVersion? plan, CancellationToken ct) =>
-        AccountingSuiteRegistration.InPlan(plan) ||
-        (subscriber.Billing == ConnectionRequests.Manual && subscriber.Status == CommercialStatus.Active &&
-            await db.Set<ConnectionRequest>().AnyAsync(x => x.SubscriberId == subscriber.Id &&
-                x.Connection == ConnectionRequests.AccountingSuite, ct));
+    internal async Task<bool> AccountingSuiteAllowed(Subscriber subscriber, Guid company, PlanVersion? plan, CancellationToken ct) =>
+        await IntegrationRequests.Allowed(db, subscriber.Id, company, AccountingSuiteRegistration.Code, ct) &&
+        (AccountingSuiteRegistration.InPlan(plan) ||
+            subscriber.Billing == ConnectionRequests.Manual && subscriber.Status == CommercialStatus.Active);
 
-    public async Task<bool> Allows(TenantGrant tenant, ConnectorVersion version, PlanVersion? plan, CancellationToken ct)
+    public async Task<bool> Allows(TenantGrant tenant, Guid company, ConnectorVersion version, PlanVersion? plan, CancellationToken ct)
     {
         if (version.Connector.Code == AccountingSuiteRegistration.Code || !tenant.Subscriber.DevelopmentFixture ||
             version.Connector.Disabled || version.State != "Published" || version.Availability != "Development Verified" ||
             adapters.Get(version.Adapter) is null || plan is null || plan.ConnectorLimit <= 0) return false;
         var category = version.Category == "Accounting Software" ? "Accounting" : "Commerce";
         if (!plan.ConnectorCategories.Contains(category)) return false;
-        return await db.Subscribers.AsNoTracking().AnyAsync(x => x.Id == tenant.Subscriber.Id && x.DevelopmentFixture, ct);
+        return await IntegrationRequests.Allowed(db, tenant.Subscriber.Id, company, version.Connector.Code, ct);
     }
 
     public string Authorize(AccountTicket ticket) =>
@@ -90,7 +89,8 @@ internal sealed class ConnectionRuntime(EfiscalDbContext db, DevelopmentAdapters
             .SingleOrDefaultAsync(x => x.Id == connection && x.Status == "Connected" && x.Authorization == "Authorized", ct);
         if (link is null || link.Version.Connector.Code == AccountingSuiteRegistration.Code || link.Version.Connector.Disabled ||
             link.Version.State != "Published" || adapters.Get(link.Version.Adapter) is not { } adapter ||
-            !capabilities.All(x => Capable(link.Version, adapter, x)) || await Proof(link, ct) is null ||
+            !capabilities.All(x => Capable(link.Version, adapter, x)) ||
+            !await IntegrationRequests.Allowed(db, subscriber, company, link.Version.Connector.Code, ct) || await Proof(link, ct) is null ||
             await Plan(subscriber, ct) is not { } plan || !plan.ConnectorCategories.Contains(link.ResourceType == "Store" ? "Commerce" : "Accounting") ||
             !await db.Subscribers.AnyAsync(x => x.Id == subscriber && x.DevelopmentFixture, ct)) return null;
         var mapping = await db.ConnectionMappings.AsNoTracking().SingleOrDefaultAsync(x => x.SubscriberId == subscriber && x.CompanyId == company &&

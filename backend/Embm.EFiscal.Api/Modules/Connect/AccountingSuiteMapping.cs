@@ -80,7 +80,7 @@ internal static partial class ClientConnectEndpoints
         if (!MockAccess(http) || !Grant(http).IsOwner || !Grant(http).Grants.Contains(Manage))
             return TenantAccess.Missing();
         var plan = await runtime.Plan(subscriber, ct);
-        if (!await runtime.AccountingSuiteAllowed(Grant(http).Subscriber, plan, ct))
+        if (!await runtime.AccountingSuiteAllowed(Grant(http).Subscriber, company, plan, ct))
             return TenantAccess.Missing();
         var documentType = input.DocumentType;
         if (BridgeProtocol.Entity(documentType) is null) return ApiSupport.Invalid("documentType", "Select a supported document type.");

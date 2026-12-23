@@ -25,6 +25,8 @@ internal static partial class ClientConnectEndpoints
             .RequireAuthorization("customer").AddEndpointFilter(ApiSupport.Protect).WithTags("EMBM eFiscal Connect");
         connectors.MapGet("/catalog", Catalog).AddEndpointFilter(Access(Permissions.CompanyView));
         connectors.MapGet("/catalog/{code}", Detail).AddEndpointFilter(Access(Permissions.CompanyView));
+        connectors.MapPost("/catalog/{code}/request", RequestIntegration).AddEndpointFilter(Access(Permissions.CompanyView, true))
+            .RequireRateLimiting("connector-operation");
         connectors.MapGet("/connections", Connections).AddEndpointFilter(Access(Permissions.CompanyView));
         connectors.MapGet("/history", History).AddEndpointFilter(Access(Manage));
         connectors.MapGet("/source-orders", SourceOrders).AddEndpointFilter(Access(Manage));
@@ -98,8 +100,10 @@ internal static partial class ClientConnectEndpoints
         var plan = await runtime.Plan(subscriber, ct);
         var rows = await runtime.Catalog().AsNoTracking().Where(x => MockAccess(http) || !x.Adapter.StartsWith("mock-"))
             .OrderBy(x => x.Category).ThenBy(x => x.Connector.Code).Take(250).ToArrayAsync(ct);
+        var requests = await IntegrationRequests.Company(db, subscriber, company).AsNoTracking().ToDictionaryAsync(x => x.ConnectorId, x => x.Status, ct);
         List<object> items = [];
-        foreach (var row in rows) items.Add(await CatalogCard(row, company, Grant(http), db, runtime, plan, LegacyBilling(http), MockAccess(http), ct));
+        foreach (var row in rows) items.Add(await CatalogCard(row, company, Grant(http), db, runtime, plan, LegacyBilling(http), MockAccess(http),
+            requests.GetValueOrDefault(row.ConnectorId), ct));
         return Results.Ok(new { items, connectorLimit = plan?.ConnectorLimit ?? 0 });
     }
 
@@ -107,30 +111,32 @@ internal static partial class ClientConnectEndpoints
     {
         var version = await runtime.Catalog().AsNoTracking().SingleOrDefaultAsync(x => x.Connector.Code == code, ct);
         if (version is null || IsMock(version.Adapter) && !MockAccess(http)) return TenantAccess.Missing();
-        var sandboxAvailable = code == "tiktok" && MockAccess(http) && Grant(http).Grants.Contains(Manage) &&
-            !version.Connector.Disabled && version.Connector.Lifecycle == null &&
+        var request = await IntegrationRequests.Company(db, subscriber, company).Where(x => x.ConnectorId == version.ConnectorId)
+            .Select(x => x.Status).SingleOrDefaultAsync(ct);
+        var approvedSandbox = request == IntegrationRequests.Approved && MockAccess(http) && Grant(http).Grants.Contains(Manage) &&
+            !version.Connector.Disabled && version.Connector.Lifecycle == null;
+        var sandboxAvailable = code == "tiktok" && approvedSandbox &&
             http.RequestServices.GetRequiredService<TikTokSandboxClient>().Shops(subscriber, company).Length > 0;
-        var shopeeSandboxAvailable = code == "shopee" && MockAccess(http) && Grant(http).Grants.Contains(Manage) &&
-            !version.Connector.Disabled && version.Connector.Lifecycle == null &&
+        var shopeeSandboxAvailable = code == "shopee" && approvedSandbox &&
             http.RequestServices.GetRequiredService<ShopeeSandboxClient>().Bindings()
                 .Any(binding => binding.Subscriber == subscriber && binding.Company == company);
-        var lazadaSandboxAvailable = code == LazadaCode && MockAccess(http) && Grant(http).Grants.Contains(Manage) &&
-            !version.Connector.Disabled && version.Connector.Lifecycle == null &&
+        var lazadaSandboxAvailable = code == LazadaCode && approvedSandbox &&
             http.RequestServices.GetRequiredService<LazadaSandboxClient>().Sellers(subscriber, company).Length > 0;
         return Results.Ok(await CatalogCard(version, company, Grant(http), db, runtime, await runtime.Plan(subscriber, ct),
-            LegacyBilling(http), MockAccess(http), ct, sandboxAvailable, shopeeSandboxAvailable, lazadaSandboxAvailable));
+            LegacyBilling(http), MockAccess(http), request, ct, sandboxAvailable, shopeeSandboxAvailable, lazadaSandboxAvailable));
     }
 
     private static bool LegacyBilling(HttpContext http) => Modules.Billing.BillingCatalog.CheckoutEnabled(
         http.RequestServices.GetRequiredService<IWebHostEnvironment>(), http.RequestServices.GetRequiredService<IConfiguration>());
 
     private static async Task<object> CatalogCard(ConnectorVersion v, Guid company, TenantGrant grant, EfiscalDbContext db, ConnectionRuntime runtime,
-        Modules.Billing.PlanVersion? plan, bool checkout, bool developmentFixture, CancellationToken ct,
+        Modules.Billing.PlanVersion? plan, bool checkout, bool developmentFixture, string? requestStatus, CancellationToken ct,
         bool tikTokSandboxAvailable = false, bool shopeeSandboxAvailable = false, bool lazadaSandboxAvailable = false)
     {
         var cfg = Read(v);
         var accountingSuite = v.Connector.Code == AccountingSuiteRegistration.Code;
-        var entitled = accountingSuite && await runtime.AccountingSuiteAllowed(grant.Subscriber, plan, ct);
+        var approved = requestStatus == IntegrationRequests.Approved;
+        var entitled = accountingSuite && approved && await runtime.AccountingSuiteAllowed(grant.Subscriber, company, plan, ct);
         var configured = developmentFixture && entitled && !v.Connector.Disabled && v.Connector.Lifecycle is not "Retired";
         var connection = configured ? await SuiteConnection(db, grant.Subscriber.Id, company, ct) : null;
         return new { versionId = v.Id, connectorId = v.ConnectorId, v.Connector.Code, version = v.Number, v.Category,
@@ -138,6 +144,8 @@ internal static partial class ClientConnectEndpoints
             cfg.Name, cfg.Description, cfg.LogoLabel, cfg.Deployment, cfg.Editions, cfg.Regions, cfg.ApiVersion, cfg.Documentation,
             cfg.Authentication, cfg.Requirements, cfg.Capabilities, cfg.Priority, development = IsMock(v.Adapter),
             tikTokSandboxAvailable, shopeeSandboxAvailable, lazadaSandboxAvailable,
+            requestStatus, canRequest = grant.Subscriber.Status == CommercialStatus.Active && !v.Connector.Disabled && v.Connector.Lifecycle is null &&
+                requestStatus is null or IntegrationRequests.Declined,
             accountingSuiteOffer = accountingSuite ? new
             {
                 includedInCurrentPlan = entitled,
@@ -148,7 +156,7 @@ internal static partial class ClientConnectEndpoints
                 developmentSetupAvailable = configured && grant.IsOwner &&
                     grant.Grants.Contains(Manage) && grant.Grants.Contains(Mapping)
             } : null,
-            canConnect = v.Connector.Lifecycle is null && grant.Grants.Contains(Manage) && await runtime.Allows(grant, v, plan, ct) };
+            canConnect = approved && v.Connector.Lifecycle is null && grant.Grants.Contains(Manage) && await runtime.Allows(grant, company, v, plan, ct) };
     }
 
     private static async Task<IResult> Authorize(Guid subscriber, Guid company, string code, Guid? connection, HttpContext http, ConnectionRuntime runtime,
@@ -157,7 +165,7 @@ internal static partial class ClientConnectEndpoints
         var version = connection is Guid pinned
             ? (await Find(runtime, subscriber, company, pinned, ct))?.Version
             : await runtime.Catalog().AsNoTracking().SingleOrDefaultAsync(x => x.Connector.Code == code, ct);
-        if (version is null || version.Connector.Code != code || (connection is null && version.Connector.Lifecycle is not null) || !await runtime.Allows(Grant(http), version, await runtime.Plan(subscriber, ct), ct) ||
+        if (version is null || version.Connector.Code != code || (connection is null && version.Connector.Lifecycle is not null) || !await runtime.Allows(Grant(http), company, version, await runtime.Plan(subscriber, ct), ct) ||
             adapters.Get(version.Adapter) is not { } adapter) return TenantAccess.Missing();
         var capability = version.Category == "E-Commerce" ? "DiscoverShops" : "DiscoverCompanyFiles";
         if (!ConnectionRuntime.Capable(version, adapter, capability)) return MissingCapability();
@@ -174,7 +182,7 @@ internal static partial class ClientConnectEndpoints
             return TenantAccess.Missing();
         var version = await runtime.Catalog().AsNoTracking().SingleOrDefaultAsync(x => x.Id == input.VersionId, ct);
         var plan = await runtime.Plan(subscriber, ct);
-        if (version is null || version.Connector.Lifecycle is not null || !await runtime.Allows(Grant(http), version, plan, ct) || adapters.Get(version.Adapter) is not { } adapter)
+        if (version is null || version.Connector.Lifecycle is not null || !await runtime.Allows(Grant(http), company, version, plan, ct) || adapters.Get(version.Adapter) is not { } adapter)
             return TenantAccess.Missing();
         var account = adapter.Discover();
         var resource = account.Resources.SingleOrDefault(x => x.Id == input.ResourceId);
@@ -197,10 +205,13 @@ internal static partial class ClientConnectEndpoints
         return Results.Created("/api/workspace/" + subscriber + "/companies/" + company + "/connect/connections", Present(link, version));
     }
 
-    private static async Task<IResult> Connections(Guid subscriber, Guid company, HttpContext http, ConnectionRuntime runtime, CancellationToken ct)
+    private static async Task<IResult> Connections(Guid subscriber, Guid company, HttpContext http, EfiscalDbContext db, ConnectionRuntime runtime, CancellationToken ct)
     {
+        var approved = IntegrationRequests.Company(db, subscriber, company).Where(x => x.Status == IntegrationRequests.Approved)
+            .Select(x => x.ConnectorId);
         var rows = await runtime.Scoped(subscriber, company).AsNoTracking().Include(x => x.Version).ThenInclude(x => x.Connector)
-            .Where(x => x.ExternalAccountId != LazadaSandboxClient.Account && (MockAccess(http) || !x.Version.Adapter.StartsWith("mock-")))
+            .Where(x => approved.Contains(x.ConnectorId) && x.ExternalAccountId != LazadaSandboxClient.Account &&
+                (MockAccess(http) || !x.Version.Adapter.StartsWith("mock-")))
             .OrderByDescending(x => x.CreatedAt).Take(250).ToArrayAsync(ct);
         return Results.Ok(new { items = rows.Select(x => Present(x, x.Version)), canManage = Grant(http).Grants.Contains(Manage) });
     }
@@ -215,7 +226,7 @@ internal static partial class ClientConnectEndpoints
         var scenario = input.Scenario ?? "success";
         Require(scenario is "success" or "authentication" or "timeout" or "capability", "Choose a supported development test scenario.");
         var link = await Find(runtime, subscriber, company, id, ct);
-        if (link is null || !await runtime.Allows(Grant(http), link.Version, await runtime.Plan(subscriber, ct), ct) ||
+        if (link is null || !await runtime.Allows(Grant(http), company, link.Version, await runtime.Plan(subscriber, ct), ct) ||
             adapters.Get(link.Version.Adapter) is not { } adapter) return TenantAccess.Missing();
         if (link.Authorization != "Authorized" || await runtime.Proof(link, ct) is not { } proof)
             return Conflict("Authorize this connection again before testing.");
@@ -251,7 +262,7 @@ internal static partial class ClientConnectEndpoints
         EfiscalDbContext db, ConnectionRuntime runtime, DevelopmentAdapters adapters, CancellationToken ct)
     {
         var link = await Find(runtime, subscriber, company, id, ct);
-        if (link is null || !await runtime.Allows(Grant(http), link.Version, await runtime.Plan(subscriber, ct), ct) ||
+        if (link is null || !await runtime.Allows(Grant(http), company, link.Version, await runtime.Plan(subscriber, ct), ct) ||
             adapters.Get(link.Version.Adapter) is not { } adapter) return TenantAccess.Missing();
         if (link.Authorization != "Authorized") return Conflict("Authorize the connection before saving mapping.");
         if ((link.MappingVersion ?? 0) != input.ExpectedVersion) return Conflict("Reload the current mapping before publishing another version.");
@@ -288,7 +299,7 @@ internal static partial class ClientConnectEndpoints
     {
         var link = await Find(runtime, subscriber, company, id, ct);
         var plan = await runtime.Plan(subscriber, ct);
-        if (link is null || !await runtime.Allows(Grant(http), link.Version, plan, ct)) return TenantAccess.Missing();
+        if (link is null || !await runtime.Allows(Grant(http), company, link.Version, plan, ct)) return TenantAccess.Missing();
         if (link.Authorization != "Authorized" || link.MappingVersion is null || link.LastSuccessfulTest is null || link.LastError is not null ||
             await runtime.Proof(link, ct) is null)
             return Conflict("A successful connection test and a company mapping are required to activate.");
@@ -324,7 +335,7 @@ internal static partial class ClientConnectEndpoints
         var plan = await runtime.Plan(subscriber, ct);
         var ticket = runtime.ReadTicket(input.Proof);
         if (link is null || ticket is null || ticket.Subscriber != subscriber || ticket.Company != company || ticket.User != http.UserId() ||
-            ticket.Account != link.ExternalAccountId || ticket.Version != link.ConnectorVersionId || !await runtime.Allows(Grant(http), link.Version, plan, ct)
+            ticket.Account != link.ExternalAccountId || ticket.Version != link.ConnectorVersionId || !await runtime.Allows(Grant(http), company, link.Version, plan, ct)
             || adapters.Get(link.Version.Adapter) is null) return TenantAccess.Missing();
         if (await db.ExternalConnections.CountAsync(x => x.SubscriberId == subscriber && x.Id != id && x.Status != "Disconnected", ct) >= plan!.ConnectorLimit)
             return Conflict("The subscriber’s connection allowance has been reached.");

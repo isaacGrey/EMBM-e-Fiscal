@@ -23,6 +23,8 @@ public sealed partial class IdentityTenantTests
         var emailB = (await Json(setupB, "/api/auth/me")).GetProperty("email").GetString()!;
         var companyA = await PaidCompany(setupA, "SHOPEE-A");
         var companyB = await PaidCompany(setupB, "SHOPEE-B");
+        await ApproveIntegration(setupA, ConnectPath(companyA), "shopee");
+        await ApproveIntegration(setupB, ConnectPath(companyB), "shopee");
         var transport = new ShopeeFixtureTransport(ManilaToday());
         var settings = new Dictionary<string, string?> {
             ["ShopeeSandbox:Enabled"] = "true", ["ShopeeSandbox:AutoSyncMinutes"] = "1",
