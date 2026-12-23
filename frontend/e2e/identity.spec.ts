@@ -754,7 +754,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByLabel('Discount type for line 1').selectOption('Fixed')
     await rate.fill('11.2')
     await page.getByLabel('WHT for line 1').selectOption('2')
-    await page.getByRole('checkbox', { name: 'CWHT (5%)' }).check()
+    await page.getByRole('checkbox', { name: /Government transaction.*CWHT/ }).check()
     await expect(page.getByLabel('CWHT amount for line 1')).toHaveText('4.50')
     await expect(page.getByLabel('Financial totals')).toContainText('94.5')
     await expect(errors).toHaveCount(0)

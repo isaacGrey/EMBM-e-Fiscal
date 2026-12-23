@@ -16,7 +16,7 @@ import { MasterRecordPanel } from './master-record'
 import { AddCustomField, Records } from './master-data'
 import { SearchDropdown } from '@/components/search-dropdown'
 import { TemplateVariableEditor } from '@/components/template-variable-editor'
-import { blankLine, DiscountSelections, documentCustomDefinitions, documentCustomKind, DocumentCustomFields, DocumentLineFields, type LineDraft } from './document-line-fields'
+import { blankLine, documentCustomDefinitions, documentCustomKind, DocumentCustomFields, DocumentLineFields, type LineDraft } from './document-line-fields'
 import { DocumentSourcePicker } from './document-source-picker'
 import { CalculationDetails, DocumentTotals, LineTable } from './document-viewer'
 
@@ -77,7 +77,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     adjustmentReason: 'Shopee refund ' + shopeeRefund.returnId, externalReference: 'Shopee refund ' + shopeeRefund.returnId } : emptyHeader)
   const [custom, setCustom] = useState<MasterFields>({})
   const [lines, setLines] = useState<LineDraft[]>(credit || source || incoming ? [] : [blankLine(1)])
-  const [discounts, setDiscounts] = useState<string[]>([])
   const [emailTemplate, setEmailTemplate] = useState('')
   const [personalizing, setPersonalizing] = useState(false)
   const [emailBody, setEmailBody] = useState<string | null>(null)
@@ -299,7 +298,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     setSourcing(row.kind === 'Native' ? 'internal' : 'external')
     setSourceId(row.kind === 'Native' ? row.id : '')
     setExternalSelection(row.kind === 'Native' ? '' : row.id)
-    setLines([]); setCurrency(''); setPriceListId(''); setDiscounts([])
+    setLines([]); setCurrency(''); setPriceListId('')
     setCreditableVatWithholding(false)
     setCompactId('')
     setTab('items')
@@ -348,7 +347,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
       sourceDocumentId: sourcing === 'internal' ? optional(sourceId) : null, externalOrderKey: sourcing === 'external' && !credit ? external.data?.key : null,
       historicalInvoiceReferenceId: sourcing === 'external' && credit ? external.data?.key : null,
       shopeeRefund: shopeeRefund ? { sourceOrderId: shopeeRefund.sourceOrderId, returnId: shopeeRefund.returnId } : undefined,
-      documentDiscountIds: !credit ? discounts : null, recipient: order ? null : optional(recipient),
+      recipient: order ? null : optional(recipient),
       emailTemplateId: order ? null : optional(emailTemplate),
       emailBody: order ? null : emailBody,
       creditableVatWithholding: !credit && creditableVatWithholding,
@@ -567,15 +566,16 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                     choose={changeCurrency} />
                     : <Input id="doc-currency" readOnly value={sourceCurrency ?? ''} placeholder="From source" />}
                 </Field>
-                <div className="doc-class-with-cwt">
                 {credit && sourceClass ? <Field id="doc-class" label="Class"><Input id="doc-class" readOnly
                   value={sourceClass.code + ' · ' + sourceClass.name} /></Field> :
                   <Reference base={master} id="doc-class" label="Class" kind="dimensions" dimensionType="Class"
                     value={classId} required={requireClass} emptyLabel={requireClass ? 'Select a Class' : 'Optional'}
                     onChange={value => { modify(); setClassId(value) }} />}
-                {!credit && !external.data?.marketplace && <label className="doc-check doc-cwt-toggle"><input type="checkbox" checked={creditableVatWithholding}
-                  onChange={event => { modify(); setCreditableVatWithholding(event.target.checked) }} /> CWHT (5%)</label>}
-                </div>
+                {!credit && !external.data?.marketplace && <div className="field doc-government-field">
+                  <label htmlFor="doc-cwht">Government transaction</label>
+                  <label className="doc-check doc-cwt-toggle"><input id="doc-cwht" type="checkbox" checked={creditableVatWithholding}
+                    onChange={event => { modify(); setCreditableVatWithholding(event.target.checked) }} /> CWHT (5%)</label>
+                </div>}
             </div>
             {(credit || selectedNumber || (openSources && !!pick.data?.length)) && <div className="doc-source-header">
                 {shopeeRefund && <div>
@@ -718,6 +718,8 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 </label>)}
             </fieldset>}
             <div className="doc-grid doc-core-terms">
+              <Field id="doc-salesperson" label="Salesperson"><Input id="doc-salesperson" value={header.salesperson} maxLength={120}
+                placeholder="Employee name" onChange={e => changeHeader('salesperson', e.target.value)} /></Field>
               {!credit && <>
                 <Reference base={master} id="doc-price-list" label="Price list" kind="price-lists" value={priceListId}
                   onChange={value => { modify(); setPriceListId(value) }} emptyLabel="Use default price list" />
@@ -727,9 +729,9 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             </div>
             <details className="doc-extra-terms"><summary>Additional references</summary>
             <div className="doc-grid">
-              {(['salesperson', 'purchaseOrderReference'] as const).map((key, index) =>
-                <Field key={key} id={'doc-' + key} label={['Salesperson', 'Purchase order reference'][index]}>
-                  <Input id={'doc-' + key} value={header[key]} maxLength={120} onChange={e => changeHeader(key, e.target.value)} /></Field>)}
+              <Field id="doc-purchaseOrderReference" label="Purchase order reference">
+                <Input id="doc-purchaseOrderReference" value={header.purchaseOrderReference} maxLength={120}
+                  onChange={e => changeHeader('purchaseOrderReference', e.target.value)} /></Field>
               <Field id="doc-externalReference" label="External reference"><Input id="doc-externalReference" readOnly={!!shopeeRefund} value={header.externalReference} maxLength={120}
                 onChange={e => changeHeader('externalReference', e.target.value)} /></Field>
               {order && <>
@@ -757,10 +759,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
                 <Link className="text-link" to={masterRoot + '/customers'} target="_blank" rel="noreferrer">Manage customers</Link>}
               {canManageCompany && <Link className="text-link" to={numberingPath} target="_blank" rel="noreferrer">Document numbering</Link>}
             </div>
-              {!credit && <details><summary>Document-wide discounts</summary>
-                <DiscountSelections id="doc-document-discounts" label="Document discount" base={master} values={discounts}
-                  change={values => { modify(); setDiscounts(values) }} />
-              </details>}
             </Tabs.Content>
             <Tabs.Content value="fields" className="doc-entry-tabpanel doc-options-panel" data-document-tab="fields" forceMount>
               {menu.data && <div className="doc-actions">
