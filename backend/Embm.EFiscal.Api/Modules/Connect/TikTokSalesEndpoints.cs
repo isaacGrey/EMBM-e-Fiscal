@@ -19,7 +19,7 @@ internal static partial class ClientConnectEndpoints
         if (!MockAccess(http)) return TenantAccess.Missing();
         var shops = client.Shops(subscriber, company);
         if (shops.Length == 0) return Results.Ok(new { enabled = false });
-        var (start, end) = TikTokDates(from, through);
+        var (start, end) = SandboxSalesDates(from, through);
         var lastSync = await db.ExternalConnections.Where(link => link.SubscriberId == subscriber && link.CompanyId == company &&
             link.ExternalAccountId == "TikTokSandbox" && link.Version.Connector.Code == "tiktok")
             .ToDictionaryAsync(link => link.ExternalResourceId, link => link.LastSuccessfulTest, ct);
@@ -50,7 +50,7 @@ internal static partial class ClientConnectEndpoints
     {
         if (!MockAccess(http) || client.Shops(subscriber, company).SingleOrDefault(shop => shop.Id == shopId) is not { } shop)
             return TenantAccess.Missing();
-        var (start, end) = TikTokDates(from, through);
+        var (start, end) = SandboxSalesDates(from, through);
         try
         {
             var result = await sync.Run(subscriber, company, shop, start, end, http.UserId(),
@@ -60,14 +60,14 @@ internal static partial class ClientConnectEndpoints
         catch (TikTokReadException error) { return ApiSupport.Problem(502, error.Message); }
     }
 
-    private static (DateOnly, DateOnly) TikTokDates(DateOnly? from, DateOnly? through)
+    private static (DateOnly, DateOnly) SandboxSalesDates(DateOnly? from, DateOnly? through, int maxDays = 31)
     {
         var today = TenantEndpoints.ManilaDate();
         var end = through ?? today;
         Require(end.Year >= 2020 && end <= today, "Choose a valid end date through today.");
         var start = from ?? end.AddDays(-6);
-        Require(start.Year >= 2020 && end >= start && end <= today && end.DayNumber - start.DayNumber < 31,
-            "Choose an inclusive date range of up to 31 days ending today or earlier.");
+        Require(start.Year >= 2020 && end >= start && end <= today && end.DayNumber - start.DayNumber < maxDays,
+            $"Choose an inclusive date range of up to {maxDays} days ending today or earlier.");
         return (start, end);
     }
 }

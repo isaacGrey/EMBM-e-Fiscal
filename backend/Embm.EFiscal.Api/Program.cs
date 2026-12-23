@@ -106,6 +106,12 @@ if (builder.Environment.IsDevelopment())
         .RemoveAllLoggers();
     builder.Services.AddScoped<TikTokSalesSync>();
     builder.Services.AddHostedService<TikTokSalesWorker>();
+    builder.Services.AddScoped<MarketplaceSalesStore>();
+    builder.Services.AddHttpClient<ShopeeSandboxClient>(client => client.MaxResponseContentBufferSize = 4 * 1024 * 1024)
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+        .RemoveAllLoggers();
+    builder.Services.AddScoped<ShopeeSalesSync>();
+    builder.Services.AddHostedService<ShopeeSalesWorker>();
 }
 builder.Services.AddScoped<ConnectionRuntime>();
 builder.Services.AddScoped<AccountingRouting>();

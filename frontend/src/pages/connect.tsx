@@ -8,7 +8,7 @@ import { confirmedConnection, connectRoot, invoiceFromSource, type Authorization
 import { Reference } from './master-fields'
 import './connect.css'
 import { coverageRoot } from '@/lib/reconciliation-api'
-import { TikTokSales } from './tiktok-sales'
+import { MarketplaceSales } from './marketplace-sales'
 
 const catalogPath = connectRoot + '/marketplace'
 const time = (value: string) => manilaTimestamp.format(new Date(value))
@@ -39,7 +39,8 @@ export function ConnectWorkspace(settings: Settings & { section: string }) {
     ? <MarketplaceDetail key={id} {...settings} code={id} wizard={action === 'connect'} />
     : <Marketplace base={settings.base} />
   if (view === 'source-orders') return id ? <SourceDetail key={id} id={id} base={settings.base} /> : <SourceOrders base={settings.base} />
-  if (view === 'tiktok-sales') return <TikTokSales key={settings.base} base={settings.base} />
+  if (view === 'tiktok-sales' || view === 'shopee-sales') return <MarketplaceSales key={settings.base + view}
+    base={settings.base} provider={view === 'tiktok-sales' ? 'tiktok' : 'shopee'} />
   if (view === 'history') return <History base={settings.base} />
   if (view === 'connections' && id) return <ConnectionDetail key={id} {...settings} id={id} />
   return <Connections base={settings.base} mode={view} />
@@ -93,8 +94,8 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
   if (query.isError) return <ErrorState>{errorMessage(query.error)}</ErrorState>
   const item = query.data
   return <div className="connect-stack"><Link className="back-link" to={catalogPath}><ChevronLeft size={16} /> Back to marketplace</Link>
-    {item.tikTokSandboxAvailable && <div><Button asChild variant="light">
-      <Link to={connectRoot + '/tiktok-sales'}>Seller sales dashboard</Link>
+    {(item.tikTokSandboxAvailable || item.shopeeSandboxAvailable) && <div><Button asChild variant="light">
+      <Link to={connectRoot + '/' + settings.code + '-sales'}>Seller sales dashboard</Link>
     </Button></div>}
     <Card className="workspace-card"><div className="connect-title"><ConnectorMark connector={item} /><div>
       <h2>{item.name}</h2><p>{item.category} · Version {item.version}</p></div></div>
@@ -109,7 +110,8 @@ function MarketplaceDetail(settings: Settings & { code: string; wizard: boolean 
       {item.canConnect && !settings.wizard && <Button asChild><Link to={catalogPath + '/' + item.code + '/connect'}>Connect</Link></Button>}
       {!!configured.length && <div className="connect-actions">{configured.map(row => <Link className="text-link" key={row.id}
         to={connectRoot + '/connections/' + row.id}>{confirmedConnection(row) ? 'Manage ' : 'Continue setup for '}{row.name}</Link>)}</div>}
-      {!item.canConnect && !item.accountingSuiteOffer?.developmentSetupAvailable && <p>Connection setup is unavailable for the current company.</p>}
+      {!item.canConnect && !item.accountingSuiteOffer?.developmentSetupAvailable && !item.shopeeSandboxAvailable && !item.tikTokSandboxAvailable &&
+        <p>Connection setup is unavailable for the current company.</p>}
     </Card>
     {item.accountingSuiteOffer && <Card className="workspace-card connect-stack">
       <h3>AccountingSuite connection</h3>

@@ -8,6 +8,7 @@ export type SuiteConnectionStatus = { status: string; documents: { documentType:
 export type ConnectorCard = ConnectorConfiguration & {
   versionId: string; connectorId: string; version: number; code: string; category: string; availability: string; development: boolean; canConnect: boolean;
   tikTokSandboxAvailable?: boolean;
+  shopeeSandboxAvailable?: boolean;
   accountingSuiteOffer?: { includedInCurrentPlan: boolean; maxRegistrationsPerSubscriber: number; canReviewSubscription: boolean; checkoutAvailable: boolean; developmentSetupAvailable?: boolean; connection?: SuiteConnectionStatus | null } | null;
 }
 export type Operation = { method: string; path: string; parameters: { name: string; location: string; required: boolean; schema: unknown }[];

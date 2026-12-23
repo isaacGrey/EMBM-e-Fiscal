@@ -226,7 +226,7 @@ function SubscriberWorkspace({ subscriber, active, section, connections, bridge,
   let content
   const [, integrationView, integrationId] = section.split('/')
   if (section.startsWith('integrations/') && integrationView !== 'marketplace' &&
-    !(integrationView === 'tiktok-sales' && subscriber.developmentFixture && grants.includes('Integration.Manage')) &&
+    !(['tiktok-sales', 'shopee-sales'].includes(integrationView) && subscriber.developmentFixture && grants.includes('Integration.Manage')) &&
     !(integrationView === 'connections' && integrationId)) {
     if (loadingConnections) return <LoadingState label="Checking company connections…" />
     if (!integrationTools(integrationView, connections, bridge)) return <Navigate replace to={root + '/integrations/marketplace'} />

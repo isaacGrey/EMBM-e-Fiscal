@@ -16,7 +16,8 @@ internal sealed record MarketplaceFinancials(decimal ProductGross, decimal Selle
 internal sealed record ProviderOrder(string Id, string Reference, DateOnly OrderedOn, string Currency, string Status,
     string CustomerCode, string CustomerName, ProviderLine[] Lines, decimal Shipping = 0, decimal Refund = 0, bool Cancelled = false, int Revision = 1, MarketplaceFinancials? Financials = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Total = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TikTokOrderFacts? TikTok = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TikTokOrderFacts? TikTok = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ShopeeOrderFacts? Shopee = null);
 
 internal interface IConnectorAdapter
 {
