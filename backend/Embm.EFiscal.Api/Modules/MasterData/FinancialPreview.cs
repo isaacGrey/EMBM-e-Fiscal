@@ -54,7 +54,7 @@ internal sealed class FinancialPreview(EfiscalDbContext db, MasterRegistry regis
                 var selectedTax = line.TaxGroupId ?? item.Data.Ref("taxGroup") ?? customer?.Data.Ref("taxGroup") ?? group?.Data.Ref("taxGroup");
                 TaxTreatment tax;
                 var nativeVat = input.Purpose is "SalesInvoice" or "SalesOrder";
-                var vatCode = line.VatCode ?? (nativeVat && line.TaxGroupId is null && line.VatPricing == "Inclusive" ? "VAT" : null);
+                var vatCode = line.VatCode;
                 if (vatCode is not null || nativeVat && !selectedTax.HasValue)
                 {
                     Need(nativeVat && line.TaxGroupId is null, "vatCode", "Select one predefined VAT code or a tax group.");

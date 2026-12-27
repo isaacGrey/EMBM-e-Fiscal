@@ -3,6 +3,7 @@ using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.CompanyConfiguration;
 using Embm.EFiscal.Api.Modules.Connect;
 using Embm.EFiscal.Api.Modules.MasterData;
+using Embm.EFiscal.Api.Modules.Reporting;
 using Embm.EFiscal.Api.Modules.Tenants;
 using Microsoft.EntityFrameworkCore;
 using static Embm.EFiscal.Api.Modules.MasterData.MasterRegistry;
@@ -11,7 +12,8 @@ using static Embm.EFiscal.Api.Modules.Documents.DocumentRules;
 namespace Embm.EFiscal.Api.Modules.Documents;
 
 internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview calculation, MasterRegistry registry, DocumentRelationships relationships,
-    DocumentSettings settings, HistoricalCreditSource historicalCredits, ShopeeCreditMemos shopeeCredits)
+    DocumentSettings settings, HistoricalCreditSource historicalCredits, ShopeeCreditMemos shopeeCredits,
+    IWebHostEnvironment environment, IConfiguration configuration)
 {
     public async Task<PreparedDocument> Prepare(Company company, Guid actor, string type, DocumentInput input, bool fixture, CancellationToken ct,
         bool canAuthorizeDiscount = false, bool committing = false)
@@ -238,7 +240,7 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
         var series = await settings.EffectiveSeries(subscriber, companyId, type, branch.Id, input.Date, ct);
         var permit = type == "SalesInvoice" ? (await InvoicePermits.Current(db, subscriber, companyId, ct, branch.Id, companyFallback: true))?.Snapshot() : null;
         var permitBlock = permit?.BlockReason(series, series is null ? 0 : await settings.NextSequence(series, ct),
-            input.Date, Embm.EFiscal.Api.Modules.Reporting.RegulatoryEligibility.ManilaDate(DateTimeOffset.UtcNow));
+            input.Date, RegulatoryEligibility.ManilaDate());
         var headerSnap = new DocumentHeader(Text(input.Remarks, 1000, "remarks"), Text(input.AdjustmentReason, 500, "adjustmentReason"),
             input.AdjustmentKind, input.RequestedDeliveryDate, Text(input.ShippingAddress, 600, "shippingAddress") ?? customer.ShippingAddress,
             Text(input.Salesperson, 120, "salesperson"), Text(input.PurchaseOrderReference, 120, "purchaseOrderReference"),
@@ -261,7 +263,8 @@ internal sealed class DocumentAssembly(EfiscalDbContext db, FinancialPreview cal
             lines = document.Lines.Select(x => new { x.ItemId, x.UnitId, x.Description, x.Quantity, x.UnitPrice, x.BaseFactor,
                 x.Gross, x.Total, x.Vat, x.IncomeWithholding, x.VatWithholding, x.Terms }),
             links = links.Select(x => new { x.SourceLineId, x.ExternalLineKey, x.Kind, x.Quantity, x.Amount }) });
-        return new(document, series, links, confirmation, allowed, permitBlock);
+        return new(document, series, links, confirmation, allowed,
+            RegulatoryEligibility.PlatformManagesIssuance(environment, configuration) ? null : permitBlock);
     }
 
     public async Task<string[]> Recipients(Guid subscriber, Guid company, Guid customer, CancellationToken ct)

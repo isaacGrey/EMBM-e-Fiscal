@@ -206,8 +206,6 @@ public sealed partial class IdentityTenantTests
         using var admin = await ConnectorVendor(TenantEndpoints.OnboardClients);
         var permit = new InvoicePermitInput(0, "SYNTHETIC-LIVE-PTI", today, today, today.AddDays(30),
             "SI-", 6, 1, 99, null, null, null);
-        await Expect(Mutate(admin, $"/api/vendor/onboarding/{fixture.Subscriber}/companies/{fixture.Company}/invoice-permit",
-            permit, HttpMethod.Put), HttpStatusCode.OK);
         var identity = await Json(owner, "/api/auth/me");
         var ownerId = identity.GetProperty("id").GetGuid();
         var ownerEmail = identity.GetProperty("email").GetString()!;
@@ -222,7 +220,6 @@ public sealed partial class IdentityTenantTests
             .ExecuteUpdateAsync(x => x.SetProperty(u => u.DevelopmentFixture, false)));
         using var production = Host("Production");
         var liveSettings = production.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
-        liveSettings[RegulatoryEligibility.IssuanceApproval] = "SYNTHETIC-DEPLOYMENT-APPROVAL";
         foreach (var field in new[] { "Company", "Host", "Port", "Sender" })
             liveSettings[settings + field] = configuration[settings + field];
         using var live = production.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
@@ -231,12 +228,35 @@ public sealed partial class IdentityTenantTests
         });
         await Login(live, ownerEmail, _password);
         var liveInvoice = invoice with { Date = today };
+        var liveBalance = await Balance(live, fixture.Subscriber);
+        Assert.True((await Json(live, fixture.Path + "/SalesInvoice/options")).GetProperty("canCommit").GetBoolean());
+        var pendingPermit = await DocPreview(live, fixture, "SalesInvoice", liveInvoice);
+        Assert.True(pendingPermit.GetProperty("issuanceAllowed").GetBoolean());
+        var platformInvoice = await CommitDocument(live, fixture, "SalesInvoice", liveInvoice, pendingPermit);
+        var platformInvoiceId = platformInvoice.GetProperty("id").GetGuid();
+        Assert.False(platformInvoice.GetProperty("developmentFixture").GetBoolean());
+        await AssertDelivery(live, "SalesInvoice", platformInvoice, 3);
+        var platformInvoiceLine = (await Json(live, fixture.Path + "/SalesInvoice/" + platformInvoiceId + "/source-lines"))
+            .GetProperty("lines")[0].GetProperty("id").GetGuid();
+        var platformCredit = Credit(platformInvoiceId, platformInvoiceLine);
+        var platformMemo = await CommitDocument(live, fixture, "CreditMemo", platformCredit,
+            await DocPreview(live, fixture, "CreditMemo", platformCredit));
+        await AssertDelivery(live, "CreditMemo", platformMemo, 4);
+        Assert.Equal(liveBalance - 2, await Balance(live, fixture.Subscriber));
+
+        liveSettings[RegulatoryEligibility.RequireIssuanceApproval] = "true";
+        liveSettings[RegulatoryEligibility.IssuanceApproval] = "SYNTHETIC-DEPLOYMENT-APPROVAL";
         var blocked = await DocPreview(live, fixture, "SalesInvoice", liveInvoice);
         Assert.False(blocked.GetProperty("issuanceAllowed").GetBoolean());
-        var liveBalance = await Balance(live, fixture.Subscriber);
         await Expect(Mutate(live, fixture.Path + "/SalesInvoice/commit", Operation(liveInvoice, blocked)), HttpStatusCode.Conflict);
+        await Db(async db => await db.Subscribers.Where(x => x.Id == fixture.Subscriber)
+            .ExecuteUpdateAsync(x => x.SetProperty(s => s.DevelopmentFixture, true)));
+        await Expect(Mutate(admin, $"/api/vendor/onboarding/{fixture.Subscriber}/companies/{fixture.Company}/invoice-permit",
+            permit, HttpMethod.Put), HttpStatusCode.OK);
         await Db(async db =>
         {
+            await db.Subscribers.Where(x => x.Id == fixture.Subscriber)
+                .ExecuteUpdateAsync(x => x.SetProperty(s => s.DevelopmentFixture, false));
             foreach (var type in new[] { "SalesInvoice", "CreditMemo" })
             {
                 var approval = new RegulatoryAuthorization { SubscriberId = fixture.Subscriber, CompanyId = fixture.Company,
@@ -257,12 +277,56 @@ public sealed partial class IdentityTenantTests
         var livePosted = await CommitDocument(live, fixture, "SalesInvoice", liveInvoice, approved);
         var liveId = livePosted.GetProperty("id").GetGuid();
         Assert.False(livePosted.GetProperty("developmentFixture").GetBoolean());
-        await AssertDelivery(live, "SalesInvoice", livePosted, 3);
+        await AssertDelivery(live, "SalesInvoice", livePosted, 5);
         var liveLine = (await Json(live, fixture.Path + "/SalesInvoice/" + liveId + "/source-lines")).GetProperty("lines")[0].GetProperty("id").GetGuid();
         var liveCredit = Credit(liveId, liveLine);
         var liveMemo = await CommitDocument(live, fixture, "CreditMemo", liveCredit, await DocPreview(live, fixture, "CreditMemo", liveCredit));
-        await AssertDelivery(live, "CreditMemo", liveMemo, 4);
-        Assert.Equal(liveBalance - 2, await Balance(live, fixture.Subscriber));
+        await AssertDelivery(live, "CreditMemo", liveMemo, 6);
+        Assert.Equal(liveBalance - 4, await Balance(live, fixture.Subscriber));
+    }
+
+    [PostgresFact]
+    public async Task VatExclusiveDiscountPresentationMatchesLinkedCreditMemo()
+    {
+        using var owner = await BillingBuyer();
+        var fixture = await PaidCompany(owner, "VAT-PRESENTATION");
+        var invoice = Input(fixture, "SalesInvoice", "1");
+        var line = invoice.Lines![0] with { UnitPrice = "34995.00", VatCode = "VAT", VatPricing = "Exclusive", WhtRate = 1m,
+            DiscountGroupIds = [], ManualDiscount = new("Percentage", "20") };
+        invoice = invoice with { Lines = [line] };
+        var preview = await DocPreview(owner, fixture, "SalesInvoice", invoice);
+        AssertAmounts(preview, 38354.52m, 31355.52m, 27996m, 3359.52m, 31075.56m, 279.96m);
+        var inclusive = await DocPreview(owner, fixture, "SalesInvoice", invoice with { Lines = [line with { VatPricing = "Inclusive" }] });
+        AssertAmounts(inclusive, 34995m, 27996m, 24996.43m, 2999.57m, 27746.04m, 249.96m);
+        var zeroRatedLine = line with { VatCode = "ZRT", VatBasis = "Synthetic zero-rated example" };
+        var zeroRated = await DocPreview(owner, fixture, "SalesInvoice", invoice with { Lines = [zeroRatedLine] });
+        AssertAmounts(zeroRated, 34995m, 27996m, 27996m, 0m, 27716.04m, 279.96m);
+        await Expect(Mutate(owner, fixture.Path + "/SalesInvoice/preview",
+            invoice with { Lines = [zeroRatedLine with { VatPricing = "Inclusive" }] }), HttpStatusCode.BadRequest);
+        var posted = await CommitDocument(owner, fixture, "SalesInvoice", invoice, preview);
+        var invoiceId = posted.GetProperty("id").GetGuid();
+        var path = fixture.Path + "/SalesInvoice/" + invoiceId;
+        var source = (await Json(owner, path + "/source-lines")).GetProperty("lines")[0].GetProperty("id").GetGuid();
+        var memo = Input(fixture, "CreditMemo", "1") with { SourceDocumentId = invoiceId,
+            AdjustmentKind = "Return", AdjustmentReason = "Test reversal", Lines = [new(fixture.Item, fixture.Unit, "1", null, null, null, null, SourceLineId: source)] };
+        var credit = await DocPreview(owner, fixture, "CreditMemo", memo);
+        AssertAmounts(credit, 38354.52m, 31355.52m, 27996m, 3359.52m, 31075.56m, 279.96m);
+        AssertAmounts(await Json(owner, path), 38354.52m, 31355.52m, 27996m, 3359.52m, 31075.56m, 279.96m);
+
+        static void AssertAmounts(JsonElement document, decimal gross, decimal total, decimal baseExVat, decimal vat, decimal due, decimal withholding)
+        {
+            var presentation = document.GetProperty("salesPresentation");
+            var totals = document.GetProperty("totals");
+            Assert.Equal(gross, Amount(presentation, "grossSalesIncludingVat"));
+            Assert.Equal(total, Amount(presentation, "salesAfterCommercialDiscount"));
+            Assert.Equal(baseExVat, Amount(presentation, "salesBeforeStatutoryDiscountExcludingVat"));
+            Assert.Equal(vat, Amount(totals, "vat"));
+            Assert.Equal(withholding, Amount(totals, "incomeWithholding"));
+            Assert.Equal(total, Amount(totals, "total"));
+            Assert.Equal(due, Amount(totals, "amountDue"));
+        }
+
+        static decimal Amount(JsonElement value, string key) => decimal.Parse(value.GetProperty(key).GetString()!, System.Globalization.CultureInfo.InvariantCulture);
     }
 
     [PostgresFact]

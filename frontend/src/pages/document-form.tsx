@@ -389,8 +389,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     if (!credit && price && !decimalPattern.test(price)) messages.push(row + 'Enter a non-negative unit price.')
     if (nativeOrderInvoice && currency && sourceCurrency && currency !== sourceCurrency && !price)
       messages.push(row + 'Enter a unit price in ' + currency + '.')
-    if (!credit && sourcing === 'direct' && line.vatPricing === 'Exclusive' && !line.vatCodeSelection && !line.taxGroupId)
-      messages.push(row + 'Select 12%, ZRT, EXT or NVT.')
     if (line.manualDiscount) {
       const value = decimalEntry(line.manualDiscount.value.trim())
       const percent = line.manualDiscount.method === 'Percentage'
@@ -657,7 +655,6 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
               {lines.map((line, index) => <DocumentLineFields key={line.key} line={line} index={index} calculated={review?.lines.find(result => result.position === index + 1)} type={type} master={master} menu={menu.data} showCwt={showCwht}
                 fixedVatLocked={!!external.data?.marketplace}
                 linked={sourcing !== 'direct'} canEditVatPricing={sourcing === 'direct' || nativeOrderInvoice}
-                canChangeInclusiveVatCode={nativeOrderInvoice}
                 source={line.sourceLineId ? linked.data?.lines.find(x => x.id === line.sourceLineId) :
                   credit && line.externalLineKey ? externalCreditLine(line.externalLineKey) : undefined} amountOnly={amountOnly}
                 change={value => {
@@ -849,7 +846,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
             {review && <div className="doc-stack">
               <h3>Calculated document totals</h3><p>{review.customerName} · {review.currency} · Due {review.dueDate} · Rate {transactionNumber(review.exchangeRate)}</p>
               {review.salePayment && <p>Payment method · {review.salePayment === 'Cash' ? 'Cash sales' : 'Charge sales'}</p>}
-              <DocumentTotals totals={review.totals} currency={review.currency} />
+              <DocumentTotals totals={review.totals} currency={review.currency} salesPresentation={review.salesPresentation} />
               {review.permitBlock && <p className="doc-warning">{review.permitBlock}</p>}
               {!order && options.canCommit && review.issuanceAllowed === false &&
                 <p className="doc-warning">This branch and transaction date need current issuance approval.</p>}

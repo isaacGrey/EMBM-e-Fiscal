@@ -65,7 +65,8 @@ internal static partial class DocumentEndpoints
             .OrderBy(x => x.Code).Select(x => new { x.Id, x.Code, x.Name, x.RequireClass }).ToArrayAsync(ct);
         var canWrite = scope.Company.ArchivedAt is null && scope.Grant.Subscriber.Status == CommercialStatus.Active &&
             scope.Grant.Grants.Contains(Permission(type, true));
-        var canCommit = canWrite && (SalesOrder(type) || service.LocalFixture(scope.Grant));
+        var canCommit = canWrite && (SalesOrder(type) || service.LocalFixture(scope.Grant) ||
+            branches.Length > 0 && service.PlatformManagedIssuance(scope.Grant));
         if (canWrite && !canCommit)
             foreach (var branch in branches)
             {
