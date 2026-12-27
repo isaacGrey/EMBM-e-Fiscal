@@ -5,7 +5,7 @@ using static Embm.EFiscal.Api.Modules.Documents.DocumentRules;
 
 namespace Embm.EFiscal.Api.Modules.Documents;
 
-internal sealed class DocumentOutboxWorker(IServiceScopeFactory scopes, ILogger<DocumentOutboxWorker> log) : BackgroundService
+internal sealed class DocumentOutboxWorker(IServiceScopeFactory scopes, IWebHostEnvironment environment, ILogger<DocumentOutboxWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -33,11 +33,13 @@ internal sealed class DocumentOutboxWorker(IServiceScopeFactory scopes, ILogger<
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             var picked = await db.DocumentOutboxMessages.FromSqlInterpolated($"""
-                SELECT * FROM "DocumentOutboxMessages"
-                WHERE "Kind" IN ('Render', 'Email') AND
-                (("State" IN ('Pending', 'RetryScheduled') AND "AvailableAt" <= {now})
-                 OR ("State" = 'Processing' AND "LeaseUntil" <= {now}))
-                ORDER BY "AvailableAt", "CreatedAt" LIMIT 1 FOR UPDATE SKIP LOCKED
+                SELECT job.* FROM "DocumentOutboxMessages" job
+                JOIN "FiscalDocuments" document ON document."Id" = job."DocumentId"
+                    AND document."SubscriberId" = job."SubscriberId" AND document."CompanyId" = job."CompanyId"
+                WHERE document."DevelopmentFixture" = {environment.IsDevelopment()} AND job."Kind" IN ('Render', 'Email') AND
+                ((job."State" IN ('Pending', 'RetryScheduled') AND job."AvailableAt" <= {now})
+                 OR (job."State" = 'Processing' AND job."LeaseUntil" <= {now}))
+                ORDER BY job."AvailableAt", job."CreatedAt" LIMIT 1 FOR UPDATE OF job SKIP LOCKED
                 """).ToListAsync(ct);
             if (picked.Count == 0) return false;
             job = picked[0];

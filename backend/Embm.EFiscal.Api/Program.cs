@@ -135,7 +135,7 @@ builder.Services.AddScoped<IExternalSalesOrderProvider>(services => services.Get
 builder.Services.AddSingleton<DocumentPdf>();
 builder.Services.AddSingleton<IDocumentPdfRenderer>(services => services.GetRequiredService<DocumentPdf>());
 builder.Services.AddSingleton<IDocumentDeliveryAdapter, DevelopmentDocumentMailbox>();
-if (development && !string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Efiscal")))
+if ((development || builder.Environment.IsProduction()) && !string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Efiscal")))
     builder.Services.AddHostedService<DocumentOutboxWorker>();
 if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Efiscal")))
     builder.Services.AddHostedService<ConnectionRequestMailWorker>();
