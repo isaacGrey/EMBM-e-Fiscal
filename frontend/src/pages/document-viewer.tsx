@@ -114,14 +114,15 @@ export function DocumentViewer({ base, type, id, options, readOnly }: { base: st
   return <div className="doc-stack">
     <Card className="workspace-card doc-panel">
       <div className="doc-toolbar"><div><h2>{doc.number}</h2><p>{documentLabels[type]}</p></div>
-        <div className="doc-actions"><Badge tone="success">Committed · Read-only</Badge></div></div>
+        <div className="doc-actions"><Badge tone="success">Committed · Read-only</Badge>
+          {result.creditMemo?.fullyCredited && <Badge>Fully credited</Badge>}</div></div>
       <div className="doc-actions">
         <Link className="text-link" to={documentsRoot + '/' + type + (readOnly ? '?view=report' : '')}>Back to register</Link>
         {result.file && <>
           <Button variant="light" asChild><a href={'/api' + path + '/pdf'} download>Download issued PDF</a></Button>
           <Button variant="light" asChild><a href={'/api' + path + '/pdf?inline=true'} target="_blank" rel="noreferrer">View or print PDF</a></Button>
         </>}
-        {!readOnly && type === 'SalesInvoice' && options.canWrite && <Button variant="light" asChild><Link to={documentsRoot + '/CreditMemo/new?source=' + doc.id}>Create linked Credit Memo</Link></Button>}
+        {!readOnly && result.creditMemo?.canCreate && <Button variant="light" asChild><Link to={documentsRoot + '/CreditMemo/new?source=' + doc.id}>Create linked Credit Memo</Link></Button>}
         {!readOnly && type === 'SalesOrder' && options.canWrite && <Button variant="light" asChild><Link to={documentsRoot + '/SalesInvoice/new?source=' + doc.id}>Create invoice from order</Link></Button>}
       </div>
       <dl className="workspace-definitions">

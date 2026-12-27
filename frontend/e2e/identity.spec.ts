@@ -782,6 +782,10 @@ test.describe('PostgreSQL identity and onboarding', () => {
     const source = await (await page.request.get(company + '/documents/SalesInvoice/' + invoice.id + '/source-lines')).json()
     const memo = await commit('CreditMemo', { ...transaction, sourceDocumentId: invoice.id, adjustmentKind: 'Return', adjustmentReason: 'Synthetic return',
       lines: [{ itemId: item, quantity: '1', sourceLineId: source.lines[0].id }] })
+    await page.goto('/portal/client/documents/SalesInvoice/' + invoice.id)
+    await expect(page.getByText('Fully credited', { exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Create linked Credit Memo', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Related documents' }).getByRole('link', { name: memo.number })).toBeVisible()
     const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
     for (const [type, id, grossLabel] of [['SalesInvoice', invoice.id, 'Total Sales (VAT Inclusive)'],
       ['CreditMemo', memo.id, 'Gross sales (VAT inclusive)']]) {

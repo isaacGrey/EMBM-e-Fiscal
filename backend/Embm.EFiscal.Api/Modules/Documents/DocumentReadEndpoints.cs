@@ -201,6 +201,7 @@ internal static partial class DocumentEndpoints
         var doc = await documents.Scope(subscriber, company).AsNoTracking().Include(x => x.Snapshot).Include(x => x.Processing)
             .Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == id && x.Type == type, ct);
         if (doc is null) return TenantAccess.Missing();
+        var creditMemo = type == "SalesInvoice" ? await CreditMemoAvailability(doc, scope, documents, ct) : null;
         var visibleTypes = Types.Where(kind => scope.Grant.Grants.Contains(Permission(kind, false))).ToArray();
         var related = await documents.Scope(subscriber, company).AsNoTracking().Where(x => visibleTypes.Contains(x.Type)
             && (x.Id == doc.SourceDocumentId || x.SourceDocumentId == doc.Id)).OrderByDescending(x => x.Date).Take(100).ToArrayAsync(ct);
@@ -218,13 +219,27 @@ internal static partial class DocumentEndpoints
                 actor = user == null ? "System" : user.Kind == Modules.Identity.IdentityKind.Customer ? user.FullName : "Platform administrator",
                 entry.Action, entry.At }).Take(100).ToArrayAsync(ct);
         var template = Read<DocumentTemplates>(doc.Snapshot.Templates);
-        return Results.Ok(new { document = DocumentDtos.Receipt(doc), totals = DocumentDtos.Totals(doc),
+        return Results.Ok(new { document = DocumentDtos.Receipt(doc), creditMemo, totals = DocumentDtos.Totals(doc),
             salesPresentation = DocumentDtos.Presentation(doc), doc.DueDate, doc.Precision,
             exchangeRate = Money(doc.ExchangeRate), doc.Snapshot.Parties, header = HeaderWithoutSignature(doc.Snapshot.Header), doc.Snapshot.Numbering,
             templates = new { pdf = template.Pdf is null ? null : new { template.Pdf.Id, template.Pdf.Name, template.Pdf.Version },
                 email = template.Email is null ? null : new { template.Email.Id, template.Email.Name, template.Email.Version } },
             lines = doc.Lines.OrderBy(x => x.Position).Select(DocumentDtos.Line), doc.Processing.Rendering, doc.Processing.ElectronicDelivery,
             doc.Processing.Accounting, accountingConfirmed, doc.Processing.Regulator, file, related = related.Select(DocumentDtos.Receipt), delivery, audit });
+    }
+
+    private sealed record CreditMemoActions(bool CanCreate, bool FullyCredited);
+
+    private static async Task<CreditMemoActions> CreditMemoAvailability(FiscalDocument invoice, DocumentAccess scope,
+        DocumentRelationships documents, CancellationToken ct)
+    {
+        var applied = await documents.Allocated(invoice.SubscriberId, invoice.CompanyId, invoice.Lines.Select(line => line.Id).ToArray(), ct);
+        var fullyCredited = invoice.Total > 0 && invoice.Lines.All(line => line.Total <= applied.GetValueOrDefault(line.Id).Amount);
+        // A price adjustment can still be available when the remaining return quantity is zero.
+        var canCreate = scope.Company.ArchivedAt is null && scope.Grant.Subscriber.Status == CommercialStatus.Active &&
+            scope.Grant.Grants.Contains(Permission("CreditMemo", true)) &&
+            invoice.Lines.Any(line => line.StatutoryDiscount == 0 && line.Total > applied.GetValueOrDefault(line.Id).Amount);
+        return new(canCreate, fullyCredited);
     }
 
     private static IQueryable<DocumentDeliveryAttempt> Attempts(EfiscalDbContext db, Guid subscriber, Guid company, Guid? document = null) =>

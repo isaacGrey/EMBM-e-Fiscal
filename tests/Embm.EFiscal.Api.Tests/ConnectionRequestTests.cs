@@ -561,6 +561,9 @@ public sealed partial class IdentityTenantTests
         Assert.Equal("CM-000001", memoRow.GetProperty("number").GetString());
         Assert.Equal(3, await Balance(contact, tenant));
         var issuedPath = fixture.Path + "/SalesInvoice/" + invoiceId;
+        var creditMemoActions = (await Json(contact, issuedPath)).GetProperty("creditMemo");
+        Assert.True(creditMemoActions.GetProperty("canCreate").GetBoolean());
+        Assert.False(creditMemoActions.GetProperty("fullyCredited").GetBoolean());
         var delivered = await WaitForDocument(contact, issuedPath,
             row => row.GetProperty("electronicDelivery").GetString() == "AcceptedByProvider");
         var attempt = Assert.Single(delivered.GetProperty("delivery").EnumerateArray(),

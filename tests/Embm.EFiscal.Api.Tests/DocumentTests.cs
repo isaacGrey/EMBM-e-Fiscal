@@ -311,7 +311,16 @@ public sealed partial class IdentityTenantTests
             AdjustmentKind = "Return", AdjustmentReason = "Test reversal", Lines = [new(fixture.Item, fixture.Unit, "1", null, null, null, null, SourceLineId: source)] };
         var credit = await DocPreview(owner, fixture, "CreditMemo", memo);
         AssertAmounts(credit, 38354.52m, 31355.52m, 27996m, 3359.52m, 31075.56m, 279.96m);
-        AssertAmounts(await Json(owner, path), 38354.52m, 31355.52m, 27996m, 3359.52m, 31075.56m, 279.96m);
+        var originalDetail = await Json(owner, path);
+        AssertAmounts(originalDetail, 38354.52m, 31355.52m, 27996m, 3359.52m, 31075.56m, 279.96m);
+        Assert.True(originalDetail.GetProperty("creditMemo").GetProperty("canCreate").GetBoolean());
+        var postedCredit = await CommitDocument(owner, fixture, "CreditMemo", memo, credit);
+        var creditedDetail = await Json(owner, path);
+        Assert.False(creditedDetail.GetProperty("creditMemo").GetProperty("canCreate").GetBoolean());
+        Assert.True(creditedDetail.GetProperty("creditMemo").GetProperty("fullyCredited").GetBoolean());
+        Assert.Contains(creditedDetail.GetProperty("related").EnumerateArray(), row =>
+            row.GetProperty("id").GetGuid() == postedCredit.GetProperty("id").GetGuid());
+        await Expect(Mutate(owner, fixture.Path + "/CreditMemo/commit", Operation(memo, credit)), HttpStatusCode.BadRequest);
 
         static void AssertAmounts(JsonElement document, decimal gross, decimal total, decimal baseExVat, decimal vat, decimal due, decimal withholding)
         {
