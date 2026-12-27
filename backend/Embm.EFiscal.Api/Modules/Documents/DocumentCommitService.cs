@@ -19,19 +19,27 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
     DevelopmentMailPolicy mail, CompanySmtp smtp, IConfiguration configuration)
 {
     public bool LocalFixture(TenantGrant access) => environment.IsDevelopment() && access.Subscriber.DevelopmentFixture;
-    private bool ProductionIssuanceEnabled(TenantGrant access) => environment.IsProduction() &&
-        !access.Subscriber.DevelopmentFixture && !string.IsNullOrWhiteSpace(configuration[RegulatoryEligibility.IssuanceApproval]);
+    public bool PlatformManagedIssuance(TenantGrant access) => !access.Subscriber.DevelopmentFixture &&
+        RegulatoryEligibility.PlatformManagesIssuance(environment, configuration);
 
     public async Task<bool> CanCommit(string type, DocumentAccess access, Guid? branch, DateOnly? date, CancellationToken ct)
     {
         if (access.Company.ArchivedAt is not null) return false;
         if (SalesOrder(type) || LocalFixture(access.Grant)) return true;
-        if (!ProductionIssuanceEnabled(access.Grant) || branch is null) return false;
+        return branch is not null && (PlatformManagedIssuance(access.Grant) ||
+            await HasDocumentedProductionAuthorization(type, access, branch.Value, date, ct));
+    }
+
+    internal async Task<bool> HasDocumentedProductionAuthorization(string type, DocumentAccess access, Guid branch, DateOnly? date,
+        CancellationToken ct)
+    {
+        if (!environment.IsProduction() || access.Grant.Subscriber.DevelopmentFixture ||
+            string.IsNullOrWhiteSpace(configuration[RegulatoryEligibility.IssuanceApproval])) return false;
         var today = RegulatoryEligibility.ManilaDate();
         var permit = type == "SalesInvoice"
             ? await InvoicePermits.Current(db, access.Company.SubscriberId, access.Company.Id, ct, branch, companyFallback: true)
             : null;
-        return await RegulatoryEligibility.CanIssue(db, access.Company.SubscriberId, access.Company.Id, branch.Value,
+        return await RegulatoryEligibility.CanIssue(db, access.Company.SubscriberId, access.Company.Id, branch,
             type, date ?? today, today, permit?.PermitNumber, ct);
     }
     public bool CanDeliverLocally(string? email) => mail.Available && mail.AcceptsAddress(email);
@@ -132,6 +140,8 @@ internal sealed class DocumentCommitService(EfiscalDbContext db, DocumentAssembl
         await routing.Pin(doc, accounting, doc.Processing, true, ct);
         if (!SalesOrder(type))
         {
+            if (PlatformManagedIssuance(scope.Grant))
+                db.Audit("Documents.PlatformManagedIssuance", actor, subscriber, doc.Id, companyId);
             await CanonicalInvoices.Capture(db, doc, ct);
             db.DocumentOutboxMessages.Add(Job(doc, "Render", "initial", now));
         }

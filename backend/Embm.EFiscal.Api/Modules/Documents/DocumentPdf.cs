@@ -350,8 +350,7 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             var vat = parties.Seller.VatStatus == "VAT" && !ExemptInvoice && !ZeroRatedInvoice;
             var mixedNonVat = parties.Seller.VatStatus == "NonVAT" && document.ExemptSales != 0m && document.NonVatSales != 0m;
             var percentageTaxSales = mixedNonVat ? document.Lines.Where(PercentageTaxSale).Sum(line => line.NonVatSales) : 0m;
-            var discount = document.CommercialDiscount + document.StatutoryDiscount;
-            var sales = document.Total + discount;
+            var sales = DocumentSalesPresentation.From(document);
             var statutoryBreakdown = vat && document.StatutoryDiscount > 0m;
             var taxableBeforeStatutory = document.VatableSales;
             var exemptBeforeStatutory = document.ExemptSales;
@@ -371,7 +370,7 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             }
             var showReceipt = vat || parties.Seller.VatStatus == "NonVAT" && percentageTaxSales == 0m;
             var receiptWords = showReceipt ? InvoiceAmountWords.Format(document.AmountDue, document.Currency, document.Precision) : "";
-            var totalsHeight = Leading * (vat ? 10 : percentageTaxSales != 0m ? 8 : 6) + 28;
+            var totalsHeight = Leading * (vat ? 12 : percentageTaxSales != 0m ? 8 : 7) + 39;
             if (showReceipt)
             {
                 var receiptHeight = 8 + Leading * (Wrap("[ ] Received the amount of", body, width * .42).Count +
@@ -417,10 +416,17 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             y = top;
             var label = vat ? "Total Sales (VAT Inclusive)" : ExemptInvoice ? "Total VAT-Exempt Sales" :
                 ZeroRatedInvoice ? "Total Zero-Rated Sales" : "Total Sales";
-            Total(label, sales, true);
-            if (vat) { Total("Less: VAT", document.Vat); Total("Amount Net of VAT", sales - document.Vat); }
-            Total("Less: Discount", discount);
+            Total(label, sales.GrossSalesIncludingVat, true);
+            Total("Less: Commercial Discount", document.CommercialDiscount);
+            if (vat)
+            {
+                Total("Net Sales (VAT Inclusive)", sales.SalesAfterCommercialDiscount);
+                Total("Less: VAT", document.Vat);
+                Total("Amount Net of VAT", sales.SalesBeforeStatutoryDiscountExcludingVat);
+            }
+            if (document.StatutoryDiscount != 0m) Total("Less: Statutory Discount", document.StatutoryDiscount);
             if (vat) Total("Add: VAT", document.Vat);
+            Total("Document Total", document.Total, true);
             Total("Less: Withholding Tax", document.IncomeWithholding);
             if (document.VatWithholding != 0m) Total("Less: Withholding VAT", document.VatWithholding);
             Total("TOTAL AMOUNT DUE", document.AmountDue, true);
@@ -491,7 +497,9 @@ internal sealed class DocumentPdf : IDocumentPdfRenderer
             y += 13;
             var x = Layout.SummaryPosition == "left" ? margin : margin + Width * .45;
             var size = Width * .55;
-            (string Label, decimal Value)[] rows = [("Gross sales", document.GrossSales), ("Commercial discounts", document.CommercialDiscount),
+            var sales = DocumentSalesPresentation.From(document);
+            (string Label, decimal Value)[] rows = [(document.Vat != 0m ? "Gross sales (VAT inclusive)" : "Gross sales before discounts", sales.GrossSalesIncludingVat),
+                ("Commercial discounts", document.CommercialDiscount), ("Sales before statutory discounts (excl. VAT)", sales.SalesBeforeStatutoryDiscountExcludingVat),
                 ("Statutory discounts", document.StatutoryDiscount), ("VATable sales", document.VatableSales), ("VAT-exempt sales", document.ExemptSales),
                 ("Zero-rated sales", document.ZeroRatedSales), ("Non-VAT sales", document.NonVatSales), ("Output VAT", document.Vat),
                 (layout.StandardFiscalLayout ? "Total sales (including VAT)" : "Document total", document.Total),

@@ -728,6 +728,9 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.goto('/portal/client/documents/SalesOrder/new')
     await chooseSearchOption(page, 'Customer', customer)
     await chooseSearchOption(page, 'Item for line 1', item)
+    const price = page.getByLabel('Unit price override for line 1', { exact: true })
+    await expect(price).toHaveAttribute('placeholder', '112.00')
+    await expect(price).toBeEditable()
     const preset = 'Discount preset for line 1'
     const rate = page.getByLabel('Discount rate for line 1', { exact: true })
     await page.getByRole('button', { name: preset }).click()
@@ -741,14 +744,17 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await rate.fill('101')
     const pricing = page.getByLabel('VAT pricing for line 1')
     const code = page.getByLabel('VAT code for line 1')
-    await pricing.selectOption('Exclusive')
     const errors = page.getByLabel('Line item errors')
     await expect(errors).toContainText('Enter a discount from 0% to 100%.')
-    await expect(errors).toContainText('Select 12%, ZRT, EXT or NVT.')
     await expect(code.locator('option')).toHaveText(['Select VAT code', '12%', 'ZRT', 'EXT', 'NVT'])
+    await code.selectOption('ZRT')
+    await expect(pricing).toHaveValue('Exclusive')
+    await expect(pricing).toBeDisabled()
+    await code.selectOption('VAT')
+    await expect(pricing).toBeEnabled()
     await pricing.selectOption('Inclusive')
     await expect(code).toHaveValue('VAT')
-    await expect(code).toBeDisabled()
+    await expect(code).toBeEnabled()
     await rate.fill('10')
     await expect(page.getByLabel('Amount for line 1')).toHaveText('100.80')
     await page.getByLabel('Discount type for line 1').selectOption('Fixed')
@@ -771,10 +777,27 @@ test.describe('PostgreSQL identity and onboarding', () => {
     }
     const transaction = { action: 'CommitAndSend', date, branchId: options.branches[0].id, customerId: customer }
     const invoice = await commit('SalesInvoice', { ...transaction,
-      lines: [{ itemId: item, quantity: '1', vatPricing: 'Inclusive', vatCode: 'VAT', manualDiscount: { method: 'Percentage', value: '10' } }] })
+      lines: [{ itemId: item, quantity: '1', unitPrice: '34995.00', vatPricing: 'Exclusive', vatCode: 'VAT', whtRate: 1,
+        manualDiscount: { method: 'Percentage', value: '20' } }] })
     const source = await (await page.request.get(company + '/documents/SalesInvoice/' + invoice.id + '/source-lines')).json()
     const memo = await commit('CreditMemo', { ...transaction, sourceDocumentId: invoice.id, adjustmentKind: 'Return', adjustmentReason: 'Synthetic return',
       lines: [{ itemId: item, quantity: '1', sourceLineId: source.lines[0].id }] })
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+    for (const [type, id, grossLabel] of [['SalesInvoice', invoice.id, 'Total Sales (VAT Inclusive)'],
+      ['CreditMemo', memo.id, 'Gross sales (VAT inclusive)']]) {
+      const url = company + '/documents/' + type + '/' + id + '/pdf'
+      await expect.poll(async () => (await page.request.get(url)).status()).toBe(200)
+      const bytes = await (await page.request.get(url)).body()
+      const task = getDocument({ data: new Uint8Array(bytes), verbosity: 0 })
+      try {
+        const pdf = await task.promise
+        const pages = await Promise.all(Array.from({ length: pdf.numPages }, (_, i) =>
+          pdf.getPage(i + 1).then(sheet => sheet.getTextContent())))
+        const content = pages.flatMap(sheet => sheet.items.map(entry => 'str' in entry ? entry.str : '')).join(' ').replace(/\s+/g, ' ')
+        expect(content).toContain(grossLabel)
+        for (const amount of ['38,354.52', '6,999.00', '3,359.52', '279.96', '31,075.56']) expect(content).toContain(amount)
+      } finally { await task.destroy() }
+    }
 
     page.once('dialog', prompt => void prompt.accept())
     await page.goto('/portal/client/reports')
@@ -782,11 +805,11 @@ test.describe('PostgreSQL identity and onboarding', () => {
     const sales = page.getByRole('region', { name: 'Sales Register results' })
     await expect(sales.getByRole('columnheader')).toHaveText(['Document date', 'Number', 'Customer', 'Branch', 'Currency',
       'Gross Sales VAT Inclusive', 'Discounts', 'VAT', 'Net Sales Amount'])
-    await expect(sales.getByRole('row').filter({ hasText: invoice.number }).getByRole('cell', { name: '112.00', exact: true })).toBeVisible()
+    await expect(sales.getByRole('row').filter({ hasText: invoice.number }).getByRole('cell', { name: '38,354.52', exact: true })).toBeVisible()
     await page.getByLabel('Report', { exact: true }).selectOption('activity-register')
     await page.getByRole('button', { name: 'Run report' }).click()
     await expect(page.getByRole('region', { name: 'Sales and Credit Memo Detail results' }).getByRole('row').filter({ hasText: memo.number }))
-      .toContainText('(100.80)')
+      .toContainText('(31,355.52)')
   })
 
   test('invited company administrator commits a Sales Order, issues an invoice and credits a return', async ({ page: owner, browser }, info) => {

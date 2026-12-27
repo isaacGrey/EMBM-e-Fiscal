@@ -218,7 +218,8 @@ internal static partial class DocumentEndpoints
                 actor = user == null ? "System" : user.Kind == Modules.Identity.IdentityKind.Customer ? user.FullName : "Platform administrator",
                 entry.Action, entry.At }).Take(100).ToArrayAsync(ct);
         var template = Read<DocumentTemplates>(doc.Snapshot.Templates);
-        return Results.Ok(new { document = DocumentDtos.Receipt(doc), totals = DocumentDtos.Totals(doc), doc.DueDate, doc.Precision,
+        return Results.Ok(new { document = DocumentDtos.Receipt(doc), totals = DocumentDtos.Totals(doc),
+            salesPresentation = DocumentDtos.Presentation(doc), doc.DueDate, doc.Precision,
             exchangeRate = Money(doc.ExchangeRate), doc.Snapshot.Parties, header = HeaderWithoutSignature(doc.Snapshot.Header), doc.Snapshot.Numbering,
             templates = new { pdf = template.Pdf is null ? null : new { template.Pdf.Id, template.Pdf.Name, template.Pdf.Version },
                 email = template.Email is null ? null : new { template.Email.Id, template.Email.Name, template.Email.Version } },

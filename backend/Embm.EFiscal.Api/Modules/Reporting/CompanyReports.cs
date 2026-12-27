@@ -151,10 +151,7 @@ internal static partial class CompanyReports
         docs.Select(x => new ReportDocument
         {
             Document = x,
-            GrossVatInclusive = includeGrossVat ? x.Lines.Sum(line =>
-                line.Terms.GetProperty("classification").GetString() == "VATable" &&
-                !line.Terms.GetProperty("inclusive").GetBoolean()
-                    ? line.Gross + Math.Round(line.Gross * 0.12m, x.Precision) : line.Gross) : 0m
+            GrossVatInclusive = includeGrossVat ? x.Total + x.CommercialDiscount + x.StatutoryDiscount : 0m
         });
 
     private static async Task<Report> Details(IQueryable<FiscalDocument> docs, EfiscalDbContext db,

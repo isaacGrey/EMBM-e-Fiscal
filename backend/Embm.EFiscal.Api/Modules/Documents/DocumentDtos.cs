@@ -21,6 +21,14 @@ internal static class DocumentDtos
         vatWithholding = Money(doc.VatWithholding), netSales = Money(doc.Total - doc.Vat), total = Money(doc.Total), amountDue = Money(doc.AmountDue), rounding = Money(doc.Rounding)
     };
 
+    internal static object Presentation(FiscalDocument doc)
+    {
+        var sales = DocumentSalesPresentation.From(doc);
+        return new { grossSalesIncludingVat = Money(sales.GrossSalesIncludingVat),
+            salesAfterCommercialDiscount = Money(sales.SalesAfterCommercialDiscount),
+            salesBeforeStatutoryDiscountExcludingVat = Money(sales.SalesBeforeStatutoryDiscountExcludingVat) };
+    }
+
     public static object Line(FiscalDocumentLine line) => new
     {
         line.Id, line.Position, line.ItemId, line.ItemCode, line.Description, line.UnitId, line.UnitCode,
@@ -43,7 +51,8 @@ internal static class DocumentDtos
             confirmation = DocumentCommitService.Confirmation(prepared, billing),
             doc.Type, doc.Date, doc.DueDate, doc.Currency, doc.Precision, exchangeRate = Money(doc.ExchangeRate),
             doc.CustomerId, doc.CustomerCode, doc.CustomerName, doc.SourceDocumentId, doc.ExternalOrderNumber,
-            documentNumber = (string?)null, seriesConfigured = prepared.Series is not null, prepared.PermitBlock, issuanceAllowed, header.SalePayment, totals = Totals(doc),
+            documentNumber = (string?)null, seriesConfigured = prepared.Series is not null, prepared.PermitBlock, issuanceAllowed, header.SalePayment,
+            totals = Totals(doc), salesPresentation = Presentation(doc),
             coveredCwtSales = doc.Type == "SalesInvoice" && doc.Currency == "PHP"
                 ? Money(InvoiceFiscalDetails.CoveredSales(doc, input.Lines!).Sum()) : null,
             parties = doc.Snapshot.Parties, lines = doc.Lines.Select(Line), recipients = prepared.Recipients, delivery.Recipient,
@@ -57,5 +66,14 @@ internal static class DocumentDtos
             billingChargePhp = billing is null ? null : doc.Type == "SalesInvoice" ? billing.InvoiceRate : 0m
         };
     }
+}
+
+internal readonly record struct DocumentSalesPresentation(decimal GrossSalesIncludingVat, decimal SalesAfterCommercialDiscount,
+    decimal SalesBeforeStatutoryDiscountExcludingVat)
+{
+    internal static DocumentSalesPresentation From(FiscalDocument doc) => new(
+        doc.Total + doc.CommercialDiscount + doc.StatutoryDiscount,
+        doc.Total + doc.StatutoryDiscount,
+        doc.Total + doc.StatutoryDiscount - doc.Vat);
 }
 

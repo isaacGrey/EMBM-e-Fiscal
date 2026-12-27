@@ -40,13 +40,16 @@ export type DocumentLine = {
     discounts?: { scope: string; rule: { code: string; name?: string; terms?: { method?: string; amount?: string; category?: string } } }[]
     rule?: { code: string; version: number; terms?: { rounding?: string } } } | null
 }
+export type DocumentSalesPresentation = {
+  grossSalesIncludingVat: string; salesAfterCommercialDiscount: string; salesBeforeStatutoryDiscountExcludingVat: string
+}
 export type DocumentPreview = {
   confirmation: string; type: DocumentType; date: string; dueDate: string; currency: string; exchangeRate: string; precision: number
   customerId: string; customerName: string; customerCode: string; documentNumber: null; seriesConfigured: boolean; senderConfigured: boolean
   permitBlock: string | null; coveredCwtSales: string | null; issuanceAllowed?: boolean
   salePayment: 'Cash' | 'Charge' | null
   senderProvider: string | null; recipientReady: boolean
-  totals: Record<string, string>; parties: { customer: DocumentParty; seller: DocumentParty }; lines: DocumentLine[]
+  totals: Record<string, string>; salesPresentation?: DocumentSalesPresentation; parties: { customer: DocumentParty; seller: DocumentParty }; lines: DocumentLine[]
   recipients: string[]; recipient: string | null; pdfTemplate?: TemplateChoice; emailTemplate?: TemplateChoice
   availableCredits: number | null; credits: number; remainingCredits: number | null; billingChargePhp: number | null
 }
@@ -55,7 +58,7 @@ export type DeliveryAttempt = {
   errorCategory?: string; error?: string; at: string; retryAt?: string
 }
 export type DocumentDetail = {
-  document: DocumentReceipt; totals: Record<string, string>; dueDate: string; precision: number; exchangeRate: string
+  document: DocumentReceipt; totals: Record<string, string>; salesPresentation?: DocumentSalesPresentation; dueDate: string; precision: number; exchangeRate: string
   parties: { seller: DocumentParty; customer: DocumentParty; branchCode: string; branchName: string }; header: Record<string, unknown> & { class?: Choice }
   numbering: Record<string, unknown>; templates: { pdf?: TemplateChoice; email?: TemplateChoice }; lines: DocumentLine[]
   rendering: string; electronicDelivery: string; accounting: string; accountingConfirmed: boolean; regulator: string; file?: { sha256: string; renderedAt: string }

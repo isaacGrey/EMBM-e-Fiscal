@@ -291,7 +291,9 @@ internal static partial class RegulatoryAuthorizations
             !await db.Branches.AnyAsync(x => x.SubscriberId == subscriber && x.CompanyId == company && x.Id == branch, ct))
             return TenantAccess.Missing();
         if (!DocumentTypes.Contains(documentType)) return ApiSupport.Invalid("documentType", "Choose a Sales Invoice or Credit Memo.");
-        var issuanceAllowed = await service.CanCommit(documentType, access, branch, null, ct) && !service.LocalFixture(access.Grant);
-        return Results.Ok(await RegulatoryEligibility.Evaluate(db, subscriber, company, branch, documentType, issuanceAllowed, ct));
+        var activeCompany = access.Company.ArchivedAt is null;
+        var issuanceAllowed = activeCompany && await service.HasDocumentedProductionAuthorization(documentType, access, branch, null, ct);
+        return Results.Ok(await RegulatoryEligibility.Evaluate(db, subscriber, company, branch, documentType, issuanceAllowed,
+            activeCompany && service.PlatformManagedIssuance(access.Grant), ct));
     }
 }

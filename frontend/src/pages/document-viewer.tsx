@@ -4,7 +4,7 @@ import { Badge, Button, Card, ErrorState, LoadingState, Table } from '@/componen
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
 import { SyncJobPanel } from './accounting-sync'
 import { DocumentReconciliationPanel } from './reconciliation'
-import { documentLabels, documentPath, documentsRoot, statusName, transactionNumber, type DocumentDetail, type DocumentLine, type DocumentOptions, type DocumentType } from '@/lib/document-api'
+import { documentLabels, documentPath, documentsRoot, statusName, transactionNumber, type DocumentDetail, type DocumentLine, type DocumentOptions, type DocumentSalesPresentation, type DocumentType } from '@/lib/document-api'
 
 const totalsLabels = {
   grossSales: 'Gross sales', commercialDiscount: 'Commercial discounts', statutoryDiscount: 'Statutory discounts',
@@ -15,15 +15,30 @@ const totalsLabels = {
 
 const isNonzero = (value: string | undefined) => value !== undefined && /[1-9]/.test(value)
 
-export function DocumentTotals({ totals, currency }: { totals: Record<string, string>; currency: string }) {
+export function DocumentTotals({ totals, currency, salesPresentation }: {
+  totals: Record<string, string>; currency: string; salesPresentation?: DocumentSalesPresentation
+}) {
+  const values: Record<string, string | undefined> = { ...totals, ...salesPresentation }
+  const grossLabel = isNonzero(totals.vat) ? 'Gross sales (VAT inclusive)' : 'Gross sales before discounts'
+  const labels: Record<string, string> = salesPresentation ? {
+    grossSalesIncludingVat: grossLabel, commercialDiscount: totalsLabels.commercialDiscount,
+    salesBeforeStatutoryDiscountExcludingVat: 'Sales before statutory discounts (excluding VAT)',
+    statutoryDiscount: totalsLabels.statutoryDiscount,
+    vatableSales: totalsLabels.vatableSales, vatExemptSales: totalsLabels.vatExemptSales, zeroRatedSales: totalsLabels.zeroRatedSales,
+    nonVatSales: totalsLabels.nonVatSales, netSales: totalsLabels.netSales, vat: totalsLabels.vat, total: totalsLabels.total,
+    incomeWithholding: totalsLabels.incomeWithholding, vatWithholding: totalsLabels.vatWithholding, amountDue: totalsLabels.amountDue,
+    rounding: totalsLabels.rounding,
+  } : totalsLabels
   const row = ([key, title]: [string, string]) => <div key={key} className={key === 'amountDue' ? 'doc-due' : undefined}>
-    <dt>{title}</dt><dd className="doc-amount">{totals[key] === undefined ? 'Unavailable' : currency + ' ' + transactionNumber(totals[key])}</dd></div>
-  const primary = ['grossSales', 'total', 'amountDue']
+    <dt>{title}</dt><dd className="doc-amount">{values[key] === undefined ? 'Unavailable' : currency + ' ' + transactionNumber(values[key])}</dd></div>
+  const primary = ['grossSales', 'grossSalesIncludingVat', 'total', 'amountDue']
   return <div className="doc-summary">
-    <dl className="workspace-definitions" aria-label="Financial totals">{Object.entries(totalsLabels)
-      .filter(([key]) => primary.includes(key) || key === 'netSales' && totals[key] !== undefined || key !== 'rounding' && isNonzero(totals[key])).map(row)}</dl>
+    <dl className="workspace-definitions" aria-label="Financial totals">{Object.entries(labels)
+      .filter(([key]) => key === 'salesBeforeStatutoryDiscountExcludingVat' ? isNonzero(totals.statutoryDiscount) :
+        primary.includes(key) || key === 'netSales' && values[key] !== undefined || key !== 'rounding' && isNonzero(values[key])).map(row)}</dl>
     <details><summary>Full tax and rounding breakdown</summary>
-      <dl className="workspace-definitions">{Object.entries(totalsLabels).filter(([key]) => key !== 'netSales' || totals[key] !== undefined).map(row)}</dl>
+      <dl className="workspace-definitions">{salesPresentation && row(['salesAfterCommercialDiscount', 'Sales after commercial discounts'])}
+        {Object.entries(labels).filter(([key]) => key !== 'netSales' || values[key] !== undefined).map(row)}</dl>
       <p>Rounding records the difference from unrounded calculations. The document total already includes it.</p>
     </details>
   </div>
@@ -138,7 +153,7 @@ export function DocumentViewer({ base, type, id, options, readOnly }: { base: st
       </section>}
       <h3>Committed values</h3>
       <LineTable lines={result.lines} />
-      <DocumentTotals totals={result.totals} currency={doc.currency} />
+      <DocumentTotals totals={result.totals} currency={doc.currency} salesPresentation={result.salesPresentation} />
       {external?.marketplace && <details><summary>Marketplace financial evidence</summary>
         <p>Source mapping v{external.marketplace.mappingVersion}</p>
         <dl className="workspace-definitions">{Object.entries(marketplaceLabels).map(([key, label]) => {
