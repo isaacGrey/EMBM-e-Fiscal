@@ -4,7 +4,7 @@ import { Badge, Button, Card, ErrorState, LoadingState, Table } from '@/componen
 import { api, errorMessage, manilaTimestamp } from '@/lib/account-api'
 import { SyncJobPanel } from './accounting-sync'
 import { DocumentReconciliationPanel } from './reconciliation'
-import { documentLabels, documentPath, documentsRoot, statusName, transactionNumber, type DocumentDetail, type DocumentLine, type DocumentOptions, type DocumentSalesPresentation, type DocumentType } from '@/lib/document-api'
+import { documentLabels, documentPath, documentsRoot, statusName, transactionNumber, type DocumentDetail, type DocumentLine, type DocumentSalesPresentation, type DocumentType } from '@/lib/document-api'
 
 const totalsLabels = {
   grossSales: 'Gross sales', commercialDiscount: 'Commercial discounts', statutoryDiscount: 'Statutory discounts',
@@ -84,7 +84,7 @@ export function LineTable({ lines }: { lines: DocumentLine[] }) {
   </div>
 }
 
-export function DocumentViewer({ base, type, id, options, readOnly }: { base: string; type: DocumentType; id: string; options: DocumentOptions; readOnly: boolean }) {
+export function DocumentViewer({ base, type, id, readOnly }: { base: string; type: DocumentType; id: string; readOnly: boolean }) {
   const path = base + '/' + type + '/' + id
   const query = useQuery({ queryKey: ['fiscal-documents', base, 'detail', id], queryFn: () => api<DocumentDetail>(path), retry: false,
     refetchInterval: type === 'SalesOrder' ? false : 2500 })
@@ -115,7 +115,8 @@ export function DocumentViewer({ base, type, id, options, readOnly }: { base: st
     <Card className="workspace-card doc-panel">
       <div className="doc-toolbar"><div><h2>{doc.number}</h2><p>{documentLabels[type]}</p></div>
         <div className="doc-actions"><Badge tone="success">Committed · Read-only</Badge>
-          {result.creditMemo?.fullyCredited && <Badge>Fully credited</Badge>}</div></div>
+          {result.creditMemo?.fullyCredited && <Badge>Fully credited</Badge>}
+          {result.salesInvoice?.fullyInvoiced && <Badge>Fully invoiced</Badge>}</div></div>
       <div className="doc-actions">
         <Link className="text-link" to={documentsRoot + '/' + type + (readOnly ? '?view=report' : '')}>Back to register</Link>
         {result.file && <>
@@ -123,7 +124,7 @@ export function DocumentViewer({ base, type, id, options, readOnly }: { base: st
           <Button variant="light" asChild><a href={'/api' + path + '/pdf?inline=true'} target="_blank" rel="noreferrer">View or print PDF</a></Button>
         </>}
         {!readOnly && result.creditMemo?.canCreate && <Button variant="light" asChild><Link to={documentsRoot + '/CreditMemo/new?source=' + doc.id}>Create linked Credit Memo</Link></Button>}
-        {!readOnly && type === 'SalesOrder' && options.canWrite && <Button variant="light" asChild><Link to={documentsRoot + '/SalesInvoice/new?source=' + doc.id}>Create invoice from order</Link></Button>}
+        {!readOnly && result.salesInvoice?.canCreate && <Button variant="light" asChild><Link to={documentsRoot + '/SalesInvoice/new?source=' + doc.id}>Create invoice from order</Link></Button>}
       </div>
       <dl className="workspace-definitions">
         {details.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}

@@ -772,6 +772,23 @@ public sealed partial class IdentityTenantTests
         var detail = await Json(owner, f.Path + "/SalesOrder/" + orderId);
         Assert.Equal("NotApplicable", detail.GetProperty("electronicDelivery").GetString());
         Assert.Equal("NotApplicable", detail.GetProperty("regulator").GetString());
+        Assert.True(detail.GetProperty("salesInvoice").GetProperty("canCreate").GetBoolean());
+        Assert.False(detail.GetProperty("salesInvoice").GetProperty("fullyInvoiced").GetBoolean());
+
+        var final = partial with { Lines = [partial.Lines![0] with { Quantity = "1" }] };
+        var finalQuote = await DocPreview(owner, f, "SalesInvoice", final);
+        var finalInvoice = await CommitDocument(owner, f, "SalesInvoice", final, finalQuote);
+        detail = await Json(owner, f.Path + "/SalesOrder/" + orderId);
+        Assert.False(detail.GetProperty("salesInvoice").GetProperty("canCreate").GetBoolean());
+        Assert.True(detail.GetProperty("salesInvoice").GetProperty("fullyInvoiced").GetBoolean());
+        var related = detail.GetProperty("related").EnumerateArray().ToArray();
+        Assert.Equal(2, related.Length);
+        Assert.Contains(related, invoice => invoice.GetProperty("id").GetGuid() == finalInvoice.GetProperty("id").GetGuid());
+        Assert.Empty((await Json(owner, choices)).EnumerateArray());
+        using var duplicate = await Mutate(owner, f.Path + "/SalesInvoice/commit", Operation(final, finalQuote));
+        Assert.Equal(HttpStatusCode.BadRequest, duplicate.StatusCode);
+        Assert.Contains("exceeds what remains invoiceable", await duplicate.Content.ReadAsStringAsync());
+        Assert.Equal(0, await Balance(owner, f.Subscriber));
     }
 
     private async Task<DocumentFixture> PaidCompany(HttpClient owner, string code, long invoiceInitial = 1)

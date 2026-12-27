@@ -74,7 +74,7 @@ export function DocumentsWorkspace({ base, companyPath, section, branch, grants 
       shopeeRefund={refundEntry && refund.data ? { sourceOrderId: shopeeOrder, ...refund.data.evidence, items: refund.data.items ?? [] } : undefined}
       onCommitted={doc => navigate(documentsRoot + '/' + doc.type + '/' + doc.id, { replace: true })} />
     : <ErrorState>Document creation is unavailable for this role.</ErrorState>
-  if (selected) return <DocumentViewer key={selected} base={base} type={type} id={selected} options={options.data} readOnly={report} />
+  if (selected) return <DocumentViewer key={selected} base={base} type={type} id={selected} readOnly={report} />
   return <Register key={base + type} base={base} master={companyPath + '/master-data'} type={type} options={options.data} report={report} />
 }
 

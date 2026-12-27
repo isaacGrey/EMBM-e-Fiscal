@@ -172,6 +172,8 @@ Sales Order source lines include recorded quantity, UOM, unit price, VAT pricing
 
 A Sales Invoice linked to an eFiscal Sales Order defaults to the order currency. An override requires an explicit unit price for every line in the invoice currency and uses the applicable exchange rate for the invoice date. Selecting a non-VAT code from a VAT-inclusive source line switches its invoice pricing to VAT exclusive. The order reference and ordered quantities continue to govern the allocation.
 
+Sales Order detail returns `salesInvoice.canCreate` and `salesInvoice.fullyInvoiced` based on the committed line allocations in base units. The create action also requires active company access and Sales Invoice write permission. Fully invoiced orders keep their related invoice links. A Credit Memo adjusts its invoice and does not reopen the original Sales Order.
+
 Linked returns and price adjustments against native Sales Invoices allocate the original income and VAT withholding over the gross credit. A credit of the final remaining amount reverses the remaining balances exactly. Withholding reversals are separate from output VAT and reduce the net credit. This workflow covers adjustments to the sale. Post-invoice corrections to withholding alone require a separate workflow.
 
 Sales Orders and Sales Invoices accept the fixed line `whtRate` and transaction-level `creditableVatWithholding`. Both use the existing PHP and VATable-sales checks. Sales Orders pin the calculated withholding with the order. Sales Invoice issuance applies the withholding selected on the invoice.

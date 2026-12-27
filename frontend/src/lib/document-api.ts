@@ -60,6 +60,7 @@ export type DeliveryAttempt = {
 export type DocumentDetail = {
   document: DocumentReceipt; totals: Record<string, string>; salesPresentation?: DocumentSalesPresentation; dueDate: string; precision: number; exchangeRate: string
   creditMemo?: { canCreate: boolean; fullyCredited: boolean } | null
+  salesInvoice?: { canCreate: boolean; fullyInvoiced: boolean } | null
   parties: { seller: DocumentParty; customer: DocumentParty; branchCode: string; branchName: string }; header: Record<string, unknown> & { class?: Choice }
   numbering: Record<string, unknown>; templates: { pdf?: TemplateChoice; email?: TemplateChoice }; lines: DocumentLine[]
   rendering: string; electronicDelivery: string; accounting: string; accountingConfirmed: boolean; regulator: string; file?: { sha256: string; renderedAt: string }
