@@ -2,7 +2,7 @@ namespace Embm.EFiscal.Api.Modules.Identity;
 
 public enum IdentityStatus { PendingEmailVerification, Verified, Suspended, Disabled }
 public enum IdentityKind { Customer, Vendor, Regulator }
-public enum TokenPurpose { VerifyEmail, ResetPassword }
+public enum TokenPurpose { VerifyEmail, ResetPassword, RecoveryCode }
 
 public sealed class User
 {
@@ -41,6 +41,8 @@ public sealed class Registration
 }
 public sealed class IdentityToken
 {
+    public string? CodeHash { get; set; }
+    public int FailedChecks { get; set; }
     public string Digest { get; set; } = "";
     public Guid UserId { get; set; }
     public TokenPurpose Purpose { get; set; }

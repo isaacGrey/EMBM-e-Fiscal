@@ -998,3 +998,7 @@ Client sign-in now resumes a valid session on the same browser and explains that
 The client dashboard places the chart chooser above the charts. Desktop shows the company name and uploaded logo together in the sidebar. On phones they appear in the header. The frontend build and three Edge browser checks verified responsive placement and that chart choices persist across reloads.
 
 Company audit entries now record selected previous and new settings values at the time of the update. The client audit trail exposes those values to company managers in the event details and Excel export. Customer password changes and resets are company-scoped security events with no credential values. The new `CompanyAuditSettingChanges` migration adds a nullable audit column so existing events keep their original details. Five focused PostgreSQL tests and three Edge checks passed, including permission and tenant isolation, settings differences, password redaction, and client and BIR exports.
+
+Production b8e3722 applied CompanyAuditSettingChanges. Live test company checks verified template name changes and restoration, password actor and timestamp, empty password differences and the audit screen.
+
+Customer recovery now requires an emailed code before showing the password form. Two PostgreSQL integration tests and the frontend build passed. Desktop, tablet and mobile Playwright recovery passed using a synthetic development mailbox. Next release requires PasswordRecoveryCodes and a real delivery check through the approved platform relay.

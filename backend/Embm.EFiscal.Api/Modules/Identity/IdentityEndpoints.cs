@@ -1,3 +1,5 @@
+using Embm.EFiscal.Api.Modules.Tenants;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Embm.EFiscal.Api.Infrastructure;
 using Embm.EFiscal.Api.Modules.Reporting;
@@ -11,6 +13,7 @@ namespace Embm.EFiscal.Api.Modules.Identity;
 
 public sealed record RegisterRequest(string Email, string FullName, string Mobile, string Classification, string? BusinessName,
     string Password, string Confirmation, bool TermsAccepted, bool PrivacyAccepted, string PlanId, string Billing);
+public sealed record RecoveryCheck(string Email, string Code);
 public sealed record EmailRequest(string Email);
 public sealed record TokenRequest(string Token);
 public sealed record ResetRequest(string Token, string Password, string Confirmation);
@@ -37,9 +40,9 @@ public static partial class IdentityEndpoints
             auth.MapPost("/register", Register).AllowAnonymous().RequireRateLimiting("identity");
         auth.MapPost("/verify-email", Verify).AllowAnonymous().RequireRateLimiting("identity");
         auth.MapPost("/resend-verification", (EmailRequest input, EfiscalDbContext db, IIdentityEmail email, CancellationToken ct) =>
-            SendLink(input, TokenPurpose.VerifyEmail, db, email, ct)).AllowAnonymous().RequireRateLimiting("identity");
-        auth.MapPost("/forgot-password", (EmailRequest input, EfiscalDbContext db, IIdentityEmail email, CancellationToken ct) =>
-            SendLink(input, TokenPurpose.ResetPassword, db, email, ct)).AllowAnonymous().RequireRateLimiting("identity");
+            SendLink(input, db, email, ct)).AllowAnonymous().RequireRateLimiting("identity");
+        auth.MapPost("/forgot-password", RequestCode).AllowAnonymous().RequireRateLimiting("identity");
+        auth.MapPost("/verify-reset-code", CheckCode).AllowAnonymous().RequireRateLimiting("identity");
         auth.MapPost("/reset-password", Reset).AllowAnonymous().RequireRateLimiting("identity");
         auth.MapPost("/login", (LoginRequest input, HttpContext http, EfiscalDbContext db, IPasswordHasher<User> hasher, CancellationToken ct) =>
             Login(input, IdentityKind.Customer, http, db, hasher, ct)).AllowAnonymous().RequireRateLimiting("identity");
@@ -96,14 +99,88 @@ public static partial class IdentityEndpoints
         db.Audit("IdentityRegistered", user.Id);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ApiSupport.IsUniqueViolation(ex)) { return Accepted(); }
-        await Deliver(email, TokenPurpose.VerifyEmail, user.Identity.Email, token, ct);
+        await Deliver(email, user.Identity.Email, token, ct);
         return Accepted();
     }
 
-    private static async Task<IResult> SendLink(EmailRequest input, TokenPurpose purpose, EfiscalDbContext db, IIdentityEmail email, CancellationToken ct)
+    private static async Task<IResult> RequestCode(EmailRequest input, EfiscalDbContext db, IIdentityEmail email,
+        OnboardingMail mail, IPasswordHasher<User> hasher, CancellationToken ct)
     {
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        try { return await SendLinkCore(input, purpose, db, email, ct); }
+        try
+        {
+            if ((!mail.Enabled && !email.Available) || !ApiSupport.Email(input.Email)) return Accepted();
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var identity = await RecoveryAccount(input.Email, db, ct);
+            if (identity is null) return Accepted();
+            var now = DateTimeOffset.UtcNow;
+            var active = db.IdentityTokens.Where(x => x.UserId == identity.UserId && x.Purpose == TokenPurpose.RecoveryCode);
+            if (await active.AnyAsync(x => x.ExpiresAt > now.AddMinutes(9), ct)) return Accepted();
+            await active.Where(x => x.UsedAt == null).ExecuteUpdateAsync(u => u.SetProperty(x => x.UsedAt, now), ct);
+            var code = RandomNumberGenerator.GetInt32(100000000).ToString("D8", System.Globalization.CultureInfo.InvariantCulture);
+            var expires = now.AddMinutes(10);
+            db.IdentityTokens.Add(new IdentityToken
+            {
+                UserId = identity.UserId, Purpose = TokenPurpose.RecoveryCode, ExpiresAt = expires,
+                Digest = IdentitySecurity.Digest(IdentitySecurity.Token()), CodeHash = hasher.HashPassword(identity.User, code)
+            });
+            const string subject = "Reset your password";
+            var body = $"Your eFiscal verification code is {code}. It expires in 10 minutes. Never share this code. If you did not request it, ignore this email.";
+            if (mail.Enabled)
+                mail.Queue(Guid.Empty, identity.UserId, expires, identity.Email, subject, "/forgot-password", "", body);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            if (!mail.Enabled) await email.SendAsync(identity.Email, subject, "/forgot-password", "", ct, body);
+            return Accepted();
+        }
+        finally
+        {
+            var remaining = TimeSpan.FromMilliseconds(500) - System.Diagnostics.Stopwatch.GetElapsedTime(started);
+            if (remaining > TimeSpan.Zero) await Task.Delay(remaining, ct);
+        }
+    }
+
+    private static async Task<UserIdentity?> RecoveryAccount(string email, EfiscalDbContext db, CancellationToken ct)
+    {
+        var normalized = ApiSupport.NormalizeEmail(email);
+        var id = await db.UserIdentities.Where(x => x.NormalizedEmail == normalized && x.User.Kind == IdentityKind.Customer)
+            .Select(x => (Guid?)x.UserId).SingleOrDefaultAsync(ct);
+        if (id is null) return null;
+        var identity = await IdentitySecurity.LockAsync(db, id.Value, ct);
+        return identity?.User.Status == IdentityStatus.Verified && identity.NormalizedEmail == normalized ? identity : null;
+    }
+
+    private static async Task<IResult> CheckCode(RecoveryCheck input, EfiscalDbContext db, IPasswordHasher<User> hasher, CancellationToken ct)
+    {
+        var invalid = ApiSupport.Problem(400, "Invalid or expired verification code");
+        if (!ApiSupport.Email(input.Email) || input.Code is not { Length: 8 } || !input.Code.All(char.IsAsciiDigit)) return invalid;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var identity = await RecoveryAccount(input.Email, db, ct);
+        if (identity is null) return invalid;
+        var now = DateTimeOffset.UtcNow;
+        var challenge = await db.IdentityTokens.SingleOrDefaultAsync(x => x.UserId == identity.UserId &&
+            x.Purpose == TokenPurpose.RecoveryCode && x.UsedAt == null && x.ExpiresAt > now, ct);
+        if (challenge?.CodeHash is null) return invalid;
+        if (hasher.VerifyHashedPassword(identity.User, challenge.CodeHash, input.Code) == PasswordVerificationResult.Failed)
+        {
+            if (++challenge.FailedChecks >= 5) challenge.UsedAt = now;
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return invalid;
+        }
+        challenge.UsedAt = now;
+        await db.IdentityTokens.Where(x => x.UserId == identity.UserId && (x.Purpose == TokenPurpose.ResetPassword || x.Purpose == TokenPurpose.RecoveryCode) && x.UsedAt == null)
+            .ExecuteUpdateAsync(update => update.SetProperty(x => x.UsedAt, now), ct);
+        var token = AddToken(db, identity.UserId, TokenPurpose.ResetPassword);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return Results.Ok(new { token });
+    }
+
+    private static async Task<IResult> SendLink(EmailRequest input, EfiscalDbContext db, IIdentityEmail email, CancellationToken ct)
+    {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { return await SendLinkCore(input, db, email, ct); }
         finally
         {
             var remaining = TimeSpan.FromMilliseconds(250) - System.Diagnostics.Stopwatch.GetElapsedTime(started);
@@ -111,7 +188,7 @@ public static partial class IdentityEndpoints
         }
     }
 
-    private static async Task<IResult> SendLinkCore(EmailRequest input, TokenPurpose purpose, EfiscalDbContext db, IIdentityEmail email, CancellationToken ct)
+    private static async Task<IResult> SendLinkCore(EmailRequest input, EfiscalDbContext db, IIdentityEmail email, CancellationToken ct)
     {
         if (!email.Available || !ApiSupport.Email(input.Email)) return Accepted();
         var normalized = ApiSupport.NormalizeEmail(input.Email);
@@ -120,15 +197,15 @@ public static partial class IdentityEndpoints
         if (id is null) return Accepted();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var identity = await IdentitySecurity.LockAsync(db, id.Value, ct);
-        var desiredStatus = purpose == TokenPurpose.VerifyEmail ? IdentityStatus.PendingEmailVerification : IdentityStatus.Verified;
+        var desiredStatus = IdentityStatus.PendingEmailVerification;
         if (identity?.User.Status != desiredStatus) return Accepted();
         var now = DateTimeOffset.UtcNow;
-        await db.IdentityTokens.Where(x => x.UserId == id && x.Purpose == purpose && x.UsedAt == null)
+        await db.IdentityTokens.Where(x => x.UserId == id && x.Purpose == TokenPurpose.VerifyEmail && x.UsedAt == null)
             .ExecuteUpdateAsync(update => update.SetProperty(x => x.UsedAt, now), ct);
-        var token = AddToken(db, identity.UserId, purpose);
+        var token = AddToken(db, identity.UserId, TokenPurpose.VerifyEmail);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        await Deliver(email, purpose, identity.Email, token, ct);
+        await Deliver(email, identity.Email, token, ct);
         return Accepted();
     }
 
@@ -298,7 +375,7 @@ public static partial class IdentityEndpoints
         identity.LockedUntil = null;
         await db.Sessions.Where(x => x.UserId == identity.UserId && x.RevokedAt == null)
             .ExecuteUpdateAsync(update => update.SetProperty(x => x.RevokedAt, now), ct);
-        await db.IdentityTokens.Where(x => x.UserId == identity.UserId && x.Purpose == TokenPurpose.ResetPassword && x.UsedAt == null)
+        await db.IdentityTokens.Where(x => x.UserId == identity.UserId && (x.Purpose == TokenPurpose.ResetPassword || x.Purpose == TokenPurpose.RecoveryCode) && x.UsedAt == null)
             .ExecuteUpdateAsync(update => update.SetProperty(x => x.UsedAt, now), ct);
     }
 
@@ -309,9 +386,8 @@ public static partial class IdentityEndpoints
         db.IdentityTokens.Add(new IdentityToken { UserId = user, Digest = IdentitySecurity.Digest(token), Purpose = purpose, ExpiresAt = DateTimeOffset.UtcNow.Add(expiry) });
         return token;
     }
-    private static Task Deliver(IIdentityEmail email, TokenPurpose purpose, string recipient, string token, CancellationToken ct) =>
-        purpose == TokenPurpose.VerifyEmail ? email.SendAsync(recipient, "Verify your email", "/verify-email", token, ct)
-            : email.SendAsync(recipient, "Reset your password", "/reset-password", token, ct);
+    private static Task Deliver(IIdentityEmail email, string recipient, string token, CancellationToken ct) =>
+        email.SendAsync(recipient, "Verify your email", "/verify-email", token, ct);
 
     private static IResult Accepted() => Results.Accepted(value: new { message = "If eligible, an email will arrive shortly." });
     private static IResult LoginFailed() => ApiSupport.Problem(401, "Sign-in failed");

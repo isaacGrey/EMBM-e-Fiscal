@@ -93,6 +93,11 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
             relay is null || !string.Equals(relay.Sender, approvedMailbox, StringComparison.OrdinalIgnoreCase) ||
             string.IsNullOrWhiteSpace(relay.Profile.Username) || string.IsNullOrEmpty(relay.Profile.Password))
             throw new InvalidOperationException("An authenticated official SMTP sender is required.");
+        if (path == "/forgot-password" && token.Length == 0 && body is not null)
+        {
+            await SendSmtp(relay, recipient, subject, body, ct);
+            return;
+        }
         var link = new Uri(origin!, path + "#token=" + Uri.EscapeDataString(token));
         await SendSmtp(relay, recipient, subject, (body ?? "Open the invitation to activate your account.") + "\n\n" + link.AbsoluteUri, ct);
     }

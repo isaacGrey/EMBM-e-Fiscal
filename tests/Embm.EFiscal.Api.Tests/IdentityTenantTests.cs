@@ -95,13 +95,23 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
 
         await Expect(Mutate(browser, "/api/auth/forgot-password", new { email }), HttpStatusCode.Accepted);
         await Expect(Mutate(browser, "/api/auth/forgot-password", new { email = Email("unknown") }), HttpStatusCode.Accepted);
-        var reset = Mail(email, "Reset your password");
-        await Db(async db => await db.IdentityTokens.Where(x => x.UserId == userId && x.Purpose == TokenPurpose.ResetPassword)
+        var currentCode = RecoveryCode(email);
+        var wrong = currentCode == "00000000" ? "00000001" : "00000000";
+        for (var attempt = 0; attempt < 5; attempt++)
+            await Expect(Mutate(browser, "/api/auth/verify-reset-code", new { email, code = wrong }), HttpStatusCode.BadRequest);
+        await Expect(Mutate(browser, "/api/auth/verify-reset-code", new { email, code = currentCode }), HttpStatusCode.BadRequest);
+        await Db(async db => await db.IdentityTokens.Where(x => x.UserId == userId && x.Purpose == TokenPurpose.RecoveryCode)
+            .ExecuteUpdateAsync(change => change.SetProperty(x => x.ExpiresAt, DateTimeOffset.UtcNow.AddMinutes(-1))));
+        await Expect(Mutate(browser, "/api/auth/forgot-password", new { email }), HttpStatusCode.Accepted);
+        var reset = RecoveryCode(email);
+        await Expect(Mutate(browser, "/api/auth/verify-reset-code", new { email = Email("other"), code = reset }), HttpStatusCode.BadRequest);
+        await Db(async db => await db.IdentityTokens.Where(x => x.UserId == userId && x.Purpose == TokenPurpose.RecoveryCode)
             .ExecuteUpdateAsync(change => change.SetProperty(x => x.ExpiresAt, DateTimeOffset.UtcNow.AddMinutes(-1))));
         await Expect(Mutate(browser, "/api/auth/reset-password", new { token = reset, password = _password, confirmation = _password }), HttpStatusCode.BadRequest);
         await Expect(Mutate(browser, "/api/auth/forgot-password", new { email }), HttpStatusCode.Accepted);
+        await Expect(Mutate(browser, "/api/auth/verify-reset-code", new { email, code = reset }), HttpStatusCode.BadRequest);
         var firstPassword = Guid.NewGuid().ToString("N");
-        await Expect(Mutate(browser, "/api/auth/reset-password", new { token = Mail(email, "Reset your password"), password = firstPassword, confirmation = firstPassword }), HttpStatusCode.NoContent);
+        await Expect(Mutate(browser, "/api/auth/reset-password", new { token = await VerifyRecovery(browser, email), password = firstPassword, confirmation = firstPassword }), HttpStatusCode.NoContent);
 
         using var login = await Mutate(browser, "/api/auth/login", new { email, password = firstPassword, rememberMe = true });
         Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
@@ -140,10 +150,12 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         await Expect(browser.GetAsync("/api/auth/me"), HttpStatusCode.Unauthorized);
         await Login(browser, email, firstPassword);
 
+        await Db(async db => await db.IdentityTokens.Where(x => x.UserId == userId && x.Purpose == TokenPurpose.RecoveryCode)
+            .ExecuteUpdateAsync(change => change.SetProperty(x => x.ExpiresAt, DateTimeOffset.UtcNow.AddMinutes(-1))));
         using var recovery = Browser();
         await Expect(Mutate(recovery, "/api/auth/forgot-password", new { email }), HttpStatusCode.Accepted);
         var newPassword = Guid.NewGuid().ToString("N");
-        await Expect(Mutate(recovery, "/api/auth/reset-password", new { token = Mail(email, "Reset your password"), password = newPassword, confirmation = newPassword }), HttpStatusCode.NoContent);
+        await Expect(Mutate(recovery, "/api/auth/reset-password", new { token = await VerifyRecovery(recovery, email), password = newPassword, confirmation = newPassword }), HttpStatusCode.NoContent);
         await Expect(browser.GetAsync("/api/auth/me"), HttpStatusCode.Unauthorized);
         await Login(browser, email, newPassword);
         await Expect(Mutate(browser, "/api/auth/logout"), HttpStatusCode.NoContent);
@@ -671,10 +683,27 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         await action(scope.ServiceProvider.GetRequiredService<EfiscalDbContext>());
     }
 
-    private string Mail(string email, string subject) => Directory.GetFiles(_mail, "*.json").OrderDescending().Select(File.ReadAllText)
+    private string RecoveryCode(string email) =>
+        System.Text.RegularExpressions.Regex.Match(Message(email, "Reset your password").GetProperty("body").GetString()!, @"[0-9]{8}").Value;
+
+    private async Task<string> VerifyRecovery(HttpClient client, string email)
+    {
+        var code = RecoveryCode(email);
+        Assert.Equal(8, code.Length);
+        const string endpoint = "/api/auth/verify-reset-code";
+        await Expect(Mutate(client, endpoint, new { email, code = code == "00000000" ? "00000001" : "00000000" }), HttpStatusCode.BadRequest);
+        using var result = await Mutate(client, endpoint, new { email, code });
+        Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        await Expect(Mutate(client, endpoint, new { email, code }), HttpStatusCode.BadRequest);
+        return (await result.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+    }
+
+    private string Mail(string email, string subject) => new Uri(Message(email, subject).GetProperty("url").GetString()!).Fragment.Split('=')[1];
+
+    private JsonElement Message(string email, string subject) => Directory.GetFiles(_mail, "*.json").OrderDescending().Select(File.ReadAllText)
         .Select(value => JsonSerializer.Deserialize<JsonElement>(value)).Where(item => item.GetProperty("recipient").GetString() == email &&
             item.GetProperty("subject").GetString() == subject)
-        .Select(item => new Uri(item.GetProperty("url").GetString()!).Fragment.Split('=')[1]).First();
+        .First();
 
     private static async Task<HttpResponseMessage> Mutate(HttpClient client, string path, object? body = null, HttpMethod? method = null)
     {

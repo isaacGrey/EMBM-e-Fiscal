@@ -15,7 +15,7 @@ async function emailLink(email: string, subject: string) {
     const names = (await readdir(mailbox!).catch(() => [])).filter(name => name.endsWith('.json')).sort().reverse()
     for (const name of names) {
       const data = JSON.parse(await readFile(join(mailbox!, name), 'utf8'))
-      if (data.recipient === email && data.subject === subject) return String(data.url)
+      if (data.recipient === email && data.subject === subject) return String(subject === 'Reset your password' ? data.body : data.url)
     }
     return ''
   }
@@ -1870,12 +1870,17 @@ test.describe('PostgreSQL identity and onboarding', () => {
   test('individual registration and password recovery', async ({ page }, info) => {
     const email = 'individual-' + suffix() + '@example.test'
     await register(page, email, randomUUID(), 'b2c')
+    await page.locator('.workspace-account-menu summary').click()
     await page.getByRole('button', { name: 'Sign Out' }).click()
+    await expect(page).toHaveURL(/\/sign-in$/)
     await page.getByRole('link', { name: 'Forgot Password' }).click()
     await page.getByLabel('Email address').fill(email)
     await page.getByRole('button', { name: 'Send email' }).click()
     await expect(page.getByRole('status')).toContainText('If eligible')
-    await page.goto(await emailLink(email, 'Reset your password'))
+    const message = await emailLink(email, 'Reset your password')
+    await expect(page.getByLabel('New password', { exact: true })).toHaveCount(0)
+    await page.getByLabel('Verification code').fill(message.match(/[0-9]{8}/)![0])
+    await page.getByRole('button', { name: 'Verify code' }).click()
     const password = randomUUID()
     await page.getByLabel('New password', { exact: true }).fill(password)
     await page.getByLabel('Confirm new password').fill(password)
@@ -1884,7 +1889,9 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await signIn(page, email, password)
     await expect(page.getByText('Pending Payment', { exact: true })).toBeVisible()
     if (info.project.name === 'desktop') {
+      await page.locator('.workspace-account-menu summary').click()
       await page.getByRole('button', { name: 'Sign Out' }).click()
+      await expect(page).toHaveURL(/\/sign-in$/)
       await capture(page, 'desktop-client-sign-in')
     }
   })

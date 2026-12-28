@@ -83,19 +83,53 @@ export function IdentitySignIn({ kind }: { kind: 'client' | 'vendor' }) {
 export function RecoverAccount({ resend = false }: { resend?: boolean }) {
   const action = useAccountAction()
   const [params] = useSearchParams()
+  const [email, setEmail] = useState('')
+  const [grant, setGrant] = useState('')
+  if (grant) return <ResetPasswordForm token={grant} />
+  if (email) return <VerifyRecoveryCode email={email} verified={setGrant} />
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    void action.run(() => api(resend ? '/auth/resend-verification' : '/auth/forgot-password', 'POST', { email: form.get('email') }))
+    const address = String(form.get('email')).trim()
+    void action.run(async () => {
+      await api(resend ? '/auth/resend-verification' : '/auth/forgot-password', 'POST', { email: address })
+      if (!resend) setEmail(address)
+    })
   }
   return <AccountShell title={resend ? 'Resend verification' : 'Forgot Password'}
-    description={resend ? 'Request another link to verify your email.' : 'Request a link to reset your password.'}>
-    {action.done ? <p className="identity-result" role="status">If eligible, an email will arrive shortly.{import.meta.env.DEV && ' Local development uses the simulated mailbox.'}</p>
+    description={resend ? 'Request another link to verify your email.' : 'Enter your registered email address to receive a verification code.'}>
+    {action.done && resend ? <p className="identity-result" role="status">If eligible, an email will arrive shortly.{import.meta.env.DEV && ' Local development uses the simulated mailbox.'}</p>
       : <form onSubmit={submit}><fieldset disabled={action.busy}>
         <Field id="recovery-email" label="Email address"><Input id="recovery-email" name="email" type="email" maxLength={254} required autoComplete="email" defaultValue={params.get('email') ?? ''} /></Field>
         {action.error && <ErrorState>{action.error}</ErrorState>}
         <Button type="submit">{action.busy ? 'Sending…' : 'Send email'}</Button>
       </fieldset></form>}
+    <Link className="text-link section-link" to="/sign-in">Back to Sign In</Link>
+  </AccountShell>
+}
+
+function VerifyRecoveryCode({ email, verified }: { email: string; verified: (token: string) => void }) {
+  const action = useAccountAction()
+  const resend = useAccountAction()
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const code = new FormData(event.currentTarget).get('code')
+    void action.run(async () => {
+      const result = await api<{ token: string }>('/auth/verify-reset-code', 'POST', { email, code })
+      verified(result.token)
+    })
+  }
+  return <AccountShell title="Check your email" description="Enter the 8-digit code within 10 minutes.">
+    <p role="status">If eligible, you'll receive a code at {email}.</p>
+    <form onSubmit={submit}><fieldset disabled={action.busy || resend.busy}>
+      <Field id="reset-code" label="Verification code">
+        <Input id="reset-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{8}" maxLength={8} required />
+      </Field>
+      {(action.error || resend.error) && <ErrorState>{action.error || resend.error}</ErrorState>}
+      <Button type="submit">{action.busy ? 'Verifying...' : 'Verify code'}</Button>
+      <Button type="button" onClick={() => void resend.run(() => api('/auth/forgot-password', 'POST', { email }))}>Resend code</Button>
+      {resend.done && <p role="status">Allow one minute between requests. Use the latest code.</p>}
+    </fieldset></form>
     <Link className="text-link section-link" to="/sign-in">Back to Sign In</Link>
   </AccountShell>
 }
@@ -117,7 +151,10 @@ export function VerifyEmail() {
 }
 
 export function ResetPassword() {
-  const token = useEmailToken()
+  return <ResetPasswordForm token={useEmailToken()} />
+}
+
+function ResetPasswordForm({ token }: { token: string }) {
   const action = useAccountAction()
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -133,7 +170,7 @@ export function ResetPassword() {
         {action.error && <ErrorState>{action.error}</ErrorState>}
         <Button type="submit">{action.busy ? 'Resetting…' : 'Reset password'}</Button>
       </fieldset></form>}
-      <Link className="text-link section-link" to="/forgot-password">Request a new reset link</Link>
+      <Link className="text-link section-link" to="/forgot-password">Request a new code</Link>
     </>}
   </AccountShell>
 }
