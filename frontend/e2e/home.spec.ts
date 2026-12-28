@@ -58,9 +58,8 @@ test('homepage renders, and section navigation and FAQs work', async ({ page }, 
     'Electronic Invoicing', 'Philippine Tax Configuration', 'Accounting Integration',
     'Electronic Invoice Reconciliation', 'BIR Reporting Readiness', 'Secure Invoice Records',
   ])
-  await expect(page.getByText('External accounting system', { exact: true })).toHaveCount(4)
-  await expect(page.getByText('Source orders for e-Invoicing', { exact: true })).toHaveCount(2)
-  await expect(page.getByText('Planned', { exact: true })).toHaveCount(6)
+  await expect(page.locator('#integrations .integration-card')).toHaveCount(10)
+  await expect(page.locator('#integrations').getByText('Tested in pilot', { exact: true })).toHaveCount(3)
   await expect(page.locator('#compliance').getByText('Live BIR transmission is disabled pending formal authorization.')).toBeVisible()
   expect(faults).toEqual([])
 })

@@ -124,10 +124,18 @@ test('catalog, resources, support and public pages are reachable', async ({ page
   const footer = page.getByRole('navigation', { name: 'Footer', exact: true })
   await footer.getByRole('link', { name: 'Integrations', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Integration catalog', exact: true })).toBeVisible()
-  for (const name of ['AutoCount Accounting', 'QuickBooks Desktop', 'QuickBooks Online', 'AccountingSuite / 1C', 'Shopee', 'TikTok Shop']) {
+  for (const name of ['AutoCount Accounting', 'QuickBooks Desktop', 'QuickBooks Online', 'AccountingSuite / 1C',
+    'MYOB Business', 'MYOB AccountRight Online', 'MYOB AccountRight Desktop', 'Shopee Philippines', 'TikTok Shop Philippines', 'Lazada Philippines']) {
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
   }
-  await expect(page.getByText('Planned', { exact: true })).toHaveCount(6)
+  await expect(page.getByText('Authorization pilot', { exact: true })).toBeVisible()
+  const header = page.locator('.public-header')
+  const mobileMenu = header.getByRole('button', { name: 'Open navigation' })
+  if (await mobileMenu.isVisible()) await mobileMenu.click()
+  const current = header.getByRole('link', { name: 'Integrations', exact: true })
+  await expect(current).toBeVisible()
+  await expect(current).toHaveAttribute('aria-current', 'page')
+  await expect(current).toHaveCSS('color', 'rgb(36, 88, 165)')
   await footer.getByRole('link', { name: 'Features', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'e-Invoicing Features', exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'See the invoicing workflow' }).click()

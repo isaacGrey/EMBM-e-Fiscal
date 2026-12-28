@@ -20,14 +20,14 @@ export function Features() {
 export function Integrations() {
   return <main id="main-content">
     <PageIntro label="CONNECT YOUR EXISTING SOFTWARE" title="Integration catalog">
-      EMBM EFiscal complements the accounting software you use today. Each connector shows its current development status.
+      Browse accounting and e-commerce connections for EMBM EFiscal. Live connections require approval for your company and the provider.
     </PageIntro>
     <section className="section"><div className="container">
       <SectionIntro label="ACCOUNTING SOFTWARE" title="External accounting systems" text="Connect electronic invoice data to the accounting records your business already maintains." />
       <IntegrationCards kind="accounting" />
     </div></section>
     <section className="section section-tint"><div className="container">
-      <SectionIntro label="E-COMMERCE" title="Eligible source orders" text="These planned connectors will support electronic invoice issuance from eligible source orders. A source order by itself does not issue an invoice." />
+      <SectionIntro label="E-COMMERCE" title="Philippine marketplaces" text="Review the status of seller authorization, order sync and refund sync. Your team issues invoices in eFiscal." />
       <IntegrationCards kind="commerce" />
       <Link className="text-link section-link" to="/request-connection">Request a connection <ArrowRight size={16} /></Link>
     </div></section>

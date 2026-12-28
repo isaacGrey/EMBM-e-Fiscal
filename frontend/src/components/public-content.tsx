@@ -21,10 +21,10 @@ export function FeatureCards({ compact = false }: { compact?: boolean }) {
 }
 
 export function IntegrationCards({ kind }: { kind?: 'accounting' | 'commerce' }) {
-  return <div className="integration-grid">{integrations.filter(item => !kind || kind === item.kind).map(({ id, name, mark, group, tint, status }) =>
+  return <div className="integration-grid">{integrations.filter(item => !kind || kind === item.kind).map(({ id, name, mark, description, tint, status }) =>
     <Card className="integration-card" key={id}>
-      <span className={'integration-mark mark-' + tint} aria-hidden>{mark}</span><div><h3>{name}</h3><p>{group}</p></div>
-      <Badge tone={status === 'Available' ? 'success' : status === 'Setup Required' ? 'warning' : 'neutral'}>{status}</Badge>
+      <span className={'integration-mark mark-' + tint} aria-hidden>{mark}</span><div><h3>{name}</h3><p>{description}</p></div>
+      <Badge tone={status === 'Tested in pilot' || status === 'Authorization pilot' ? 'warning' : 'neutral'}>{status}</Badge>
     </Card>)}</div>
 }
 

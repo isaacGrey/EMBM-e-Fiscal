@@ -1,6 +1,6 @@
 
 .mobile-nav[hidden] { display: none; }
-.desktop-nav a[aria-current="page"], .mobile-nav a[aria-current="page"] { color: white; text-decoration: underline; text-underline-offset: .35em; }
+.public-header :is(.desktop-nav, .mobile-nav) a[aria-current="page"] { color: var(--action); text-decoration: underline; text-underline-offset: .35em; }
 .public-footer .footer-top nav { justify-content: flex-end; }
 .section-link { margin-top: 20px; }
 .page-intro { padding-block: clamp(37px, 6vw, 72px); color: white; background: #11213a; border-bottom: 1px solid var(--dark-border); }

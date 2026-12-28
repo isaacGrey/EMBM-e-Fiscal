@@ -156,7 +156,8 @@ th, td { white-space: nowrap; }
 .feature-card ul { display: grid; gap: 8px; border-top: 1px solid var(--color-line); margin-top: auto; padding-top: 15px; }
 .feature-card li, .pricing-points li { display: flex; align-items: flex-start; gap: 7px; font-size: 13px; }
 .feature-card li svg, .pricing-points svg { color: #128174; flex: none; margin-top: 2px; }
-.integration-card { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 14px; }
+.integration-card { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px 12px; padding: 14px; }
+.integration-card .badge { grid-column: 2; justify-self: start; }
 .integration-card h3 { font-size: 14px; letter-spacing: -.025em; }
 .integration-card p { color: var(--color-secondary); font-size: 12px; margin-top: 4px; }
 .integration-mark { display: grid; place-items: center; width: 39px; height: 39px; border-radius: 9px; font-size: 15px; font-weight: 800; }
@@ -251,8 +252,6 @@ th, td { white-space: nowrap; }
 @media (max-width: 1100px) {
   .container { width: calc(100% - 56px); }
   .desktop-nav { gap: 13px; }
-  .integration-card { grid-template-columns: auto 1fr; }
-  .integration-card .badge { justify-self: start; grid-column: 2; }
 }
 @media (max-width: 890px) {
   .desktop-nav, .header-actions { display: none; }
@@ -266,8 +265,6 @@ th, td { white-space: nowrap; }
   .feature-card { padding: 17px; }
   .feature-card h3 { font-size: 18px; }
   .integration-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .integration-card { grid-template-columns: auto 1fr auto; }
-  .integration-card .badge { grid-column: auto; }
   .pricing-grid, .compliance, .faq-grid { grid-template-columns: 1fr; gap: 24px; }
 }
 @media (max-width: 600px) {
