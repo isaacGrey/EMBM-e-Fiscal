@@ -86,7 +86,7 @@ export function RecoverAccount({ resend = false }: { resend?: boolean }) {
   const [email, setEmail] = useState('')
   const [grant, setGrant] = useState('')
   if (grant) return <ResetPasswordForm token={grant} />
-  if (email) return <VerifyRecoveryCode email={email} verified={setGrant} />
+  if (email) return <VerifyRecoveryCode email={email} verified={setGrant} changeEmail={() => setEmail('')} />
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -108,7 +108,7 @@ export function RecoverAccount({ resend = false }: { resend?: boolean }) {
   </AccountShell>
 }
 
-function VerifyRecoveryCode({ email, verified }: { email: string; verified: (token: string) => void }) {
+function VerifyRecoveryCode({ email, verified, changeEmail }: { email: string; verified: (token: string) => void; changeEmail: () => void }) {
   const action = useAccountAction()
   const resend = useAccountAction()
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -119,8 +119,9 @@ function VerifyRecoveryCode({ email, verified }: { email: string; verified: (tok
       verified(result.token)
     })
   }
-  return <AccountShell title="Check your email" description="Enter the 8-digit code within 10 minutes.">
-    <p role="status">If eligible, you'll receive a code at {email}.</p>
+  return <AccountShell title="Verify your email" description="Enter the 8-digit code below within 10 minutes.">
+    <p role="status">Only registered, verified accounts receive a code. Check the inbox and spam folder for <strong>{email}</strong>.</p>
+    <Button type="button" disabled={action.busy || resend.busy} onClick={changeEmail}>Change email address</Button>
     <form onSubmit={submit}><fieldset disabled={action.busy || resend.busy}>
       <Field id="reset-code" label="Verification code">
         <Input id="reset-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{8}" maxLength={8} required />

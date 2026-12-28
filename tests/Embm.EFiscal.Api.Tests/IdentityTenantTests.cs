@@ -93,8 +93,12 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         await Expect(Mutate(browser, "/api/auth/login", new { email, password = _password }), HttpStatusCode.Unauthorized);
         await Db(async db => Assert.True((await db.UserIdentities.FindAsync(userId))!.LockedUntil > DateTimeOffset.UtcNow));
 
+        var initialMailCount = Directory.GetFiles(_mail, "*.json").Length;
+        var unknown = Email("unknown");
+        await Expect(Mutate(browser, "/api/auth/forgot-password", new { email = unknown }), HttpStatusCode.Accepted);
+        Assert.Equal(initialMailCount, Directory.GetFiles(_mail, "*.json").Length);
         await Expect(Mutate(browser, "/api/auth/forgot-password", new { email }), HttpStatusCode.Accepted);
-        await Expect(Mutate(browser, "/api/auth/forgot-password", new { email = Email("unknown") }), HttpStatusCode.Accepted);
+        Assert.Equal(initialMailCount + 1, Directory.GetFiles(_mail, "*.json").Length);
         var currentCode = RecoveryCode(email);
         var wrong = currentCode == "00000000" ? "00000001" : "00000000";
         for (var attempt = 0; attempt < 5; attempt++)

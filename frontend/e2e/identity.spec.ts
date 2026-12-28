@@ -1876,7 +1876,7 @@ test.describe('PostgreSQL identity and onboarding', () => {
     await page.getByRole('link', { name: 'Forgot Password' }).click()
     await page.getByLabel('Email address').fill(email)
     await page.getByRole('button', { name: 'Send email' }).click()
-    await expect(page.getByRole('status')).toContainText('If eligible')
+    await expect(page.getByRole('status')).toContainText('Only registered, verified accounts')
     const message = await emailLink(email, 'Reset your password')
     await expect(page.getByLabel('New password', { exact: true })).toHaveCount(0)
     await page.getByLabel('Verification code').fill(message.match(/[0-9]{8}/)![0])
