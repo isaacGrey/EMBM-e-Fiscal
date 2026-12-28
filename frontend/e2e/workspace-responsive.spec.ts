@@ -24,6 +24,8 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
     [base + '/branches', [branch]],
     [base + '/connect/connections', { items: [] }],
     [base + '/activity/navigation', {}],
+    [base + '/reports/dashboard', { credits: 500, types: ['SalesOrder'], revenue: [], monthly: [],
+      monthlyInvoices: [], customers: [], items: [], totals: [], recent: [] }],
     [base + '/documents/SalesOrder/options', { canWrite: true, canCommit: true, canExport: true,
       branches: [branch], currencies: [], cwtChoices: [], templates: [] }],
     [base + '/documents/SalesOrder/register', register],
@@ -55,14 +57,14 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
     releaseSession()
   }
   const companyIdentity = page.locator('.portal-header .workspace-company-identity')
-  await expect(companyIdentity.getByText(company.registeredName, { exact: true })).toBeVisible()
-  const companyLogo = companyIdentity.locator('img')
-  await expect(companyLogo).toBeVisible()
-  await expect.poll(() => companyLogo.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1)
   const mobile = page.viewportSize()!.width <= 760
   const desktopNavigation = page.getByRole('navigation', { name: 'Client workspace', exact: true })
   const mobileNavigation = page.getByRole('navigation', { name: 'Mobile workspace', exact: true })
   if (mobile) {
+    await expect(companyIdentity.getByText(company.registeredName, { exact: true })).toBeVisible()
+    const companyLogo = companyIdentity.locator('img')
+    await expect(companyLogo).toBeVisible()
+    await expect.poll(() => companyLogo.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1)
     await expect(desktopNavigation).toBeHidden()
     await expect(mobileNavigation.getByRole('link', { name: 'Sales' })).toHaveAttribute('aria-current', 'page')
     await mobileNavigation.getByRole('button', { name: 'More', exact: true }).click()
@@ -73,8 +75,12 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
     await expect(tools).toBeHidden()
     await expect(mobileNavigation.getByRole('button', { name: 'More', exact: true })).toBeFocused()
   } else {
+    await expect(companyIdentity).toBeHidden()
     await expect(desktopNavigation).toBeVisible()
     await expect(mobileNavigation).toBeHidden()
+    const sidebarCompany = page.locator('#client-navigation .workspace-company-name')
+    await expect(sidebarCompany.getByText(company.registeredName, { exact: true })).toBeVisible()
+    await expect(sidebarCompany.locator('img')).toBeVisible()
   }
   await page.getByRole('link', { name: 'Sales Order', exact: true }).click()
   await expect(page.getByRole('link', { name: 'Export Excel' })).toBeVisible()
@@ -107,4 +113,17 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
   await page.reload()
   await expect(page).toHaveURL(/\/portal\/client$/)
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
+
+  const chartChooser = page.getByText('Choose dashboard charts', { exact: true })
+  await chartChooser.click()
+  const netSales = page.getByRole('checkbox', { name: 'Net sales after credit memos' })
+  const chart = page.getByRole('heading', { name: 'Monthly net sales', exact: true })
+  await expect(chart).toBeVisible()
+  expect((await chartChooser.boundingBox())!.y).toBeLessThan((await chart.boundingBox())!.y)
+  await netSales.uncheck()
+  await expect(chart).toHaveCount(0)
+  await page.reload()
+  await chartChooser.click()
+  await expect(netSales).not.toBeChecked()
+  await expect(chart).toHaveCount(0)
 })

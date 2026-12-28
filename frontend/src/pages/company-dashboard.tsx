@@ -114,6 +114,14 @@ export function CompanyDashboard({ base, branch, branches, userId, canReport }: 
     ['Non-VAT sales', sales.nonVat]] as const : []
   const monetary = currency ? (value: number) => money(value, currency) : undefined
   return <section className="workspace-stack" aria-label="Company dashboard">
+    <Card className="workspace-card report-panel">
+      <details><summary>Choose dashboard charts</summary>
+        <fieldset className="report-columns"><legend>Visible charts</legend>
+          {chartChoices.filter(([key]) => key !== 'audit' || canReport).map(([key, label]) => <label key={key}><input type="checkbox" checked={charts.includes(key)}
+            onChange={event => toggleChart(key, event.target.checked)} /> {label}</label>)}
+        </fieldset>
+      </details>
+    </Card>
     {data && charts.length > 0 && <div className="report-pair dashboard-charts">
       {charts.includes('net') && <ActivityChart title={'Monthly net sales' + (currency ? ' · ' + currency : '')}
         data={sales ? dates : []} viewId="dashboard-chart-net"
@@ -167,12 +175,6 @@ export function CompanyDashboard({ base, branch, branches, userId, canReport }: 
         </Select></Field>
         <div className="report-filter-button"><Button type="submit">Apply filters</Button></div>
       </form>
-      <details><summary>Choose dashboard charts</summary>
-        <fieldset className="report-columns"><legend>Visible charts</legend>
-          {chartChoices.filter(([key]) => key !== 'audit' || canReport).map(([key, label]) => <label key={key}><input type="checkbox" checked={charts.includes(key)}
-            onChange={event => toggleChart(key, event.target.checked)} /> {label}</label>)}
-        </fieldset>
-      </details>
     </Card>
     {query.isPending ? <LoadingState label="Loading sales activity…" /> : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState> : data && <>
       <Card className="workspace-card report-panel">

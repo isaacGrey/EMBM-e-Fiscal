@@ -339,6 +339,8 @@ function WorkspaceShell({ user }: { user: Session }) {
   const companies = useQuery({ queryKey: ['companies', subscriberPath], queryFn: () => api<CompanyList>(subscriberPath + '/companies'), enabled: !!subscriber })
   const company = companies.data?.companies.find(item => item.id === active?.companyId)
   const companyLogo = useCompanyDetails(companyPath, !!active).data?.company.logo
+  const logo = companyLogo?.startsWith('data:image/png;base64,')
+    ? <img className="workspace-company-logo" src={companyLogo} alt="" /> : null
   const grants = companies.data?.permissions ?? []
   const connectBase = companyPath + '/connect'
   const connections = useQuery({ queryKey: ['connect', connectBase, 'connections'], enabled: !!active, retry: false,
@@ -394,8 +396,7 @@ function WorkspaceShell({ user }: { user: Session }) {
       <Button className="workspace-desktop-toggle" variant="light" type="button" aria-expanded={showNavigation} aria-controls="client-navigation"
         onClick={() => setNavigationVisible(!showNavigation)}>{showNavigation ? 'Hide navigation' : 'Show navigation'}</Button>
       {company && <div className="workspace-company-identity">
-        {companyLogo?.startsWith('data:image/png;base64,') &&
-          <img className="workspace-company-logo" src={companyLogo} alt="" />}
+        {logo}
         <div>
           <span className="workspace-context-name">{company.registeredName}</span>
           {credits.data && <span className="workspace-mobile-credits">{credits.data.available.toLocaleString('en-PH')} credits remaining</span>}
@@ -427,7 +428,7 @@ function WorkspaceShell({ user }: { user: Session }) {
     </Dialog>
     <aside id="client-navigation" className="portal-sidebar" hidden={!showNavigation}>
       <Brand />
-      {company && <p className="workspace-company-name">{company.registeredName}</p>}
+      {company && <div className="workspace-company-identity workspace-company-name">{logo}<span>{company.registeredName}</span></div>}
       <WorkspaceNavigation key={section} {...navigation} onNavigate={() => undefined} />
     </aside>
     <nav className="workspace-mobile-nav" aria-label="Mobile workspace">

@@ -81,6 +81,7 @@
 .workspace-nav-more > a { margin-left: .55rem; }
 .workspace-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
 .workspace-mobile-nav, .workspace-mobile-credits { display: none; }
+.workspace-header-context .workspace-company-identity { display: none; }
 
 .client-workspace { grid-template-areas: "navigation header" "navigation content"; grid-template-rows: auto 1fr; }
 .client-workspace.workspace-nav-collapsed { grid-template-areas: "header" "content"; }
@@ -100,6 +101,7 @@
   .client-workspace .workspace-desktop-credits { display: none; }
   .client-workspace > .portal-header { padding: max(.5rem, env(safe-area-inset-top)) .8rem .5rem; align-items: center; }
   .workspace-header-context { display: grid; gap: .1rem; min-width: 0; }
+  .workspace-header-context .workspace-company-identity { display: flex; }
   .client-workspace .workspace-context-name { color: var(--desk-ink); font-size: .9rem; font-weight: 700; }
   .workspace-mobile-credits { display: block; color: var(--desk-muted); font-size: .75rem; }
   .workspace-header-actions { min-width: 0; max-width: 46%; flex-shrink: 0; }
@@ -136,7 +138,7 @@
 .workspace-context-name { overflow-wrap: anywhere; color: var(--desk-muted); font-size: .8rem; }
 .workspace-company-identity { display: flex; align-items: center; gap: .5rem; min-width: 0; }
 .workspace-company-logo { flex: none; width: 2rem; height: 2rem; object-fit: contain; border-radius: .3rem; }
-.workspace-company-name { font-weight: 700; overflow-wrap: anywhere; margin: .75rem .5rem; }
+.workspace-company-name { color: var(--desk-muted); font-size: .75rem; font-weight: 650; overflow-wrap: anywhere; margin: .85rem 0 0; }
 .workspace-account-menu { position: relative; }
 .workspace-account-menu > summary { cursor: pointer; font-weight: 650; }
 .workspace-account-actions { position: absolute; z-index: 15; right: 0; min-width: max-content; display: grid; gap: .5rem;
