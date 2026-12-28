@@ -1,7 +1,14 @@
-import { ArrowDown, ArrowRight, LockKeyhole } from 'lucide-react'
+import { ArrowDown, ArrowRight, LockKeyhole, Maximize2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui'
 import { FeatureCards, FrequentlyAskedQuestions, IntegrationCards, SectionIntro } from '@/components/public-content'
+
+const workspaceImages = [
+  { label: 'Desktop', src: '/showcase/efiscal-desktop.webp', width: 1240, height: 660,
+    alt: 'eFiscal Sales Invoice register with the desktop sidebar, search, filters and transaction table' },
+  { label: 'Mobile', src: '/showcase/efiscal-mobile.webp', width: 780, height: 1688,
+    alt: 'eFiscal Sales Invoice register with tappable invoice cards and bottom navigation on a phone' },
+]
 
 export function Home() {
   return <main id="main-content" className="public-home">
@@ -16,6 +23,21 @@ export function Home() {
         </div>
       </div>
     </section>
+    <section className="section workspace-showcase" aria-labelledby="workspace-showcase-title"><div className="container">
+      <header className="section-intro">
+        <h2 id="workspace-showcase-title">eFiscal on desktop and mobile</h2>
+        <p>See the Sales Invoice register in both layouts. Screenshots use sample records.</p>
+      </header>
+      <div className="workspace-showcase-grid">
+        {workspaceImages.map(({ label, src, width, height, alt }) => <figure key={label}>
+          <a href={src} target="_blank" rel="noopener" aria-label={`Open full-size ${label.toLowerCase()} screenshot in a new tab`}>
+            <img src={src} alt={alt} width={width} height={height} decoding="async" />
+            <span className="workspace-showcase-expand" aria-hidden="true"><Maximize2 size={16} /></span>
+          </a>
+          <figcaption>{label}</figcaption>
+        </figure>)}
+      </div>
+    </div></section>
     <section className="section" id="product"><div className="container">
       <SectionIntro label="FEATURES" title="Manage sales documents in one workspace." />
       <FeatureCards compact />

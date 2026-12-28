@@ -67,6 +67,8 @@ const links = [
 ]
 const root = '/portal/client'
 const workspaceKey = (id: string) => ['workspace', id]
+const useCompanyDetails = (path: string, enabled: boolean) =>
+  useQuery({ queryKey: ['company', path], queryFn: () => api<CompanyDetails>(path), enabled })
 
 const navigationGroups = [
   { id: 'reports', label: 'Reports', icon: FileText, paths: ['reports', 'reconciliation', 'reports/audit'] },
@@ -208,7 +210,7 @@ function SubscriberWorkspace({ subscriber, active, section, connections, bridge,
   const query = useQuery({ queryKey: ['companies', base], queryFn: () => api<CompanyList>(base + '/companies') })
   const canViewBranches = !!query.data?.companies.find(company => company.id === active?.companyId)?.hasBranches &&
     query.data.permissions.includes('Branch.View')
-  const details = useQuery({ queryKey: ['company', companyPath], queryFn: () => api<CompanyDetails>(companyPath), enabled: !!active })
+  const details = useCompanyDetails(companyPath, !!active)
   const branches = useQuery({ queryKey: ['branches', companyPath], queryFn: () => api<Branch[]>(companyPath + '/branches'), enabled: !!active })
   const rdos = useQuery({ queryKey: ['rdos', base], queryFn: () => api<RdoReference[]>(base + '/rdos'),
     enabled: section === 'taxpayer' || (section === 'branches' && canViewBranches) })
@@ -335,6 +337,7 @@ function WorkspaceShell({ user }: { user: Session }) {
   const companyPath = subscriberPath + '/companies/' + active?.companyId
   const companies = useQuery({ queryKey: ['companies', subscriberPath], queryFn: () => api<CompanyList>(subscriberPath + '/companies'), enabled: !!subscriber })
   const company = companies.data?.companies.find(item => item.id === active?.companyId)
+  const companyLogo = useCompanyDetails(companyPath, !!active).data?.company.logo
   const grants = companies.data?.permissions ?? []
   const connectBase = companyPath + '/connect'
   const connections = useQuery({ queryKey: ['connect', connectBase, 'connections'], enabled: !!active, retry: false,
@@ -389,9 +392,16 @@ function WorkspaceShell({ user }: { user: Session }) {
       {!showNavigation && <div className="workspace-collapsed-brand"><Brand home={false} /></div>}
       <Button className="workspace-desktop-toggle" variant="light" type="button" aria-expanded={showNavigation} aria-controls="client-navigation"
         onClick={() => setNavigationVisible(!showNavigation)}>{showNavigation ? 'Hide navigation' : 'Show navigation'}</Button>
-      {company && <span className="workspace-context-name">{company.registeredName}</span>}
+      {company && <div className="workspace-company-identity">
+        {companyLogo?.startsWith('data:image/png;base64,') &&
+          <img className="workspace-company-logo" src={companyLogo} alt="" />}
+        <div>
+          <span className="workspace-context-name">{company.registeredName}</span>
+          {credits.data && <span className="workspace-mobile-credits">{credits.data.available.toLocaleString('en-PH')} credits remaining</span>}
+        </div>
+      </div>}
       {subscriber?.developmentFixture && <Badge tone="warning">Evaluation workspace · Production use not authorized</Badge>}
-      {credits.data && <span className="workspace-mobile-credits">{credits.data.available.toLocaleString('en-PH')} credits remaining</span>}
+      {!company && credits.data && <span className="workspace-mobile-credits">{credits.data.available.toLocaleString('en-PH')} credits remaining</span>}
       </div>
       <div className="workspace-header-actions">
         {credits.data && <Badge className="workspace-desktop-credits">{credits.data.available.toLocaleString('en-PH')} credits remaining</Badge>}

@@ -25,6 +25,12 @@ test('homepage renders, and section navigation and FAQs work', async ({ page }, 
   await expect(page.getByText('Sample data', { exact: true })).toHaveCount(0)
   await page.evaluate(() => document.fonts.ready.then(() => undefined))
   await expect(page.locator('.hero').getByRole('link', { name: 'Request a connection' })).toBeVisible()
+  const workspace = page.getByRole('region', { name: 'eFiscal on desktop and mobile' })
+  for (const device of ['desktop', 'mobile']) {
+    const image = workspace.getByRole('link', { name: `Open full-size ${device} screenshot in a new tab` }).getByRole('img')
+    await expect(image).toBeVisible()
+    await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+  }
   const metrics = Object.fromEntries((await devTools.send('Performance.getMetrics')).metrics.map(metric => [metric.name, metric.value]))
   console.log(testInfo.project.name, 'browser script duration (s):', metrics.ScriptDuration, 'layout duration (s):', metrics.LayoutDuration)
 

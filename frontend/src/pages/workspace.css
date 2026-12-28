@@ -134,6 +134,8 @@
 @media print { .client-workspace .workspace-mobile-nav { display: none; } }
 
 .workspace-context-name { overflow-wrap: anywhere; color: var(--desk-muted); font-size: .8rem; }
+.workspace-company-identity { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.workspace-company-logo { flex: none; width: 2rem; height: 2rem; object-fit: contain; border-radius: .3rem; }
 .workspace-company-name { font-weight: 700; overflow-wrap: anywhere; margin: .75rem .5rem; }
 .workspace-account-menu { position: relative; }
 .workspace-account-menu > summary { cursor: pointer; font-weight: 650; }

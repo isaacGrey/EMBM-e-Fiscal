@@ -8,6 +8,7 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
   const permissions = ['SalesOrder.View', 'Invoice.View', 'CreditMemo.View', 'MasterData.View', 'Reports.View', 'Company.Manage']
   const branch = { id: active.branchId, code: 'HQ', name: 'Head Office', requireClass: false }
   const base = '/api/workspace/tenant/companies/company'
+  const logo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lN8AAAAASUVORK5CYII='
   const order = { id: 'test-order', type: 'SalesOrder', number: 'SO-000001', date: '2026-11-15',
     customerName: 'Example Customer', customerCode: 'EXAMPLE', currency: 'PHP', total: '100', credits: 0 }
   const register = { total: 1, page: 1, pageSize: 25,
@@ -19,7 +20,7 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
     ['/api/workspace', { subscribers: [subscriber], active }],
     ['/api/workspace/tenant/companies', { companies: [company], permissions }],
     ['/api/workspace/tenant/credits', { available: 500 }],
-    [base, { company, configurationStatus: 'Configured', assignments: [] }],
+    [base, { company: { ...company, logo }, configurationStatus: 'Configured', assignments: [] }],
     [base + '/branches', [branch]],
     [base + '/connect/connections', { items: [] }],
     [base + '/activity/navigation', {}],
@@ -37,6 +38,11 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
     await route.fulfill({ status: fixtures.has(url.pathname) ? 200 : 404, json: fixtures.get(url.pathname) ?? {} })
   })
   await page.goto(root + '/documents')
+  const companyIdentity = page.locator('.portal-header .workspace-company-identity')
+  await expect(companyIdentity.getByText(company.registeredName, { exact: true })).toBeVisible()
+  const companyLogo = companyIdentity.locator('img')
+  await expect(companyLogo).toBeVisible()
+  await expect.poll(() => companyLogo.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1)
   const mobile = page.viewportSize()!.width <= 760
   const desktopNavigation = page.getByRole('navigation', { name: 'Client workspace', exact: true })
   const mobileNavigation = page.getByRole('navigation', { name: 'Mobile workspace', exact: true })
