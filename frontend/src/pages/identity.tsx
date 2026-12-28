@@ -1,8 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, LockKeyhole } from 'lucide-react'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Brand } from '@/components/brand'
+import { PageLoading } from '@/components/page-loading'
 import { PasswordInput } from '@/components/password-input'
 import { Button, Card, ErrorState, Field, Input, LoadingState } from '@/components/ui'
 import { api, errorMessage, sessionQuery } from '@/lib/account-api'
@@ -38,8 +39,12 @@ export function IdentitySignIn({ kind }: { kind: 'client' | 'vendor' }) {
   const action = useAccountAction()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const session = useQuery({ ...sessionQuery, enabled: !vendor })
   const [params] = useSearchParams()
   const token = useEmailToken()
+  const next = params.get('return')
+  const destination = vendor ? '/portal/admin' : (next === 'invitation' || next === 'owner-invitation') && token
+    ? '/invitation' + (next === 'owner-invitation' ? '?setup=owner' : '') + '#token=' + encodeURIComponent(token) : '/portal/client'
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -49,18 +54,22 @@ export function IdentitySignIn({ kind }: { kind: 'client' | 'vendor' }) {
         ...(vendor ? { mfaCode: form.get('mfaCode') } : {}),
       })
       queryClient.clear()
-      const next = params.get('return')
-      navigate(vendor ? '/portal/admin' : (next === 'invitation' || next === 'owner-invitation') && token
-        ? '/invitation' + (next === 'owner-invitation' ? '?setup=owner' : '') + '#token=' + encodeURIComponent(token) : '/portal/client', { replace: true })
+      navigate(destination, { replace: true })
     })
   }
+  if (!vendor && (session.isPending || (session.isFetching && !session.isFetchedAfterMount)))
+    return <PageLoading label="Checking your session…" />
+  if (!vendor && !session.isError && session.data?.kind === 'Customer') return <Navigate to={destination} replace />
   return <AccountShell title={vendor ? 'Super Admin Portal' : 'Client Business Portal'}
     description={vendor ? 'For authorized administrators. Production access requires multi-factor authentication.' : 'Sign in to your EMBM EFiscal account.'}>
     <form onSubmit={submit}><fieldset disabled={action.busy}>
       <Field id="sign-in-email" label={vendor ? 'Administrator email' : 'Email address'}><Input id="sign-in-email" name="email" type="email" maxLength={254} autoComplete="username" required /></Field>
       <Field id="sign-in-password" label="Password"><PasswordInput id="sign-in-password" name="password" nameForToggle="password" autoComplete="current-password" maxLength={128} required /></Field>
       {vendor && <Field id="sign-in-mfa" label="Authenticator code"><Input id="sign-in-mfa" name="mfaCode" inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></Field>}
-      {!vendor && <label className="acknowledgement"><input type="checkbox" name="remember" /> Remember Me</label>}
+      {!vendor && <div>
+        <label className="acknowledgement"><input type="checkbox" name="remember" aria-describedby="remember-session-note" /> Remember Me</label>
+        <small id="remember-session-note">Stay signed in on this browser for up to 7 days.</small>
+      </div>}
       {action.error && <ErrorState>{action.error}</ErrorState>}
       <Button type="submit">{action.busy ? 'Signing in…' : 'Sign In'} <ArrowRight size={16} /></Button>
     </fieldset></form>

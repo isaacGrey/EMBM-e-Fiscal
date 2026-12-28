@@ -105,8 +105,15 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
 
         using var login = await Mutate(browser, "/api/auth/login", new { email, password = firstPassword, rememberMe = true });
         Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
-        Assert.Contains(login.Headers.GetValues("Set-Cookie"), value => value.Contains("efiscal-dev-session") &&
-            value.Contains("httponly", StringComparison.OrdinalIgnoreCase) && value.Contains("expires=", StringComparison.OrdinalIgnoreCase));
+        var remembered = Microsoft.Net.Http.Headers.SetCookieHeaderValue.Parse(Assert.Single(login.Headers.GetValues("Set-Cookie"),
+            value => value.StartsWith("efiscal-dev-session=", StringComparison.Ordinal)));
+        Assert.True(remembered.HttpOnly);
+        Assert.NotNull(remembered.Expires);
+        Assert.InRange(remembered.Expires.Value, DateTimeOffset.UtcNow.AddDays(7).AddMinutes(-1), DateTimeOffset.UtcNow.AddDays(7));
+        using var reopenedBrowser = _app.CreateClient(new WebApplicationFactoryClientOptions
+            { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = false });
+        reopenedBrowser.DefaultRequestHeaders.Add("Cookie", $"{remembered.Name}={remembered.Value}");
+        await Expect(reopenedBrowser.GetAsync("/api/auth/me"), HttpStatusCode.OK);
         var me = await Json(browser, "/api/auth/me");
         Assert.Equal("Verified", me.GetProperty("status").GetString());
         Assert.Equal("business", me.GetProperty("pending").GetProperty("planId").GetString());
@@ -119,7 +126,13 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         using var secondBrowser = Browser();
         await Expect(Mutate(secondBrowser, "/api/auth/login", new { email, password = "Invalid password" }), HttpStatusCode.Unauthorized);
         await Expect(browser.GetAsync("/api/auth/me"), HttpStatusCode.OK);
-        await Login(secondBrowser, email, firstPassword);
+        using var ordinaryLogin = await Mutate(secondBrowser, "/api/auth/login", new { email, password = firstPassword, rememberMe = false });
+        Assert.Equal(HttpStatusCode.NoContent, ordinaryLogin.StatusCode);
+        var ordinary = Microsoft.Net.Http.Headers.SetCookieHeaderValue.Parse(Assert.Single(ordinaryLogin.Headers.GetValues("Set-Cookie"),
+            value => value.StartsWith("efiscal-dev-session=", StringComparison.Ordinal)));
+        Assert.Null(ordinary.Expires);
+        Assert.Null(ordinary.MaxAge);
+        await Expect(reopenedBrowser.GetAsync("/api/auth/me"), HttpStatusCode.Unauthorized);
         await Expect(browser.GetAsync("/api/auth/me"), HttpStatusCode.Unauthorized);
         await Expect(secondBrowser.GetAsync("/api/auth/me"), HttpStatusCode.OK);
         await Db(async db => Assert.Equal(1, await db.Sessions.CountAsync(x => x.UserId == userId && x.RevokedAt == null)));

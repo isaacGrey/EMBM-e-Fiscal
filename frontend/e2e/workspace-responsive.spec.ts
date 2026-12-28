@@ -101,4 +101,10 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
   await page.clock.fastForward(31_000)
   await expect(page).toHaveURL(/\/sign-in$/)
   await expect(page.getByRole('heading', { name: 'Client Business Portal' })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Remember Me' })).not.toBeChecked()
+
+  sessionActive = true
+  await page.reload()
+  await expect(page).toHaveURL(/\/portal\/client$/)
+  await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
 })
