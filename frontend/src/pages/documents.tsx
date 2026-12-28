@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ClipboardList, FileMinus2, Plus, ReceiptText } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronRight, ClipboardList, FileMinus2, Plus, ReceiptText } from 'lucide-react'
 import { SerialInput } from '@/components/invoice-permit-fields'
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { api, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
@@ -117,7 +117,7 @@ function Register({ base, master, type, options, report }: { base: string; maste
         </Button>}
       </div>
     </div>
-    <div className="doc-grid">
+    <div className="doc-grid doc-register-filters">
       {text('q', 'Search by document or customer', 'search')}
       <Field id="register-branch" label="Branch"><Select id="register-branch" value={filters.branch} onChange={e => change('branch', e.target.value)}>
         <option value="">All branches</option>{options.branches.map(x => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}</Select></Field>
@@ -135,8 +135,17 @@ function Register({ base, master, type, options, report }: { base: string; maste
         <option value="">All</option><option value="true">One credit</option><option value="false">Zero credits</option>
       </Select></Field>}
     </div></details>
+    <div className="doc-mobile-sort">
+      <Field id="register-sort" label="Sort by"><Select id="register-sort" value={sort.key} onChange={event => order(event.target.value as RegisterSort)}>
+        {registerColumns.map(([key, title]) => <option key={key} value={key}>{title}</option>)}
+      </Select></Field>
+      <Button type="button" variant="light" onClick={() => order(sort.key)}>
+        {sort.descending ? <ArrowDown size={16} aria-hidden="true" /> : <ArrowUp size={16} aria-hidden="true" />}
+        {sort.descending ? 'Descending' : 'Ascending'}
+      </Button>
+    </div>
     {query.isPending ? <LoadingState /> : query.isError ? <ErrorState>{errorMessage(query.error)}</ErrorState> :
-      query.data.items.length ? <div className="doc-table" role="region" aria-label={documentLabels[type] + ' records'} tabIndex={0}>
+      query.data.items.length ? <><div className="doc-table doc-register-table" role="region" aria-label={documentLabels[type] + ' records'} tabIndex={0}>
         <Table className="transaction-register" aria-label={documentLabels[type] + ' transactions'}>
           <thead><tr>{registerColumns.map(([key, title]) => <th scope="col" key={key}
             aria-sort={sort.key === key ? sort.descending ? 'descending' : 'ascending' : undefined}>
@@ -149,7 +158,19 @@ function Register({ base, master, type, options, report }: { base: string; maste
             <td>{row.document.customerName}</td><td>{row.document.currency} {transactionNumber(row.document.total)}</td><td>{row.sourceNumber || '—'}</td>
             <td>{row.document.credits}</td><td>{statusName(row.electronicDelivery)}</td><td>{statusName(row.accounting)}</td></tr>)}</tbody>
         </Table>
-      </div> : <p>No committed documents match these filters.</p>}
+      </div>
+        <ul className="doc-mobile-records" aria-label={documentLabels[type] + ' records'}>
+          {query.data.items.map(({ document: doc, sourceNumber, electronicDelivery, accounting }) => <li key={doc.id}>
+            <Link className="doc-mobile-record" to={documentPath(doc.type, doc.id, report)}>
+              <span className="doc-mobile-record-body"><strong>{doc.number}</strong><span>{doc.customerName}</span>
+                <small>{doc.date}{sourceNumber ? ' · ' + sourceNumber : ''}</small></span>
+              <span className="doc-mobile-record-meta"><strong>{doc.currency} {transactionNumber(doc.total)}</strong>
+                <small>{statusName(type === 'SalesOrder' ? accounting : electronicDelivery)}</small></span>
+              <ChevronRight size={17} aria-hidden="true" />
+            </Link>
+          </li>)}
+        </ul>
+      </> : <p>No committed documents match these filters.</p>}
     {query.data && <Pages page={page} total={query.data.total} size={query.data.pageSize} change={setPage} />}
   </Card>
 }

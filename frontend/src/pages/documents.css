@@ -234,3 +234,43 @@ output.doc-cwt-amount { font-size: .83rem; }
 .doc-source-picker-results tr:has(button):hover { background: var(--desk-stone); }
 .doc-source-provider { display: block; color: var(--desk-muted); }
 .doc-source-reference { font-weight: 650; }
+
+.doc-mobile-records, .doc-mobile-sort { display: none; }
+@media (max-width: 760px) {
+  .transaction-choice {
+    grid-template-columns: 1.5rem minmax(0, 1fr); align-items: center; gap: .3rem .65rem;
+  }
+  .transaction-choice h2 { font-size: 1.15rem; }
+  .transaction-choice p { grid-column: 2; }
+  .doc-register .doc-toolbar .doc-actions { width: 100%; }
+  .doc-register .doc-toolbar .doc-actions .button { flex: 1; min-height: 44px; }
+  .doc-register .doc-register-table { display: none; }
+  .doc-register-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .doc-register-filters > :nth-child(-n + 2) { grid-column: 1 / -1; }
+  .doc-register-filters .control { min-width: 0; }
+  .doc-mobile-sort { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .6rem; }
+  .doc-mobile-sort .button { min-height: 44px; }
+  .doc-mobile-records { display: grid; gap: .5rem; padding: 0; list-style: none; min-width: 0; }
+  .doc-mobile-record {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; align-items: center; gap: .45rem;
+    padding: .75rem .6rem; border: 1px solid var(--desk-line); border-radius: .5rem; text-decoration: none; color: var(--desk-ink);
+  }
+  .doc-mobile-record:is(:hover, :focus-visible) { background: var(--action-surface); border-color: var(--desk-accent); }
+  .doc-mobile-record :is(strong, span, small) { overflow-wrap: anywhere; }
+  .doc-mobile-record-body, .doc-mobile-record-meta { display: grid; gap: .15rem; min-width: 0; font-size: .85rem; }
+  .doc-mobile-record-body strong, .doc-mobile-record > svg { color: var(--desk-accent); }
+  .doc-mobile-record-meta { text-align: end; max-width: 8.25rem; font-variant-numeric: tabular-nums; }
+  .doc-mobile-record small { color: var(--desk-muted); }
+  .doc-entry-tablist button, .doc-posting-bar .button, .doc-entry-footer .button { min-height: 44px; }
+  .doc-workstation .doc-compact-header :is(.control, .button),
+  .doc-workstation .doc-line-grid :is(input, select, button),
+  .doc-options-panel :is(.control, .record-search-trigger.button) { min-height: 44px; font-size: 1rem; }
+  .doc-workstation .doc-line-grid .doc-remove-line { min-width: 44px; }
+  .doc-source-picker-results button { min-height: 44px; }
+  .doc-posting-bar .doc-actions { flex-wrap: nowrap; width: 100%; }
+  .doc-posting-bar .doc-actions > .button { flex: 1; margin: 0; }
+}
+@media print {
+  .doc-register .doc-register-table { display: block; }
+  .doc-mobile-records, .doc-mobile-sort { display: none; }
+}

@@ -12,6 +12,8 @@ Use the existing workspace shell and responsive grid for company-scoped forms an
 
 Place Document date at the trailing edge of the transaction header. Give shipping and billing addresses, remarks and adjustment reasons full-width rows below the shorter fields.
 
+At phone widths, the client workspace uses a bottom bar for Dashboard, Sales and Master Data. More opens a dismissible sheet using the same permission checks as the desktop sidebar. The sales registers switch from tables to tappable cards and keep search, filters, sort and Excel export. Hide the bottom bar while entering a document so the sticky transaction total and posting controls have room. Keep the register link available throughout entry.
+
 ## Connect workspace
 
 The Integration Marketplace attaches its category tabs to the catalog panel, with search inside the active tab. Cards and connection guides share provider artwork bundled with the frontend. Keep provider names visible and preserve the original artwork proportions. Use generic marks for providers without cleared artwork and for custom connectors. Connector details keep provider requirements and configuration actions visible. Company and store bindings use the same scoped wizard and separate test, mapping and activation actions. Wide review tables scroll inside labelled regions.

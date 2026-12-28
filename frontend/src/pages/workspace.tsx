@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { WorkspaceAppearance } from '@/components/workspace-appearance'
-import { Building2, ChevronDown, Database, FileText, LogOut, Settings, ShieldCheck, Store, Users, Wallet } from 'lucide-react'
+import { Building2, ChevronDown, Database, FileText, LogOut, Menu, Settings, ShieldCheck, Store, Users, Wallet } from 'lucide-react'
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Brand } from '@/components/brand'
 import { CompanyDeliverySettings } from './company-delivery'
 import { CompanyAudit } from './company-audit'
 import { DocumentsWorkspace } from './documents'
 import { mayChangeDocumentContext } from './document-form'
-import { Badge, Button, Card, Dialog, DialogContent, ErrorState, LoadingState, Money } from '@/components/ui'
+import { Badge, Button, Card, Dialog, DialogContent, DialogTrigger, ErrorState, LoadingState, Money } from '@/components/ui'
 import { api, errorMessage, sessionQuery, type ActiveContext, type Branch, type CompanyDetails, type CompanyList, type PendingSubscription, type RdoReference, type Session, type Subscriber, type WorkspaceData } from '@/lib/account-api'
 import { billingPeriods, catalogQuery, demoPlan, isTestOffer } from '@/lib/subscriptions'
 import { BillingWorkspace, CheckoutButton, HostedCheckout, TestSubscriptionButton } from './billing'
@@ -76,6 +76,7 @@ const navigationGroups = [
 ]
 type WorkspaceLink = typeof links[number]
 const matchesSection = (path: string, section: string) => path === section || (!!path && section.startsWith(path + '/'))
+const canViewSales = (grants: string[]) => grants.some(grant => ['Invoice.View', 'CreditMemo.View', 'SalesOrder.View'].includes(grant))
 
 function integrationTools(path: string, connections: Connection[], bridge: boolean) {
   const connected = connections.filter(confirmedConnection)
@@ -98,14 +99,15 @@ function integrationTools(path: string, connections: Connection[], bridge: boole
   }
 }
 
-function WorkspaceNavigation({ subscriber, grants, section, onNavigate, checkout, connections, bridge, hasBranches }: {
+function WorkspaceNavigation({ subscriber, grants, section, onNavigate, checkout, connections, bridge, hasBranches, groupsOnly = false }: {
   subscriber?: Subscriber; grants: string[]; section: string; onNavigate: () => void; checkout: boolean
-  connections: Connection[]; bridge: boolean; hasBranches: boolean
+  connections: Connection[]; bridge: boolean; hasBranches: boolean; groupsOnly?: boolean
 }) {
+  const menuId = useId()
   const [expanded, setExpanded] = useState<string>()
   const visible = links.filter(link => {
     if (link.path === '') return true
-    if (link.path === 'documents') return grants.some(grant => ['Invoice.View', 'CreditMemo.View', 'SalesOrder.View'].includes(grant))
+    if (link.path === 'documents') return canViewSales(grants)
     if (link.path === 'reports') return grants.some(grant => ['Reports.View', 'Invoice.View', 'SalesOrder.View', 'CreditMemo.View'].includes(grant))
     if (!subscriber || link.billing && subscriber.roleId !== 'owner') return false
     if (link.path === 'branches' && !hasBranches) return false
@@ -128,14 +130,14 @@ function WorkspaceNavigation({ subscriber, grants, section, onNavigate, checkout
   const renderLink = ({ path, label, icon: Icon }: WorkspaceLink) => <NavLink key={path} end={!path}
     to={root + (path ? '/' + path : '')} onClick={onNavigate}><Icon aria-hidden="true" size={16} />{label}</NavLink>
 
-  return <nav aria-label="Client workspace" className="workspace-navigation">
-    <div className="workspace-primary-links">{visible.filter(link => ['', 'documents', 'master-data'].includes(link.path)).map(renderLink)}</div>
+  return <nav aria-label={groupsOnly ? 'More workspace tools' : 'Client workspace'} className="workspace-navigation">
+    {!groupsOnly && <div className="workspace-primary-links">{visible.filter(link => ['', 'documents', 'master-data'].includes(link.path)).map(renderLink)}</div>}
     <div className="workspace-navigation-groups">{groups.map(({ id, label, icon: Icon, entries }) => <div key={id}>
-      <button type="button" className="workspace-nav-group" aria-expanded={open === id} aria-controls={'workspace-nav-' + id}
+      <button type="button" className="workspace-nav-group" aria-expanded={open === id} aria-controls={menuId + id}
         onClick={() => setExpanded(open === id ? '' : id)}>
         <Icon aria-hidden="true" size={16} /><span>{label}</span><ChevronDown aria-hidden="true" size={15} />
       </button>
-      <div className="workspace-nav-children" id={'workspace-nav-' + id} hidden={open !== id}>
+      <div className="workspace-nav-children" id={menuId + id} hidden={open !== id}>
         {entries.filter(link => !link.more).map(renderLink)}
         {entries.some(link => link.more) && <details className="workspace-nav-more" open={entries.some(link => link.more && matchesSection(link.path, section)) || undefined}>
           <summary>More tools</summary>
@@ -314,7 +316,14 @@ function WorkspaceShell({ user }: { user: Session }) {
   const checkoutId = section.match(/^checkout\/([\da-f-]{36})$/i)?.[1]
   const query = useQuery({ queryKey: workspaceKey(user.id), queryFn: () => api<WorkspaceData>('/workspace') })
   const checkout = useQuery(catalogQuery).data?.checkoutAvailable === true
-  const [showNavigation, setNavigationVisible] = useState(() => !window.matchMedia('(max-width: 760px)').matches)
+  const [showNavigation, setNavigationVisible] = useState(true)
+  const [showMobileTools, setShowMobileTools] = useState(false)
+  useEffect(() => {
+    const mobile = window.matchMedia('(max-width: 760px)')
+    const closeOnDesktop = () => { if (!mobile.matches) setShowMobileTools(false) }
+    mobile.addEventListener('change', closeOnDesktop)
+    return () => mobile.removeEventListener('change', closeOnDesktop)
+  }, [])
   const [error, setError] = useState('')
   const [accountDialog, setAccountDialog] = useState<'profile' | 'security'>()
   const accountMenu = useRef<HTMLDetailsElement>(null)
@@ -326,6 +335,7 @@ function WorkspaceShell({ user }: { user: Session }) {
   const companyPath = subscriberPath + '/companies/' + active?.companyId
   const companies = useQuery({ queryKey: ['companies', subscriberPath], queryFn: () => api<CompanyList>(subscriberPath + '/companies'), enabled: !!subscriber })
   const company = companies.data?.companies.find(item => item.id === active?.companyId)
+  const grants = companies.data?.permissions ?? []
   const connectBase = companyPath + '/connect'
   const connections = useQuery({ queryKey: ['connect', connectBase, 'connections'], enabled: !!active, retry: false,
     queryFn: () => api<{ items: Connection[] }>(connectBase + '/connections') })
@@ -371,17 +381,22 @@ function WorkspaceShell({ user }: { user: Session }) {
     catch (failure) { setError(errorMessage(failure)) }
   }
 
+  const navigation = { subscriber, grants, section, checkout, connections: connections.data?.items ?? [],
+    bridge: connectedBridge, hasBranches: company?.hasBranches === true }
+  const inMobileTools = !!section && !matchesSection('documents', section) && !matchesSection('master-data', section)
   return <main className={'portal client-workspace' + (showNavigation ? '' : ' workspace-nav-collapsed')} id="main-content">
     <header className="portal-header"><div className="workspace-header-context">
       {!showNavigation && <div className="workspace-collapsed-brand"><Brand home={false} /></div>}
-      <Button variant="light" type="button" aria-expanded={showNavigation} aria-controls="client-navigation"
+      <Button className="workspace-desktop-toggle" variant="light" type="button" aria-expanded={showNavigation} aria-controls="client-navigation"
         onClick={() => setNavigationVisible(!showNavigation)}>{showNavigation ? 'Hide navigation' : 'Show navigation'}</Button>
       {company && <span className="workspace-context-name">{company.registeredName}</span>}
-      {subscriber?.developmentFixture && <Badge tone="warning">Evaluation workspace · Production use not authorized</Badge>}</div>
+      {subscriber?.developmentFixture && <Badge tone="warning">Evaluation workspace · Production use not authorized</Badge>}
+      {credits.data && <span className="workspace-mobile-credits">{credits.data.available.toLocaleString('en-PH')} credits remaining</span>}
+      </div>
       <div className="workspace-header-actions">
-        {credits.data && <Badge>{credits.data.available.toLocaleString('en-PH')} credits remaining</Badge>}
+        {credits.data && <Badge className="workspace-desktop-credits">{credits.data.available.toLocaleString('en-PH')} credits remaining</Badge>}
         <details className="workspace-account-menu" ref={accountMenu}>
-          <summary>{user.fullName}</summary>
+          <summary><span>{user.fullName}</span></summary>
           <div className="workspace-account-actions">
             <Button variant="light" type="button" onClick={() => { accountMenu.current!.open = false; setAccountDialog('profile') }}>Personal Profile</Button>
             <Button variant="light" type="button" onClick={() => { accountMenu.current!.open = false; setAccountDialog('security') }}>Password &amp; Security</Button>
@@ -402,10 +417,19 @@ function WorkspaceShell({ user }: { user: Session }) {
     <aside id="client-navigation" className="portal-sidebar" hidden={!showNavigation}>
       <Brand />
       {company && <p className="workspace-company-name">{company.registeredName}</p>}
-      <WorkspaceNavigation key={section} subscriber={subscriber} grants={companies.data?.permissions ?? []} section={section} checkout={checkout}
-        connections={connections.data?.items ?? []} bridge={connectedBridge} hasBranches={company?.hasBranches === true}
-        onNavigate={() => { if (window.matchMedia('(max-width: 760px)').matches) setNavigationVisible(false) }} />
+      <WorkspaceNavigation key={section} {...navigation} onNavigate={() => undefined} />
     </aside>
+    <nav className="workspace-mobile-nav" aria-label="Mobile workspace">
+      <NavLink to={root} end><Building2 size={20} aria-hidden="true" />Dashboard</NavLink>
+      {canViewSales(grants) && <NavLink to={root + '/documents'}><FileText size={20} aria-hidden="true" />Sales</NavLink>}
+      {grants.includes('MasterData.View') && <NavLink to={root + '/master-data'}><Database size={20} aria-hidden="true" />Master data</NavLink>}
+      {subscriber && <Dialog open={showMobileTools} onOpenChange={setShowMobileTools}>
+        <DialogTrigger asChild><button type="button" data-current={inMobileTools || undefined}><Menu size={20} aria-hidden="true" />More</button></DialogTrigger>
+        <DialogContent className="workspace-mobile-sheet" title="More tools" description="Browse reports, integrations and company settings.">
+          <WorkspaceNavigation key={section} {...navigation} groupsOnly onNavigate={() => setShowMobileTools(false)} />
+        </DialogContent>
+      </Dialog>}
+    </nav>
     <div className="portal-main">
       <div className="portal-content workspace-stack">
         {(!creating || !query.data?.active) && <h1>{checkoutId && checkout ? 'Checkout' :
