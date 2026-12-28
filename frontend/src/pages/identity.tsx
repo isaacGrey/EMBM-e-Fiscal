@@ -83,10 +83,19 @@ export function IdentitySignIn({ kind }: { kind: 'client' | 'vendor' }) {
 export function RecoverAccount({ resend = false }: { resend?: boolean }) {
   const action = useAccountAction()
   const [params] = useSearchParams()
-  const [email, setEmail] = useState('')
+  const { hash } = useLocation()
+  const navigate = useNavigate()
+  const [requestedEmail, setEmail] = useState('')
+  const addressFromLink = new URLSearchParams(hash.slice(1)).get('email') ?? ''
+  const validLink = !resend && addressFromLink.length <= 254 && /^[^@\s]+@[^@\s]+$/.test(addressFromLink)
+  const email = validLink ? addressFromLink : requestedEmail
   const [grant, setGrant] = useState('')
+  function changeEmail() {
+    setEmail('')
+    if (hash) navigate('/forgot-password', { replace: true })
+  }
   if (grant) return <ResetPasswordForm token={grant} />
-  if (email) return <VerifyRecoveryCode email={email} verified={setGrant} changeEmail={() => setEmail('')} />
+  if (email) return <VerifyRecoveryCode email={email} verified={setGrant} changeEmail={changeEmail} />
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)

@@ -95,7 +95,7 @@ internal sealed class ConnectionRequestNotifier(IConfiguration config, IWebHostE
             throw new InvalidOperationException("An authenticated official SMTP sender is required.");
         if (path == "/forgot-password" && token.Length == 0 && body is not null)
         {
-            await SendSmtp(relay, recipient, subject, body, ct);
+            await SendSmtp(relay, recipient, subject, RecoveryEmail.Format(origin!, recipient, body).Body, ct);
             return;
         }
         var link = new Uri(origin!, path + "#token=" + Uri.EscapeDataString(token));
