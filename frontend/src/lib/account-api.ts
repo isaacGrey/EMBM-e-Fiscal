@@ -56,7 +56,12 @@ export function currentUser() {
   return accountSession()
 }
 
-export const sessionQuery = { queryKey: ['account-session'], queryFn: currentUser, retry: false } as const
+// The API checks every protected request. A foreground refresh also clears an idle, replaced session.
+const sessionRefresh = (query: { state: { data: Session | null | undefined } }) =>
+  query.state.data ? 30_000 : false
+
+export const sessionQuery = { queryKey: ['account-session'], queryFn: currentUser, retry: false,
+  refetchInterval: sessionRefresh } as const
 
 export async function birApi<T = void>(path: string, method = 'GET', payload?: unknown): Promise<T> {
   return readResponse<T>(await accountRequest(path, method, payload))
@@ -67,7 +72,7 @@ export function birApiBlob(path: string): Promise<Blob> {
 }
 
 export const birSessionQuery = {
-  queryKey: ['bir-session'], queryFn: () => accountSession(), retry: false,
+  queryKey: ['bir-session'], queryFn: () => accountSession(), retry: false, refetchInterval: sessionRefresh,
 } as const
 
 export type Subscriber = { id: string; name: string; planId: string; billing: 'monthly' | 'annual' | 'manual'; status: string; roleId: string; companyLimit: number; userLimit: number; developmentFixture: boolean }

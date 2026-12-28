@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Badge, Button, Dialog, DialogContent, EmptyState, ErrorState, Field, Input, LoadingState, Select, Table } from '@/components/ui'
 import { birApi, birApiBlob, birSessionQuery, errorMessage, manilaDate, manilaTimestamp } from '@/lib/account-api'
 import { WorkspaceAppearance } from '@/components/workspace-appearance'
+import { PageLoading } from '@/components/page-loading'
 import { ScrollTable } from './connect'
 import { AccountShell } from './identity'
 import { birAvailability, BirAccessUnavailable } from './portals'
@@ -47,7 +48,8 @@ export function BirWorkspace() {
   const session = useQuery({ ...birSessionQuery, enabled: availability.data?.enabled === true })
   const { state } = useLocation()
   const initialRdo = typeof state?.rdo === 'string' && /^[0-9]{3}[A-Z]?$/.test(state.rdo) ? state.rdo : ''
-  if (availability.isPending || availability.data?.enabled && session.isPending) return <LoadingState />
+  if (availability.isPending || availability.data?.enabled &&
+    (session.isPending || (session.isFetching && !session.isFetchedAfterMount))) return <PageLoading label="Checking portal access…" />
   if (!availability.data?.enabled || session.data?.kind !== 'Regulator') return <BirAccessUnavailable />
   return <RegulatorRecords initialRdo={initialRdo} userId={session.data.id} />
 }

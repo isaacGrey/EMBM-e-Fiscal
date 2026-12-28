@@ -8,7 +8,7 @@ import './styles.css'
 import './public-pages.css'
 import { Home } from '@/pages/home'
 import { PublicLayout } from '@/components/public-layout'
-import { LoadingState } from '@/components/ui'
+import { PageLoading } from '@/components/page-loading'
 import { catalogQuery } from '@/lib/subscriptions'
 
 const GetStarted = lazy(() => import('@/pages/registration').then(module => ({ default: module.GetStarted })))
@@ -34,7 +34,7 @@ const queryClient = new QueryClient()
 
 function LegacyPurchase({ registration = false }: { registration?: boolean }) {
   const catalog = useQuery(catalogQuery)
-  if (catalog.isPending) return <main id="main-content" className="container section"><LoadingState /></main>
+  if (catalog.isPending) return <PageLoading />
   if (!catalog.data?.checkoutAvailable) return <Navigate to="/request-connection" replace />
   return registration ? <GetStarted /> : <Pricing />
 }
@@ -59,7 +59,7 @@ function App() {
     main.tabIndex = -1
     main.focus()
   }}>Skip to content</a>
-    <Suspense fallback={<div className="container section"><LoadingState /></div>}>
+    <Suspense fallback={<PageLoading />}>
       <ScrollToRoute />
       <Routes>
         <Route element={<PublicLayout />}>

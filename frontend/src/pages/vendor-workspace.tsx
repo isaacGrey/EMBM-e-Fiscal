@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { Link, Navigate, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Brand } from '@/components/brand'
+import { PageLoading } from '@/components/page-loading'
 import { Badge, Button, Card, ErrorState, LoadingState } from '@/components/ui'
 import { api, errorMessage, sessionQuery, type Session } from '@/lib/account-api'
 import { WorkspaceAppearance } from '@/components/workspace-appearance'
@@ -51,7 +52,7 @@ const navigation = [
 
 export function VendorWorkspace() {
   const user = useQuery(sessionQuery)
-  if (user.isPending) return <AccountShell title="Super Admin workspace" description=""><LoadingState /></AccountShell>
+  if (user.isPending || (user.isFetching && !user.isFetchedAfterMount)) return <PageLoading label="Checking your session…" />
   if (user.isError) return <AccountShell title="Super Admin workspace" description=""><ErrorState>{errorMessage(user.error)}</ErrorState></AccountShell>
   if (user.data?.kind !== 'Vendor') return <AccountShell title="Super Admin workspace" description="Sign in with your administrator account.">
     <Link className="text-link section-link" to="/admin/sign-in">Sign In</Link>

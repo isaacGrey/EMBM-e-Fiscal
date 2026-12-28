@@ -30,14 +30,30 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
     [base + '/master-data', { definitions: [], customFields: [], rdos: [], regulatoryReferences: [], recordTypes: [], fiscalChoices: [] }],
   ])
   const registerQueries: URLSearchParams[] = []
+  let sessionActive = true
+  let releaseSession!: () => void
+  const initialSession = new Promise<void>(resolve => { releaseSession = resolve })
+  await page.clock.install()
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url())
+    if (url.pathname === '/api/auth/me') {
+      await initialSession
+      if (!sessionActive) return route.fulfill({ status: 401, json: {} })
+    }
     if (url.pathname === base + '/documents/SalesOrder/register') registerQueries.push(url.searchParams)
     if (url.pathname.startsWith(base + '/master-data/') && url.pathname.endsWith('/lookup'))
       return route.fulfill({ json: [] })
     await route.fulfill({ status: fixtures.has(url.pathname) ? 200 : 404, json: fixtures.get(url.pathname) ?? {} })
   })
-  await page.goto(root + '/documents')
+  try {
+    await page.goto(root + '/documents')
+    const loading = page.locator('.page-loading')
+    await expect(loading.getByRole('status')).toContainText('Checking your session')
+    await expect(loading.locator('img')).toBeVisible()
+    await expect(loading).toHaveCSS('place-items', 'center')
+  } finally {
+    releaseSession()
+  }
   const companyIdentity = page.locator('.portal-header .workspace-company-identity')
   await expect(companyIdentity.getByText(company.registeredName, { exact: true })).toBeVisible()
   const companyLogo = companyIdentity.locator('img')
@@ -81,4 +97,8 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
   if (mobile) await expect(mobileNavigation).toBeHidden()
+  sessionActive = false
+  await page.clock.fastForward(31_000)
+  await expect(page).toHaveURL(/\/sign-in$/)
+  await expect(page.getByRole('heading', { name: 'Client Business Portal' })).toBeVisible()
 })

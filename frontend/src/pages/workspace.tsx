@@ -4,6 +4,7 @@ import { WorkspaceAppearance } from '@/components/workspace-appearance'
 import { Building2, ChevronDown, Database, FileText, LogOut, Menu, Settings, ShieldCheck, Store, Users, Wallet } from 'lucide-react'
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { Brand } from '@/components/brand'
+import { PageLoading } from '@/components/page-loading'
 import { CompanyDeliverySettings } from './company-delivery'
 import { CompanyAudit } from './company-audit'
 import { DocumentsWorkspace } from './documents'
@@ -461,7 +462,7 @@ function WorkspaceShell({ user }: { user: Session }) {
 
 export function ClientWorkspace() {
   const session = useQuery(sessionQuery)
-  if (session.isPending || (session.isFetching && !session.isFetchedAfterMount)) return <main id="main-content" className="container section"><LoadingState label="Checking session…" /></main>
+  if (session.isPending || (session.isFetching && !session.isFetchedAfterMount)) return <PageLoading label="Checking your session…" />
   if (session.isError) return <main id="main-content" className="container section"><ErrorState>{errorMessage(session.error)}</ErrorState>
     <Button variant="light" onClick={() => void session.refetch()}>Try again</Button></main>
   return session.data?.kind === 'Customer' ? <WorkspaceShell key={session.data.id} user={session.data} /> : <Navigate to="/sign-in" replace />
