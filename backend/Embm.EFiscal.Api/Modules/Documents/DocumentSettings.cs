@@ -52,7 +52,12 @@ internal sealed class DocumentSettings(EfiscalDbContext db)
             Type = type, Prefix = prefix!, Digits = input.Digits, EffectiveFrom = input.EffectiveFrom, InitialNumber = input.InitialNumber,
             NextNumber = input.InitialNumber, Revision = (previous?.Revision ?? 0) + 1, ActorId = actor, CreatedAt = DateTimeOffset.UtcNow };
         db.DocumentNumberSeries.Add(row);
-        db.Audit("Documents.NumberSeriesPublished", actor, subscriber, row.Id);
+        db.AuditSettings("Documents.NumberSeriesPublished", actor, subscriber, company, row.Id, row.BranchId,
+            ("Document type", previous?.Type, row.Type), ("Prefix", previous?.Prefix, row.Prefix),
+            ("Digits", previous?.Digits.ToString(), row.Digits.ToString()),
+            ("Starting serial", previous?.InitialNumber.ToString(), row.InitialNumber.ToString()),
+            ("Effective from", previous?.EffectiveFrom.ToString("yyyy-MM-dd"), row.EffectiveFrom.ToString("yyyy-MM-dd")),
+            ("Series revision", previous?.Revision.ToString(), row.Revision.ToString()));
         return row;
     }
 

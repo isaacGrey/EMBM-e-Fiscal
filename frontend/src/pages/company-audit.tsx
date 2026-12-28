@@ -92,7 +92,9 @@ export function CompanyAudit({ base, grants }: { base: string; grants: string[] 
               {row.recordType && <small className="audit-tab-path">{row.recordType}</small>}</td>
             <td>{row.company}<small className="audit-tab-path">{row.branch ?? 'Company-wide'}</small></td>
             <td>{row.result}</td>
-            <td><Button type="button" variant="light" onClick={() => setSelected(row)}>View details</Button></td>
+            <td><Button type="button" variant="light" onClick={() => setSelected(row)}>
+              {row.changes?.length ? 'View changes (' + row.changes.length + ')' : 'View details'}
+            </Button></td>
           </tr>
         })}</tbody>
       </Table></div> : <p>No events for this period.</p>}
@@ -114,6 +116,8 @@ export function CompanyAudit({ base, grants }: { base: string; grants: string[] 
           <div><dt>Result</dt><dd>{selected.result}{selected.statusCode ? ' · HTTP ' + selected.statusCode : ''}</dd></div>
           {selected.record && <div><dt>{selected.recordType || 'Record'}</dt><dd>{selected.record}</dd></div>}
         </dl>
+        {(selected.action === 'PasswordChanged' || selected.action === 'PasswordReset') &&
+          <p>This event records the password update. Password values are never recorded in the audit trail.</p>}
         {selected.changes?.length > 0 && <div className="table-scroll" role="region" aria-label="Changed fields" tabIndex={0}>
           <Table className="workspace-table"><thead><tr><th>Field</th><th>Previous value</th><th>New value</th></tr></thead>
             <tbody>{selected.changes.map(change => <tr key={change.field}><th scope="row">{change.field}</th>

@@ -2736,6 +2736,9 @@ namespace Embm.EFiscal.Api.Infrastructure.Migrations
                         .HasMaxLength(10)
                         .HasColumnType("character varying(10)");
 
+                    b.Property<JsonElement?>("SettingChanges")
+                        .HasColumnType("jsonb");
+
                     b.Property<int?>("StatusCode")
                         .HasColumnType("integer");
 

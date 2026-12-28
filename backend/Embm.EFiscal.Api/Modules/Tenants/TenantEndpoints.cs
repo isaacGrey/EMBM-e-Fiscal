@@ -400,8 +400,13 @@ public static partial class TenantEndpoints
         var company = await VendorCompany(db, http, subscriberId, companyId, ct);
         if (company is null) return TenantAccess.Missing();
         if (ValidateCompany(input) is { } error) return error;
+        var prior = new CompanyInput(company.Code, company.RegisteredName, company.TradeName, company.BusinessClassification,
+            company.Address, company.Email, company.Phone);
         ApplyCompany(company, input);
-        db.Audit("CompanyInformationUpdated", http.UserId(), subscriberId, companyId);
+        db.AuditSettings("CompanyInformationUpdated", http.UserId(), subscriberId, companyId, companyId, null,
+            ("Company code", prior.Code, company.Code), ("Registered name", prior.RegisteredName, company.RegisteredName),
+            ("Trade name", prior.TradeName, company.TradeName), ("Business classification", prior.BusinessClassification, company.BusinessClassification),
+            ("Registered address", prior.Address, company.Address), ("Company email", prior.Email, company.Email), ("Company phone", prior.Phone, company.Phone));
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ApiSupport.IsUniqueViolation(ex)) { return ApiSupport.Problem(409, "Company file code already exists"); }
         await transaction.CommitAsync(ct);
@@ -416,8 +421,11 @@ public static partial class TenantEndpoints
         if (company is null) return TenantAccess.Missing();
         if (!TemplateRules.ValidLogo(input.Logo))
             return ApiSupport.Invalid("logo", TemplateRules.LogoSizeMessage);
+        var oldLogo = company.Logo;
         company.Logo = input.Logo;
-        db.Audit("CompanyBrandingUpdated", http.UserId(), subscriberId, companyId);
+        db.AuditSettings("CompanyBrandingUpdated", http.UserId(), subscriberId, companyId, companyId, null,
+            ("Company logo", oldLogo is null ? "None" : "Uploaded",
+                company.Logo is null ? "None" : oldLogo is not null && oldLogo != company.Logo ? "Replaced" : "Uploaded"));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return Results.NoContent();
@@ -445,8 +453,10 @@ public static partial class TenantEndpoints
             }
             db.RdoAssignments.Add(Assignment(company, null, reference, input.EffectiveFrom));
         }
+        var priorVatStatus = taxpayer.VatStatus;
         ApplyTax(taxpayer, input with { PermitReference = taxpayer.PermitReference });
-        db.Audit("TaxpayerRegistrationUpdated", http.UserId(), subscriberId, companyId);
+        db.AuditSettings("TaxpayerRegistrationUpdated", http.UserId(), subscriberId, companyId, companyId, null,
+            ("VAT registration", priorVatStatus, taxpayer.VatStatus), ("Registered RDO", current?.Code, reference.Code));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return Results.NoContent();
@@ -492,8 +502,13 @@ public static partial class TenantEndpoints
             if (reference is not null) db.RdoAssignments.Add(Assignment(company, branch.Id, reference, effectiveDate));
         }
         if (branchId is null) db.Branches.Add(branch);
+        var prior = branchId is null ? null : new BranchInput(branch.Type, branch.Code, branch.Name, branch.Address,
+            branch.TaxRegistration, current?.Code, branch.Contact, branch.RequireClass);
         ApplyBranch(branch, input);
-        db.Audit(branchId is null ? "BranchCreated" : "BranchUpdated", http.UserId(), subscriberId, branch.Id, companyId);
+        db.AuditSettings(branchId is null ? "BranchCreated" : "BranchUpdated", http.UserId(), subscriberId, companyId, branch.Id, branch.Id,
+            ("Branch type", prior?.Type, branch.Type), ("Branch code", prior?.Code, branch.Code), ("Branch name", prior?.Name, branch.Name),
+            ("Branch address", prior?.Address, branch.Address), ("Registered RDO", prior?.RdoCode, newCode),
+            ("Require class", prior?.RequireClass?.ToString(), branch.RequireClass.ToString()));
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException ex) when (ApiSupport.IsUniqueViolation(ex)) { return ApiSupport.Problem(409, "Branch code or head office already exists"); }
         await transaction.CommitAsync(ct);

@@ -17,19 +17,19 @@ public static class CompanyConfigurationEndpoints
         group.AddEndpointFilter(ApiSupport.Protect);
         group.AddEndpointFilter(RequireCompany);
         group.MapGet("/sender", GetSender);
-        group.MapPut("/sender", SaveSender).AddEndpointFilter(Transaction);
+        group.MapPut("/sender", SaveSender).AddEndpointFilter(Transaction).WithMetadata(new CompanyActivity.DetailedMutation());
         group.MapPost("/sender/validate", (SenderProfile input) => TemplateRules.ValidateSender(input) ??
             Results.Ok(new { state = "ConfigurationValid", connectivityChecked = false, senderVerified = false }));
         group.MapPost("/sender/smtp/{operation}", VerifySmtp).RequireRateLimiting("company-email-preview");
         if (app.Environment.IsDevelopment())
             group.MapPost("/sender/test", TestSender).RequireRateLimiting("company-email-preview");
         group.MapGet("/templates/{kind}/{documentType}", ListTemplates);
-        group.MapPost("/templates/{kind}/{documentType}", CreateTemplate).AddEndpointFilter(Transaction);
-        group.MapPut("/templates/{kind}/{documentType}/default", SetDefault).AddEndpointFilter(Transaction);
+        group.MapPost("/templates/{kind}/{documentType}", CreateTemplate).AddEndpointFilter(Transaction).WithMetadata(new CompanyActivity.DetailedMutation());
+        group.MapPut("/templates/{kind}/{documentType}/default", SetDefault).AddEndpointFilter(Transaction).WithMetadata(new CompanyActivity.DetailedMutation());
         group.MapGet("/templates/{templateId:guid}", GetTemplate);
-        group.MapPut("/templates/{templateId:guid}", UpdateTemplate).AddEndpointFilter(Transaction);
-        group.MapPost("/templates/{templateId:guid}/duplicate", Duplicate).AddEndpointFilter(Transaction);
-        group.MapPost("/templates/{templateId:guid}/restore", Restore).AddEndpointFilter(Transaction);
+        group.MapPut("/templates/{templateId:guid}", UpdateTemplate).AddEndpointFilter(Transaction).WithMetadata(new CompanyActivity.DetailedMutation());
+        group.MapPost("/templates/{templateId:guid}/duplicate", Duplicate).AddEndpointFilter(Transaction).WithMetadata(new CompanyActivity.DetailedMutation());
+        group.MapPost("/templates/{templateId:guid}/restore", Restore).AddEndpointFilter(Transaction).WithMetadata(new CompanyActivity.DetailedMutation());
         group.MapPost("/email-preview/{documentType}", PreviewEmail).RequireRateLimiting("company-email-preview");
         group.MapPost("/email-preview/{documentType}/test", TestEmail).RequireRateLimiting("company-email-preview");
     }
@@ -128,15 +128,26 @@ public static class CompanyConfigurationEndpoints
             row = new CompanyEmailSettings { SubscriberId = subscriberId, CompanyId = companyId };
             db.CompanyEmailSettings.Add(row);
         }
-        row.ProfileJson = JsonSerializer.Serialize(input.Profile with
+        var updated = input.Profile with
         {
             SenderName = input.Profile.SenderName.Trim(),
             ReplyTo = string.IsNullOrWhiteSpace(input.Profile.ReplyTo) ? null : input.Profile.ReplyTo
-        }, TemplateRules.Json);
+        };
+        row.ProfileJson = JsonSerializer.Serialize(updated, TemplateRules.Json);
         row.UpdatedAt = DateTimeOffset.UtcNow;
         row.Revision++;
         if (next is not null) smtp.Save(subscriberId, companyId, row.Revision, next, verified);
-        db.Audit("CompanyEmailSettingsSaved", http.UserId(), subscriberId, companyId);
+        db.AuditSettings("CompanyEmailSettingsSaved", http.UserId(), subscriberId, companyId, companyId, null,
+            ("Sender name", previous?.SenderName, updated.SenderName),
+            ("Sender email", previous?.SenderEmail, updated.SenderEmail),
+            ("Reply-to email", previous?.ReplyTo, updated.ReplyTo),
+            ("Delivery provider", previous?.Provider, updated.Provider),
+            ("SMTP host", previous?.SmtpHost, updated.SmtpHost),
+            ("SMTP port", previous?.SmtpPort?.ToString(), updated.SmtpPort?.ToString()),
+            ("TLS mode", previous?.TlsMode, updated.TlsMode),
+            ("Authentication method", previous?.Authentication, updated.Authentication),
+            ("SMTP credentials", credential is null ? "Not configured" : "Configured",
+                next is null ? "Not configured" : credential is not null && input.SmtpPassword is not null ? "Replaced" : "Configured"));
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { row.Revision, row.UpdatedAt, state = "PendingProviderAuthorization" });
     }
@@ -268,7 +279,9 @@ public static class CompanyConfigurationEndpoints
             await db.SaveChangesAsync(ct);
         }
         if (selected is not null) selected.IsDefault = true;
-        db.Audit("CompanyTemplateDefaultChanged", http.UserId(), subscriberId, selected?.Id ?? companyId);
+        db.AuditSettings("CompanyTemplateDefaultChanged", http.UserId(), subscriberId, companyId, selected?.Id ?? companyId, null,
+            (documentType == "invoice" ? "Default Sales Invoice email template" : "Default Credit Memo email template",
+                current?.Name ?? "Built-in email", selected?.Name ?? "Built-in email"));
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
     }
@@ -326,6 +339,8 @@ public static class CompanyConfigurationEndpoints
     private static async Task AddVersion(CompanyTemplate template, string name, string content, string action,
         HttpContext http, EfiscalDbContext db, CancellationToken ct)
     {
+        var priorName = template.CurrentVersion == 0 ? null : template.Name;
+        var priorVersion = template.CurrentVersion == 0 ? null : template.CurrentVersion.ToString();
         template.Name = name;
         template.UpdatedAt = DateTimeOffset.UtcNow;
         template.CurrentVersion++;
@@ -334,7 +349,8 @@ public static class CompanyConfigurationEndpoints
             SubscriberId = template.SubscriberId, CompanyId = template.CompanyId, TemplateId = template.Id,
             Version = template.CurrentVersion, Name = name, ContentJson = content, CreatedAt = template.UpdatedAt, CreatedBy = http.UserId()
         });
-        db.Audit(action, http.UserId(), template.SubscriberId, template.Id);
+        db.AuditSettings(action, http.UserId(), template.SubscriberId, template.CompanyId, template.Id, null,
+            ("Template name", priorName, template.Name), ("Template version", priorVersion, template.CurrentVersion.ToString()));
         await db.SaveChangesAsync(ct);
     }
 

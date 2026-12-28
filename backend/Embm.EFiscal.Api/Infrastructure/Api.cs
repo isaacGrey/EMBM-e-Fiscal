@@ -26,6 +26,19 @@ internal static class ApiSupport
         db.SecurityAudits.Add(new SecurityAudit { Action = action, ActorId = actor, SubscriberId = subscriber,
             CompanyId = company, TargetId = target, At = DateTimeOffset.UtcNow });
 
+    internal sealed record SettingChange(string Field, string? Previous, string? Current);
+
+    // Callers list individual reportable fields. Never serialize setting requests or credential objects.
+    public static void AuditSettings(this EfiscalDbContext db, string action, Guid actor, Guid subscriber, Guid company,
+        Guid target, Guid? branch, params (string Field, string? Previous, string? Current)[] fields)
+    {
+        var changes = fields.Where(f => f.Previous != f.Current)
+            .Select(f => new SettingChange(f.Field, f.Previous, f.Current)).ToArray();
+        db.SecurityAudits.Add(new SecurityAudit { Action = action, ActorId = actor, SubscriberId = subscriber, CompanyId = company,
+            TargetId = target, BranchId = branch, At = DateTimeOffset.UtcNow,
+            SettingChanges = changes.Length == 0 ? null : System.Text.Json.JsonSerializer.SerializeToElement(changes) });
+    }
+
     public static async Task<IDbContextTransaction> LockSubscriberAsync(this EfiscalDbContext db, Guid subscriber, CancellationToken ct)
     {
         var transaction = await db.Database.BeginTransactionAsync(ct);

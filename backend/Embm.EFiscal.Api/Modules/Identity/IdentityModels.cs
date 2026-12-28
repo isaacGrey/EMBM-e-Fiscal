@@ -73,4 +73,5 @@ public sealed class SecurityAudit
     public string? Endpoint { get; set; }
     public string? Method { get; set; }
     public int? StatusCode { get; set; }
+    public System.Text.Json.JsonElement? SettingChanges { get; set; }
 }

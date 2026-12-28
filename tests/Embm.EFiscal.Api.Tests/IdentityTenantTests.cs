@@ -592,7 +592,7 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
         configuration[relay + "Host"] = unapproved.SmtpHost;
         configuration[relay + "Port"] = "587";
         configuration[relay + "Sender"] = unapproved.SenderEmail;
-        var approved = new SenderUpdate(1, unapproved, "sender@example.test", secret);
+        var approved = new SenderUpdate(1, unapproved with { SenderName = "Updated sender" }, "smtp-login@example.test", secret);
         await Expect(Mutate(owner, b + "/sender", approved with { ExpectedRevision = 0 }, HttpMethod.Put), HttpStatusCode.BadRequest);
         await Expect(Mutate(owner, a + "/sender", approved, HttpMethod.Put), HttpStatusCode.OK);
         var configured = await Json(owner, a + "/sender");
@@ -606,6 +606,46 @@ public sealed partial class IdentityTenantTests : IAsyncLifetime
             Assert.DoesNotContain(secret, protectedCredentials.ProtectedCredentials);
         });
         await Assert.ThrowsAsync<InvalidOperationException>(() => CompanySmtp.OpenRelaySocket("127.0.0.1", 587, CancellationToken.None));
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));
+        string Audit(Guid company) =>
+            $"/api/workspace/{tenant}/companies/{company}/reports/audit?from={today:yyyy-MM-dd}&through={today:yyyy-MM-dd}&activity=action";
+        var senderAudit = await Json(owner, Audit(first) + "&q=CompanyEmailSettingsSaved");
+        Assert.DoesNotContain(secret, senderAudit.GetRawText());
+        Assert.DoesNotContain("smtp-login@example.test", senderAudit.GetRawText());
+        var changedSender = senderAudit.GetProperty("items")[0];
+        Assert.Equal("Saved company email settings", changedSender.GetProperty("description").GetString());
+        var nameChange = Assert.Single(changedSender.GetProperty("changes").EnumerateArray(),
+            change => change.GetProperty("field").GetString() == "Sender name");
+        Assert.Equal("Sample sender", nameChange.GetProperty("previous").GetString());
+        Assert.Equal("Updated sender", nameChange.GetProperty("current").GetString());
+        Assert.DoesNotContain("Updated sender", (await Json(owner, Audit(second))).GetRawText());
+        await Expect(other.GetAsync(Audit(first)), HttpStatusCode.NotFound);
+
+        using var auditor = Browser();
+        var auditorEmail = Email("settings-auditor");
+        await Db(async db =>
+        {
+            var reader = NewIdentity(auditorEmail);
+            db.AddRange(reader, new SubscriberMembership { SubscriberId = tenant, UserId = reader.Id, RoleId = Permissions.Auditor, CreatedAt = DateTimeOffset.UtcNow },
+                new CompanyMembership { SubscriberId = tenant, UserId = reader.Id, CompanyId = first });
+            await db.SaveChangesAsync();
+        });
+        await Login(auditor, auditorEmail, _password);
+        var restricted = await Json(auditor, Audit(first) + "&q=CompanyEmailSettingsSaved");
+        Assert.NotEmpty(restricted.GetProperty("items").EnumerateArray());
+        Assert.All(restricted.GetProperty("items").EnumerateArray(), row => Assert.Empty(row.GetProperty("changes").EnumerateArray()));
+
+        var newPassword = Guid.NewGuid().ToString("N");
+        await Expect(Mutate(delegateBrowser, "/api/auth/password", new PasswordRequest(_password, newPassword, newPassword), HttpMethod.Put),
+            HttpStatusCode.NoContent);
+        var securityAudit = await Json(owner, Audit(first) + "&q=PasswordChanged");
+        var changedPassword = Assert.Single(securityAudit.GetProperty("items").EnumerateArray());
+        Assert.Equal("Changed account password", changedPassword.GetProperty("description").GetString());
+        Assert.Equal("Account security", changedPassword.GetProperty("module").GetString());
+        Assert.Empty(changedPassword.GetProperty("changes").EnumerateArray());
+        Assert.DoesNotContain(newPassword, securityAudit.GetRawText());
+        Assert.Empty((await Json(owner, Audit(second) + "&q=PasswordChanged")).GetProperty("items").EnumerateArray());
     }
 
     private WebApplicationFactory<Program> Host(string environment) => _host.WithWebHostBuilder(builder => builder.UseEnvironment(environment)

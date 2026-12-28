@@ -132,15 +132,16 @@ public static partial class IdentityEndpoints
         return Accepted();
     }
 
-    private static Task<IResult> Verify(TokenRequest input, EfiscalDbContext db, IPasswordHasher<User> hasher, CancellationToken ct) =>
-        ConsumeToken(input.Token, TokenPurpose.VerifyEmail, null, db, hasher, ct);
+    private static Task<IResult> Verify(TokenRequest input, HttpContext http, EfiscalDbContext db, IPasswordHasher<User> hasher, CancellationToken ct) =>
+        ConsumeToken(input.Token, TokenPurpose.VerifyEmail, null, http, db, hasher, ct);
 
-    private static Task<IResult> Reset(ResetRequest input, EfiscalDbContext db, IPasswordHasher<User> hasher, CancellationToken ct) =>
+    private static Task<IResult> Reset(ResetRequest input, HttpContext http, EfiscalDbContext db, IPasswordHasher<User> hasher, CancellationToken ct) =>
         !IdentitySecurity.ValidPassword(input.Password) || input.Password != input.Confirmation
             ? Task.FromResult(ApiSupport.Invalid("password", "Use a matching password of 12 to 128 characters."))
-            : ConsumeToken(input.Token, TokenPurpose.ResetPassword, input.Password, db, hasher, ct);
+            : ConsumeToken(input.Token, TokenPurpose.ResetPassword, input.Password, http, db, hasher, ct);
 
-    private static async Task<IResult> ConsumeToken(string token, TokenPurpose purpose, string? password, EfiscalDbContext db, IPasswordHasher<User> hasher, CancellationToken ct)
+    private static async Task<IResult> ConsumeToken(string token, TokenPurpose purpose, string? password, HttpContext http,
+        EfiscalDbContext db, IPasswordHasher<User> hasher, CancellationToken ct)
     {
         if (!IdentitySecurity.ValidToken(token)) return ApiSupport.Problem(400, "This link is invalid or expired");
         var hash = IdentitySecurity.Digest(token);
@@ -165,6 +166,8 @@ public static partial class IdentityEndpoints
         {
             await RotatePassword(db, hasher, identity, password!, now, ct);
             db.Audit("PasswordReset", identity.UserId);
+            if (identity.User.Kind == IdentityKind.Customer)
+                await Modules.Tenants.CompanyActivity.AddIdentityEvents(db, http, identity.UserId, "PasswordReset", ct);
         }
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -279,6 +282,8 @@ public static partial class IdentityEndpoints
             return ApiSupport.Invalid("currentPassword", "The current password did not match.");
         await RotatePassword(db, hasher, identity, input.Password, DateTimeOffset.UtcNow, ct);
         db.Audit("PasswordChanged", identity.UserId);
+        if (identity.User.Kind == IdentityKind.Customer)
+            await Modules.Tenants.CompanyActivity.AddIdentityEvents(db, http, identity.UserId, "PasswordChanged", ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         await http.SignOutAsync();

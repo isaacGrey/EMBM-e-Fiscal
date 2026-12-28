@@ -30,6 +30,24 @@ internal static class CompanyAuditDescription
         }
         if (action is "UserSignedIn" or "UserSignedOut")
             return new("Account", action == "UserSignedIn" ? "Signed in" : "Signed out", null, null);
+        if (action is "PasswordChanged" or "PasswordReset")
+            return new("Account security", action == "PasswordChanged" ? "Changed account password" : "Reset account password", "Password", null);
+        var setting = action switch
+        {
+            "CompanyInformationUpdated" => ("Updated company information", "Company profile"),
+            "CompanyBrandingUpdated" => ("Updated company logo", "Company branding"),
+            "TaxpayerRegistrationUpdated" => ("Updated taxpayer registration", "Taxpayer registration"),
+            "BranchCreated" => ("Added branch", "Branch"),
+            "BranchUpdated" => ("Updated branch settings", "Branch"),
+            "CompanyEmailSettingsSaved" => ("Saved company email settings", "Email settings"),
+            "CompanyTemplateCreated" => ("Created email template", "Email template"),
+            "CompanyTemplateVersionSaved" => ("Saved email template revision", "Email template"),
+            "CompanyTemplateVersionRestored" => ("Restored email template revision", "Email template"),
+            "CompanyTemplateDefaultChanged" => ("Changed default email template", "Email template"),
+            "Documents.NumberSeriesPublished" => ("Published document numbering revision", "Document numbering"),
+            _ => ((string?)null, (string?)null)
+        };
+        if (setting.Item1 is not null) return new("Settings", setting.Item1, setting.Item2, null);
         if (action == "CompanyTabVisited")
         {
             var section = endpoint?.Split('/').Skip(3).Select(Humanize).ToArray() ?? [];

@@ -329,6 +329,7 @@ internal static partial class RegulatorAccess
     {
         var allowedTypes = grants is null ? DocumentRules.Types : DocumentRules.Types.Where(x => grants.Contains(DocumentRules.Permission(x, false))).ToArray();
         var allowedMaster = grants is null ? [] : MasterSchema.Definitions.Where(x => grants.Contains(x.Read)).Select(x => x.Key).ToArray();
+        var canReadSettings = grants?.Contains(Permissions.CompanyManage) == true;
         var documents = db.FiscalDocuments.Where(x => x.SubscriberId == subscriber && x.CompanyId == company &&
             allowedTypes.Contains(x.Type) && (district == null || x.DevelopmentFixture));
         var master = db.MasterRecords.Where(x => x.SubscriberId == subscriber && x.CompanyId == company && allowedMaster.Contains(x.Kind));
@@ -364,6 +365,7 @@ internal static partial class RegulatorAccess
                    where (activity == null || kind == activity)
                    select new { entry.Id, entry.At, entry.BusinessDate, actor, actorId = user != null && user.Kind == IdentityKind.Customer ? entry.ActorId : null, kind, entry.Action, branch = branchName,
                         entry.Method, entry.Endpoint, entry.StatusCode, documentNumber,
+                        settingChanges = canReadSettings ? entry.SettingChanges : null,
                         recordCode = record == null ? null : record.Code,
                         recordName = record == null ? null : revision == null ? record.Name : revision.Name,
                         recordKind = record == null ? null : record.Kind,
@@ -399,8 +401,10 @@ internal static partial class RegulatorAccess
         return new(entries.Take(pageSize).Select(x =>
         {
             var view = CompanyAuditDescription.Describe(x.Action, x.Endpoint, x.recordKind, x.recordCode, x.recordName, x.documentType, x.documentNumber);
-            var changes = CompanyAuditDescription.Changes(x.recordKind, x.previousName, x.recordName, x.previousActive, x.updatedActive,
-                x.previousData, x.updatedData);
+            var changes = (x.settingChanges is { } details ?
+                System.Text.Json.JsonSerializer.Deserialize<CompanyAuditDescription.Change[]>(details) : null) ??
+                CompanyAuditDescription.Changes(x.recordKind, x.previousName, x.recordName, x.previousActive, x.updatedActive,
+                    x.previousData, x.updatedData);
             return new { x.Id, x.At, x.actor, x.actorId, x.kind, x.Action, x.branch, x.Method, x.Endpoint, x.StatusCode,
                 x.documentNumber, x.documentDate, x.documentType, x.documentId, company = companyName, view.Module, view.Description,
                 view.RecordType, view.Record, changes, result = x.StatusCode is >= 400 ? "Failed" : "Succeeded" };

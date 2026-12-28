@@ -9,6 +9,7 @@ namespace Embm.EFiscal.Api.Modules.Tenants;
 internal static class CompanyActivity
 {
     internal sealed class TransientOperation;
+    internal sealed class DetailedMutation;
     internal sealed record ManualWorkspace(Guid SubscriberId, Guid CompanyId);
     private sealed record NavigationInput(string? Section, Guid? DocumentId, Guid? BranchId);
     private static readonly HashSet<string> WorkspaceSections = new(StringComparer.Ordinal)
@@ -66,6 +67,7 @@ internal static class CompanyActivity
         if (status is < 200 or >= 300 and not (400 or 409 or 422) ||
             http.User.FindFirst("identity_kind")?.Value != nameof(IdentityKind.Customer) ||
             route?.StartsWith("/api/workspace/", StringComparison.Ordinal) != true || endpoint!.Metadata.GetMetadata<TransientOperation>() is not null ||
+            status < 300 && endpoint.Metadata.GetMetadata<DetailedMutation>() is not null ||
             !RouteId(http, "subscriber", "subscriberId", out var subscriber) ||
             !RouteId(http, "company", "companyId", out var company))
             return;

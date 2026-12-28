@@ -26,6 +26,13 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
     [base + '/activity/navigation', {}],
     [base + '/reports/dashboard', { credits: 500, types: ['SalesOrder'], revenue: [], monthly: [],
       monthlyInvoices: [], customers: [], items: [], totals: [], recent: [] }],
+    [base + '/reports/audit', { hasMore: false, items: [
+      { id: 1, at: '2026-11-15T10:00:00Z', actor: 'Example Operator', company: company.registeredName, result: 'Succeeded',
+        action: 'CompanyEmailSettingsSaved', module: 'Settings', description: 'Saved company email settings',
+        changes: [{ field: 'Sender name', previous: 'Old sender', current: 'New sender' }] },
+      { id: 2, at: '2026-11-15T11:00:00Z', actor: 'Example Operator', company: company.registeredName, result: 'Succeeded',
+        action: 'PasswordChanged', module: 'Account security', description: 'Changed account password', changes: [] },
+    ] }],
     [base + '/documents/SalesOrder/options', { canWrite: true, canCommit: true, canExport: true,
       branches: [branch], currencies: [], cwtChoices: [], templates: [] }],
     [base + '/documents/SalesOrder/register', register],
@@ -126,4 +133,13 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
   await chartChooser.click()
   await expect(netSales).not.toBeChecked()
   await expect(chart).toHaveCount(0)
+
+  await page.goto(root + '/reports/audit')
+  await page.getByRole('button', { name: 'View changes (1)', exact: true }).click()
+  const event = page.getByRole('dialog', { name: 'Audit event details' })
+  await expect(event.getByRole('row', { name: 'Sender name Old sender New sender' })).toBeVisible()
+  await event.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByRole('row', { name: /Changed account password/ }).getByRole('button', { name: 'View details' }).click()
+  await expect(event.getByText(/Password values are never recorded/)).toBeVisible()
+  await expect(event.getByRole('region', { name: 'Changed fields' })).toHaveCount(0)
 })
