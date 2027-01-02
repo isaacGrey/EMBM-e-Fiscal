@@ -161,7 +161,7 @@ public sealed partial class IdentityTenantTests
             PaymentTermId = term,
             ClassId = orderClass,
             PurchaseOrderReference = "ORDER-REFERENCE",
-            Lines = [line with { VatPricing = "Inclusive", UnitPrice = "112", WhtRate = 2m, ManualDiscount = new("Percentage", "10") },
+            Lines = [line with { VatPricing = "Inclusive", VatCode = "VAT", UnitPrice = "112", WhtRate = 2m, ManualDiscount = new("Percentage", "10") },
                 line with { VatPricing = "Exclusive", VatCode = "VAT", UnitPrice = "100", ManualDiscount = new("Fixed", "15") }]
         };
         var before = await Balance(owner, company.Subscriber);
