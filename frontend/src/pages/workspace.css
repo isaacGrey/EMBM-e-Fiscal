@@ -86,15 +86,15 @@
 .client-workspace { grid-template-areas: "navigation header" "navigation content"; grid-template-rows: auto 1fr; }
 .client-workspace.workspace-nav-collapsed { grid-template-areas: "header" "content"; }
 .client-workspace > .portal-header { grid-area: header; }
-.client-workspace > .portal-sidebar { grid-area: navigation; align-self: start; position: sticky; top: 0; height: 100dvh; overflow: auto; }
+.client-workspace > .portal-sidebar { grid-area: navigation; align-self: start; position: sticky; top: 0; height: 100vh; height: 100dvh; overflow: auto; }
 .client-workspace > .portal-main { grid-area: content; }
 @media (max-width: 760px) {
   .client-workspace {
     grid-template-columns: minmax(0, 1fr); grid-template-areas: "header" "content"; grid-template-rows: auto 1fr;
     padding-bottom: calc(4.15rem + env(safe-area-inset-bottom));
   }
-  .client-workspace:has(.doc-editor) { padding-bottom: env(safe-area-inset-bottom); }
-  .client-workspace:has(.doc-editor) .workspace-mobile-nav { display: none; }
+  .client-workspace.workspace-creating-document { padding-bottom: env(safe-area-inset-bottom); }
+  .workspace-creating-document .workspace-mobile-nav { display: none; }
   .client-workspace > .portal-sidebar,
   .client-workspace .workspace-desktop-toggle,
   .client-workspace .workspace-collapsed-brand,
@@ -108,7 +108,7 @@
   .workspace-account-menu { min-width: 0; }
   .workspace-account-menu > summary { min-height: 44px; padding: .55rem .45rem; font-size: .8rem; }
   .workspace-account-menu > summary span { overflow-wrap: anywhere; }
-  .client-workspace .portal-content { padding: .85rem; gap: .8rem; }
+  .client-workspace .portal-content { padding: .85rem max(.85rem, env(safe-area-inset-right)) .85rem max(.85rem, env(safe-area-inset-left)); gap: .8rem; }
   .client-workspace .portal-content > .card { margin-top: 0; }
   .workspace-mobile-nav {
     position: fixed; inset: auto 0 0; z-index: 10; display: flex; background: white;
@@ -125,7 +125,7 @@
     color: var(--desk-accent); background: var(--action-surface);
   }
   .workspace-mobile-sheet.dialog-content {
-    inset: auto 0 0; width: 100%; max-height: 82dvh; transform: none;
+    inset: auto 0 0; width: 100%; max-height: 82vh; max-height: 82dvh; transform: none;
     padding: 1.15rem 1rem calc(1rem + env(safe-area-inset-bottom)); border-radius: 1rem 1rem 0 0;
     --desk-line: var(--color-line); --desk-stone: var(--color-porcelain); --desk-ink: var(--color-ink); --desk-accent: var(--action);
   }

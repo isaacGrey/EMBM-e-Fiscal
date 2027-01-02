@@ -33,6 +33,7 @@ export function SearchDropdown({ id, label, options, value, emptyLabel = "Select
     setOpen(next)
   }
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return
     if (event.key === 'Tab') { setOpen(false); return }
     const keys = ['ArrowDown', 'ArrowUp', 'Escape', 'Enter']
     if (!keys.includes(event.key)) return
@@ -52,7 +53,7 @@ export function SearchDropdown({ id, label, options, value, emptyLabel = "Select
       <span>{selected?.label ?? emptyLabel}</span><ChevronDown size={16} aria-hidden="true" />
     </Button></Popover.Trigger>
     <Popover.Portal container={trigger.current?.closest<HTMLElement>('[role="dialog"]') ?? undefined}>
-      <Popover.Content className="record-search-menu" align="start" sideOffset={4} collisionPadding={8}>
+      <Popover.Content className="record-search-menu" align="start" sideOffset={6} collisionPadding={12}>
       <Input type="search" autoFocus role="combobox" aria-label={'Find ' + label.toLowerCase()} aria-expanded="true"
         aria-autocomplete="list" aria-controls={list} aria-activedescendant={!loading && matches[highlight] ? list + '-' + highlight : undefined}
         value={search} maxLength={120} placeholder="Search by code or name" onKeyDown={onKeyDown} onChange={event => {

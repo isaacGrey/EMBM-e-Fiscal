@@ -14,6 +14,10 @@ Place Document date at the trailing edge of the transaction header. Give shippin
 
 At phone widths, the client workspace uses a bottom bar for Dashboard, Sales and Master Data. More opens a dismissible sheet using the same permission checks as the desktop sidebar. The sales registers switch from tables to tappable cards and keep search, filters, sort and Excel export. Hide the bottom bar while entering a document so the sticky transaction total and posting controls have room. Keep the register link available throughout entry.
 
+Keep the editable line grid compact on large screens. Use labeled line cards on smaller screens, with the item first and a disclosure for the optional memo and accounting dimensions. Use tappable source cards on phones so an encoder can choose an order or invoice without scrolling a table sideways. Give touch controls room, keep form text readable, and allow for phone safe areas. After a master data dialog closes, restore focus to the button that opened it, including on browsers that do not focus buttons on pointer taps.
+
+Use field-level validation with the affected line or value. For session, access, connection, throttling and service failures, explain what happened and what the user can do. Keep raw status codes and server diagnostics out of the message. To exercise the responsive workspace on additional browser engines, install Chromium, Firefox and WebKit with Playwright and run the workspace test with `EFISCAL_PREVIEW=1` and `EFISCAL_CROSS_BROWSER=1` from the frontend directory.
+
 ## Connect workspace
 
 The Integration Marketplace attaches its category tabs to the catalog panel, with search inside the active tab. Cards and connection guides share provider artwork bundled with the frontend. Keep provider names visible and preserve the original artwork proportions. Use generic marks for providers without cleared artwork and for custom connectors. Connector details keep provider requirements and configuration actions visible. Company and store bindings use the same scoped wizard and separate test, mapping and activation actions. Wide review tables scroll inside labelled regions.

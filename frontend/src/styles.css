@@ -127,6 +127,17 @@ th, td { white-space: nowrap; }
 .dialog-content h2 { padding-right: 27px; font-size: 24px; }
 .dialog-content p { color: var(--color-secondary); margin-top: 12px; }
 .close-dialog { position: absolute; top: 11px; right: 11px; }
+@media (max-width: 760px) {
+  .dialog-content {
+    max-height: 85vh;
+    max-height: 85dvh;
+    padding: 1rem;
+    overscroll-behavior: contain;
+  }
+  .dialog-content .close-dialog { width: 44px; height: 44px; top: .45rem; right: .45rem; }
+  .dialog-content h2 { padding-inline-end: 2.6rem; }
+  .dialog-content :is(.control, textarea, select) { min-height: 44px; font-size: 1rem; }
+}
 
 .dark { background: var(--color-navy); }
 .public-header { color: white; border-bottom: 1px solid var(--dark-border); }

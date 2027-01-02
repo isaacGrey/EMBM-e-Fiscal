@@ -4,8 +4,9 @@ export class ApiError extends Error {
 
 async function readResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    const problem = await response.json().catch(() => ({}))
-    throw new ApiError(response.status, problem.title ?? 'The request could not be completed.', problem.errors)
+    const problem = await response.json().catch(() => null)
+    const title = typeof problem?.title === 'string' ? problem.title : ''
+    throw new ApiError(response.status, title, problem?.errors ?? {})
   }
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
@@ -33,9 +34,29 @@ export async function apiBlob(path: string, method: string, payload?: unknown, a
   return response.blob()
 }
 
-export const errorMessage = (error: unknown) => error instanceof ApiError
-  ? Object.values(error.fields).flat()[0] ?? error.message
-  : 'The service is unavailable. Try again.'
+const requestMessages: Record<number, string> = {
+  400: 'Check the information you entered and try again.',
+  401: 'Your session may have ended. Sign in and try again.',
+  403: 'You do not have access to do this. Ask your company administrator for help.',
+  404: 'This record is unavailable. Return to the list and try again.',
+  409: 'The information has changed. Open the latest version and try again.',
+  413: 'This file is too large. Choose a smaller file and try again.',
+  429: 'Too many attempts in a short time. Wait a moment and try again.',
+}
+
+function readableProblem(message: string) {
+  return typeof message === 'string' && !!message.trim() && !/^(?:HTTP\b|[45]\d\d\b|RFC\b|Bad Request\.?$|Unauthorized\.?$|Forbidden\.?$|Not Found\.?$|Conflict\.?$|Too Many Requests\.?$|An error occurred\b|One or more validation errors\b|The request could not be completed\b)/i.test(message.trim())
+}
+
+export function errorMessage(error: unknown) {
+  if (!(error instanceof ApiError))
+    return 'Could not reach eFiscal. Check your connection and try again.'
+  if (error.status >= 500)
+    return 'eFiscal could not complete this request. Try again in a moment.'
+  return Object.values(error.fields).flat().find(readableProblem)
+    ?? (readableProblem(error.message) ? error.message : requestMessages[error.status])
+    ?? 'Check the information you entered and try again.'
+}
 
 export type Session = {
   id: string; fullName: string; mobile: string; email: string

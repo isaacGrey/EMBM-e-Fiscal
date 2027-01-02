@@ -1,4 +1,5 @@
-import { X } from 'lucide-react'
+import { useState } from 'react'
+import { ChevronDown, X } from 'lucide-react'
 import { useQueries } from '@tanstack/react-query'
 import { Button, Field, Input, Select } from '@/components/ui'
 import { api } from '@/lib/account-api'
@@ -109,6 +110,7 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
     const value = decimalEntry(line[key])
     if (value !== line[key]) change({ [key]: value })
   }
+  const [showDetails, setShowDetails] = useState(false)
   return <fieldset className="doc-line">
     <legend>Line {index + 1}</legend>
     <div className="doc-line-grid">
@@ -188,10 +190,16 @@ export function DocumentLineFields({ line, index, type, master, menu, source, li
             onBlur={() => formatEntry('adjustmentAmount')} inputMode="decimal" placeholder={source ? transactionNumber(source.remainingAmount) : ''} required />
         </Field> : <output aria-label={'Amount for line ' + (index + 1)}>{calculated ? transactionNumber(calculated.total) : '—'}</output>}
       </div>
-      <Field id={id + '-memo'} label={'Memo for line ' + (index + 1)}>
-        <Input id={id + '-memo'} value={line.memo} onChange={event => change({ memo: event.target.value })} maxLength={600} placeholder="Optional memo" />
-      </Field>
-      <LineDimensions line={line} index={index} master={master} change={change} />
+      <Button className="doc-line-detail-toggle" type="button" variant="light" aria-expanded={showDetails}
+        aria-controls={id + '-details'} onClick={() => setShowDetails(open => !open)}>
+        Memo and accounting dimensions <ChevronDown aria-hidden="true" size={16} />
+      </Button>
+      <div className="doc-line-optional" id={id + '-details'} data-expanded={showDetails}>
+        <Field id={id + '-memo'} label={'Memo for line ' + (index + 1)}>
+          <Input id={id + '-memo'} value={line.memo} onChange={event => change({ memo: event.target.value })} maxLength={600} placeholder="Optional memo" />
+        </Field>
+        <LineDimensions line={line} index={index} master={master} change={change} />
+      </div>
     </div>
     {source && <span className="doc-note">{transactionNumber(source.remainingQuantity)} {source.unitCode} remaining
       {credit && ' · ' + transactionNumber(source.remainingAmount) + ' creditable'}</span>}

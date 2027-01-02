@@ -390,7 +390,7 @@ function WorkspaceShell({ user }: { user: Session }) {
   const navigation = { subscriber, grants, section, checkout, connections: connections.data?.items ?? [],
     bridge: connectedBridge, hasBranches: company?.hasBranches === true }
   const inMobileTools = !!section && !matchesSection('documents', section) && !matchesSection('master-data', section)
-  return <main className={'portal client-workspace' + (showNavigation ? '' : ' workspace-nav-collapsed')} id="main-content">
+  return <main className={'portal client-workspace' + (showNavigation ? '' : ' workspace-nav-collapsed') + (creating && active ? ' workspace-creating-document' : '')} id="main-content">
     <header className="portal-header"><div className="workspace-header-context">
       {!showNavigation && <div className="workspace-collapsed-brand"><Brand home={false} /></div>}
       <Button className="workspace-desktop-toggle" variant="light" type="button" aria-expanded={showNavigation} aria-controls="client-navigation"

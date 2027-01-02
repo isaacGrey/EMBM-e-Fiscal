@@ -50,11 +50,19 @@
   border-bottom: 1px solid var(--desk-line, var(--color-line)); padding: .45rem 0; }
 .master-record-section h3 { margin: 0; font-size: .95rem; }
 .master-record input[inputmode="decimal"] { text-align: right; font-variant-numeric: tabular-nums; }
-.master-record-dialog { width: min(54rem, calc(100vw - 2rem)); max-width: none; max-height: 90dvh; overflow-y: auto; }
+.master-record-dialog { width: min(54rem, calc(100vw - 2rem)); max-width: none; max-height: 90vh; max-height: 90dvh; overflow-y: auto; }
 .master-record-dialog .master-record { padding-top: .65rem; }
 .master-record-dialog .master-form-grid { row-gap: .9rem; }
 .master-record-dialog .master-nested > summary { cursor: pointer; font-weight: 600; }
 .master-record-dialog .master-nested[open] > .master-form-grid { margin-top: .8rem; }
+@media (max-width: 760px) {
+  .master-navigation > :first-child, .master-toolbar > .master-actions { width: 100%; }
+  .master-actions .button, .master-transfer-item { min-height: 44px; }
+  .master-form-grid, .master-filters { grid-template-columns: minmax(0, 1fr); }
+  .master-record-dialog { width: calc(100% - 1rem); }
+  .master-record-dialog .master-panel { padding: .85rem; }
+  .master-panel :is(.control, textarea) { min-height: 44px; font-size: 1rem; }
+}
 .master-tab-panel { min-width: 0; overflow: hidden; background: var(--desk-paper, #fff); border: 1px solid var(--color-line); border-radius: .55rem; }
 .master-area-tabs { display: flex; overflow-x: auto; padding-inline: clamp(.5rem, 2vw, 1.6rem); border-bottom: 1px solid var(--color-line); }
 .master-area-tabs button { flex: 0 0 auto; padding: .7rem .85rem; border: 0; border-bottom: 2px solid transparent; background: transparent; color: inherit; font: inherit; font-weight: 650; cursor: pointer; }

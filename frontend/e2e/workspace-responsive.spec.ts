@@ -10,9 +10,11 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
   const base = '/api/workspace/tenant/companies/company'
   const logo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lN8AAAAASUVORK5CYII='
   const order = { id: 'test-order', type: 'SalesOrder', number: 'SO-000001', date: '2026-11-15',
-    customerName: 'Example Customer', customerCode: 'EXAMPLE', currency: 'PHP', total: '100', credits: 0 }
+    customerId: 'example', customerName: 'Example Customer', customerCode: 'EXAMPLE', currency: 'PHP', total: '100', credits: 0 }
   const register = { total: 1, page: 1, pageSize: 25,
     items: [{ document: order, electronicDelivery: 'NotApplicable', accounting: 'AwaitingConnection' }] }
+  const documentOptions = { canWrite: true, canCommit: true, canExport: true,
+    branches: [branch], currencies: [], cwtChoices: [], templates: [] }
   const fixtures = new Map<string, unknown>([
     ['/api/auth/me', { id: 'user', kind: 'Customer', fullName: 'Example Operator' }],
     ['/api/auth/csrf', { token: 'synthetic-token' }],
@@ -33,12 +35,19 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
       { id: 2, at: '2026-11-15T11:00:00Z', actor: 'Example Operator', company: company.registeredName, result: 'Succeeded',
         action: 'PasswordChanged', module: 'Account security', description: 'Changed account password', changes: [] },
     ] }],
-    [base + '/documents/SalesOrder/options', { canWrite: true, canCommit: true, canExport: true,
-      branches: [branch], currencies: [], cwtChoices: [], templates: [] }],
+    ...(['SalesOrder', 'SalesInvoice', 'CreditMemo'].map(type =>
+      [base + '/documents/' + type + '/options', documentOptions] as const)),
     [base + '/documents/SalesOrder/register', register],
-    [base + '/master-data', { definitions: [], customFields: [], rdos: [], regulatoryReferences: [], recordTypes: [], fiscalChoices: [] }],
+    [base + '/documents/SalesInvoice/customer-sources', [{ ...order, status: 'Open', remainingAmount: '100', kind: 'Native' }]],
+    [base + '/documents/SalesOrder/test-order/source-lines', { document: order, partialFulfillment: false, lines: [] }],
+    [base + '/master-data', { definitions: [
+      { key: 'units', label: 'Units of Measure', fields: [], effective: false, canWrite: true, canImport: false, canExport: false },
+    ], customFields: [], rdos: [], regulatoryReferences: [], recordTypes: [], fiscalChoices: [] }],
+    [base + '/master-data/units', { total: 0, items: [], page: 1, pageSize: 25 }],
+    [base + '/master-data/customers/lookup', [{ id: 'example', code: 'EXAMPLE', name: 'Example Customer', active: true }]],
   ])
   const registerQueries: URLSearchParams[] = []
+  let simulateRegisterError = false
   let sessionActive = true
   let releaseSession!: () => void
   const initialSession = new Promise<void>(resolve => { releaseSession = resolve })
@@ -49,8 +58,11 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
       await initialSession
       if (!sessionActive) return route.fulfill({ status: 401, json: {} })
     }
-    if (url.pathname === base + '/documents/SalesOrder/register') registerQueries.push(url.searchParams)
-    if (url.pathname.startsWith(base + '/master-data/') && url.pathname.endsWith('/lookup'))
+    if (url.pathname === base + '/documents/SalesOrder/register') {
+      registerQueries.push(url.searchParams)
+      if (simulateRegisterError) return route.fulfill({ status: 503, json: { title: 'HTTP 503 Internal server details' } })
+    }
+    if (!fixtures.has(url.pathname) && url.pathname.startsWith(base + '/master-data/') && url.pathname.endsWith('/lookup'))
       return route.fulfill({ json: [] })
     await route.fulfill({ status: fixtures.has(url.pathname) ? 200 : 404, json: fixtures.get(url.pathname) ?? {} })
   })
@@ -105,8 +117,25 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
   await expect(page.getByRole('heading', { name: 'New Sales Order' })).toBeVisible()
   const quantity = page.locator('#document-line-1-qty')
   await expect(quantity).toBeEditable()
+  await quantity.fill('0')
+  await expect(page.getByRole('list', { name: 'Line item errors' })).toContainText(/Line 1.*quantity/i)
   await quantity.fill('4.00')
   await expect(quantity).toHaveValue('4.00')
+  await expect(page.getByRole('list', { name: 'Line item errors' })).toBeHidden()
+  const toggle = page.getByRole('button', { name: 'Memo and accounting dimensions' })
+  const memo = page.getByRole('textbox', { name: 'Memo for line 1' })
+  if (page.viewportSize()!.width <= 1100) {
+    await expect(memo).toBeHidden()
+    await toggle.click()
+    await memo.fill('Packing instructions')
+    await toggle.click()
+    await expect(memo).toBeHidden()
+    await toggle.click()
+    await expect(memo).toHaveValue('Packing instructions')
+  } else {
+    await expect(toggle).toBeHidden()
+    await expect(memo).toBeVisible()
+  }
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
   if (mobile) await expect(mobileNavigation).toBeHidden()
@@ -142,4 +171,39 @@ test('sales navigation, register and entry fit the workspace at each viewport', 
   await page.getByRole('row', { name: /Changed account password/ }).getByRole('button', { name: 'View details' }).click()
   await expect(event.getByText(/Password values are never recorded/)).toBeVisible()
   await expect(event.getByRole('region', { name: 'Changed fields' })).toHaveCount(0)
+
+  for (const [type, label] of [['SalesInvoice', 'Sales Invoice'], ['CreditMemo', 'Credit Memo']]) {
+    await page.goto(root + '/documents/' + type + '/new')
+    await expect(page.getByRole('heading', { name: 'New ' + label })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save & Send', exact: true })).toBeDisabled()
+    await page.getByRole('button', { name: 'Document branch', exact: true }).click()
+    const branchSearch = page.getByRole('combobox', { name: 'Find document branch' })
+    await expect(branchSearch).toBeFocused()
+    await branchSearch.fill('Head Office')
+    await page.getByRole('option', { name: /Head Office/ }).click()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
+    if (type === 'SalesInvoice') {
+      await page.getByRole('button', { name: 'Customer', exact: true }).click()
+      await page.getByRole('option', { name: /Example Customer/ }).click()
+      const picker = page.getByRole('dialog', { name: 'Select a Sales Order' })
+      await expect(picker).toBeVisible()
+      await picker.getByRole('button', { name: /SO-000001/ }).click()
+      await expect(page.getByText(/Sales Order ref/)).toContainText('SO-000001')
+    }
+  }
+
+  await page.goto(root + '/master-data/units')
+  const addRecord = page.getByRole('button', { name: /^Add Unit/ })
+  await addRecord.click()
+  const editor = page.getByRole('dialog', { name: /^New Unit/ })
+  await expect(editor.getByRole('textbox', { name: 'Code', exact: true })).toBeEditable()
+  await editor.getByRole('textbox', { name: 'Code', exact: true }).fill('BOX')
+  await editor.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(editor).toBeHidden()
+  await expect(addRecord).toBeFocused()
+
+  simulateRegisterError = true
+  await page.goto(root + '/documents/SalesOrder')
+  await expect(page.getByRole('alert')).toHaveText('eFiscal could not complete this request. Try again in a moment.')
+  await expect(page.getByText(/Internal server details|HTTP 503/)).toHaveCount(0)
 })

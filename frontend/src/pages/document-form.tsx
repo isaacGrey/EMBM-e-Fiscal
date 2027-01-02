@@ -488,7 +488,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
     } catch (failure) {
       if (!(failure instanceof ApiError) || failure.status >= 500) {
         try { await recover() }
-        catch { setUncertain(true); setError('Commitment status is uncertain. Check the result or retry with the same operation key.') }
+        catch { setUncertain(true); setError('We could not confirm whether this transaction was saved. Check the posting result before trying again.') }
       } else showFailure(failure)
     } finally { setBusy('') }
   }
@@ -904,7 +904,7 @@ export function DocumentForm({ base, master, type, options, branch, canManageCom
         </fieldset>
       </form>
       {uncertain && <div className="doc-actions">
-        <Button variant="light" disabled={!!busy} onClick={() => void recover().catch(() => setError('A committed result is not available yet.'))}>Check commitment result</Button>
+        <Button variant="light" disabled={!!busy} onClick={() => void recover().catch(() => setError('The posting result is not available yet. Wait a moment and check again.'))}>Check posting result</Button>
         <Button disabled={!!busy} onClick={() => { if (attempted.current) void commit(attempted.current) }}>Retry same operation</Button>
       </div>}
     </Card>

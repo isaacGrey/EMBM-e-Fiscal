@@ -98,9 +98,9 @@ export function Records({ base, menu, definition }: { base: string; menu: Master
   const opener = useRef<HTMLElement | null>(null)
   const transferTrigger = useRef<HTMLButtonElement>(null)
   const modalOpen = mode !== ''
-  function open(next: typeof mode, id = '') {
+  function open(next: typeof mode, id = '', trigger?: HTMLElement) {
     if (next === 'import') opener.current = transferTrigger.current
-    else if (!modalOpen && next && document.activeElement instanceof HTMLElement) opener.current = document.activeElement
+    else if (trigger) opener.current = trigger
     setNotice(''); select(id); setMode(next)
   }
   function order(key: SortKey) { setSort(prior => ({ key, descending: prior.key === key && !prior.descending })); setPage(1) }
@@ -124,7 +124,7 @@ export function Records({ base, menu, definition }: { base: string; menu: Master
       <div className="master-toolbar"><div><h2 id="master-list-heading">{definition.label}</h2>
         {list.data && <p>{list.data.total + Number(includesPhp)} {list.data.total + Number(includesPhp) === 1 ? 'record' : 'records'}</p>}</div>
         <div className="master-actions">
-          {definition.canWrite && <Button type="button" onClick={() => open('create')}><Plus size={16} aria-hidden="true" /> Add {singular(definition.label)}</Button>}
+          {definition.canWrite && <Button type="button" onClick={event => open('create', '', event.currentTarget)}><Plus size={16} aria-hidden="true" /> Add {singular(definition.label)}</Button>}
           {['customers', 'items'].includes(definition.key) && <AddCustomField base={base} menu={menu} recordTypes={[definition.key]} />}
           {(definition.canImport || definition.canExport) && <DropdownMenu.Root modal={false}>
             <DropdownMenu.Trigger asChild>
@@ -165,7 +165,7 @@ export function Records({ base, menu, definition }: { base: string; menu: Master
             </tr></thead><tbody>
             {showPhp && <tr><td>PHP</td><td>Philippine Peso</td><td><Badge tone="success">Active · Built-in default</Badge></td><td>—</td></tr>}
             {list.data.items.map(row => <tr key={row.id}>
-              <td>{row.code}</td><td><button className="text-link" type="button" onClick={() => open('view', row.id)}>{row.name}</button></td>
+              <td>{row.code}</td><td><button className="text-link" type="button" onClick={event => open('view', row.id, event.currentTarget)}>{row.name}</button></td>
               <td><Badge tone={row.active ? 'success' : 'neutral'}>{row.active ? 'Active' : 'Inactive'}</Badge></td>
               <td>{manilaTimestamp.format(new Date(row.updatedAt))}</td>
               {definition.effective && <td><Badge tone={row.verificationStatus === 'AuthorizedForPreview' || row.verificationStatus === 'Commercial' ? 'success' : 'warning'}>
